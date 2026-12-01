@@ -241,7 +241,7 @@ function dessinerMenu() {
     if (!groupes.has(e.groupe)) groupes.set(e.groupe, []);
     groupes.get(e.groupe).push(e);
   }
-  groupes.set("Outils", [{ nom: "registre", pluriel: "Registre des stupéfiants" }, { nom: "rappel", pluriel: "Rappel de lot" },
+  groupes.set("Outils", [{ nom: "plan", pluriel: "Plan de la structure" }, { nom: "registre", pluriel: "Registre des stupéfiants" }, { nom: "rappel", pluriel: "Rappel de lot" },
     { nom: "cessions", pluriel: "Cessions entre établissements" }, { nom: "admin_pui", pluriel: "Administration de la PUI" },
     { nom: "import", pluriel: "Import de catalogues" }]);
   const ouverts = prefs.lire("groupesOuverts", ["Structure", "Articles"]);
@@ -293,7 +293,7 @@ function router() {
   const [nom, id] = chemin.split("/");
   document.body.classList.toggle("mode-fiche", !!id && !!etat.entites[nom]);
   const outils = { import: () => pageImport(), admin_pui: () => pageAdminPui(), registre: () => pageRegistre(),
-    rappel: () => pageRappel(), cessions: () => pageCessions() };
+    rappel: () => pageRappel(), cessions: () => pageCessions(), plan: () => pagePlan() };
   if (outils[nom]) {
     marquerMenu(nom);
     etat.fiche = null;
@@ -1316,7 +1316,35 @@ async function champLot(form) {
 /** Nouveau mouvement. Avec un départ : stock disponible de l'article dans ce magasin, du premier au
  *  dernier périmé, avec « Prendre ce lot » (emplacement, lot, série, péremption). Avec une arrivée :
  *  emplacement principal de l'article dans ce magasin, proposé s'il n'est pas déjà choisi. */
+/** Conservation : un article réfrigéré ou congelé qui n'entre pas dans un frigo de pharmacie, ou un
+ *  article à température ambiante qui y entre. Simple alerte : la saisie reste possible. */
+async function alerteConservation(form, article, destination) {
+  let el = $(".alerte-conservation", form.parentElement);
+  if (!el) {
+    form.insertAdjacentHTML("beforebegin", `<p class="message attention alerte-conservation" hidden></p>`);
+    el = $(".alerte-conservation", form.parentElement);
+  }
+  el.hidden = true;
+  if (!article || !destination) return;
+  const [a, m] = await Promise.all([api(`/api/e/article/${article}`), api(`/api/e/magasin/${destination}`)]);
+  if (m.type !== "pui") return;
+  const froid = m.role === "froid";
+  const garde = { refrigere: "au réfrigérateur (entre +2 et +8 °C)", congele: "congelé" }[a.conservation];
+  if (garde && !froid) el.textContent = `Cet article se conserve ${garde} : ${m.code} n'est pas un frigo.`;
+  else if (!garde && froid) el.textContent = `Cet article se conserve à température ambiante : vous le rangez dans un frigo (${m.code}).`;
+  else return;
+  el.hidden = false;
+}
+
 async function aideMouvement(form = $("#formulaire")) {
+  // Un emplacement n'a de sens que dans son magasin : changer de magasin vide celui qui n'en est pas
+  // (l'emplacement habituel du nouveau magasin est ensuite proposé).
+  for (const [mag, emp] of [["magasin_source_id", "emplacement_source_id"], ["magasin_destination_id", "emplacement_destination_id"]]) {
+    const m = form.elements[mag], e = form.elements[emp];
+    if (!m || !e || !e.value) continue;
+    const lieu = await api(`/api/e/emplacement/${e.value}`).catch(() => null);
+    if (!lieu || String(lieu.magasin_id) !== m.value) remplirCombo(emp, "", "", form);
+  }
   await champLot(form);
   let zone = form.previousElementSibling;
   if (!zone || !zone.classList.contains("aide-mouvement")) {
@@ -1335,6 +1363,8 @@ async function aideMouvement(form = $("#formulaire")) {
   const visible = (col) => { const d = $(`.champ[data-col="${col}"]`, form); return d && !d.hidden; };
   const source = visible("magasin_source_id") ? form.elements.magasin_source_id.value : "";
   const destination = visible("magasin_destination_id") ? form.elements.magasin_destination_id.value : "";
+
+  await alerteConservation(form, article, destination);
 
   // Emplacement proposé à l'arrivée.
   if (article && destination && !form.elements.emplacement_destination_id.value) {

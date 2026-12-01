@@ -530,7 +530,7 @@ def charger(config):
             sieges[e["pui"]] = s = {
                 "reserve": magasin("Pharmacie, réserve principale", "pui", "reserve",
                                    [f"Allée {a}, étagère {n}" for a in "ABCDEF" for n in range(1, 6)]),
-                "froid": magasin("Pharmacie, chambre froide", "pui", "froid", [f"Froid {n}" for n in range(1, 5)]),
+                "froid": magasin("Pharmacie, frigo", "pui", "froid", [f"Clayette {n}" for n in range(1, 5)]),
                 "coffre": magasin("Pharmacie, coffre des stupéfiants", "pui", "coffre_stupefiants", ["Coffre, tiroir 1", "Coffre, tiroir 2"]),
             }
             if "dmi" in e["refs"]:
@@ -541,7 +541,7 @@ def charger(config):
             nom = f"Dépôt de la {config['puis'][e['pui']][0]}"
             local = {
                 "reserve": magasin(f"{nom}, réserve", "pui", "depot", [f"Allée {a}, étagère {n}" for a in "AB" for n in range(1, 6)], source=s["reserve"]),
-                "froid": magasin(f"{nom}, réfrigérateur", "pui", "froid", ["Froid 1", "Froid 2"], source=s["froid"]),
+                "froid": magasin(f"{nom}, frigo", "pui", "froid", ["Clayette 1", "Clayette 2"], source=s["froid"]),
                 "coffre": magasin(f"{nom}, coffre des stupéfiants", "pui", "coffre_stupefiants", ["Coffre, tiroir 1"], source=s["coffre"]),
             }
             if "dmi" in e["refs"]:
