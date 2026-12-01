@@ -146,3 +146,37 @@ pub async fn cessions(
         .get(0);
     Ok(json_brut(json, StatusCode::OK))
 }
+
+/// `GET /api/vue_stock` : chaque ligne de stock avec son lieu (PUI, établissement, magasin,
+/// emplacement), son propriétaire, son article et sa valeur au PUMP du propriétaire. La page la
+/// regroupe et la filtre.
+pub async fn vue_stock(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
+    let c = etat.pool.get().await?;
+    let json: String = c
+        .query_one(
+            "select coalesce(json_agg(json_build_object(
+                    'id', s.id, 'quantite', s.quantite, 'lot', s.lot, 'numero_serie', s.numero_serie, 'peremption', s.peremption,
+                    'magasin_id', m.id, 'magasin', m.code, 'magasin_libelle', m.libelle, 'type', m.type, 'role', m.role,
+                    'securise', m.securise_stupefiants,
+                    'etablissement_id', e.id, 'etablissement', e.code, 'etablissement_nom', coalesce(e.nom_usuel, e.raison_sociale),
+                    'pui_id', p.id, 'pui', p.code, 'pui_libelle', p.libelle,
+                    'emplacement_id', em.id, 'emplacement', em.code, 'emplacement_libelle', em.libelle,
+                    'proprietaire_id', pe.id, 'proprietaire', pe.code, 'proprietaire_nom', coalesce(pe.nom_usuel, pe.raison_sociale),
+                    'article_id', a.id, 'article', a.code, 'designation', a.designation, 'nature', a.nature, 'liste', a.liste,
+                    'unite', a.unite_stock, 'pump', v.pump)
+                    order by p.code nulls last, e.code, m.code, em.code nulls first, a.code, s.peremption nulls last), '[]')::text
+               from stock s
+               join magasin m on m.id = s.magasin_id
+               join etablissement e on e.id = m.etablissement_id
+               left join pui p on p.id = m.pui_id
+               left join emplacement em on em.id = s.emplacement_id
+               join etablissement pe on pe.id = s.proprietaire_id
+               join article a on a.id = s.article_id
+               left join valorisation v on v.etablissement_id = s.proprietaire_id and v.article_id = s.article_id
+              where s.quantite > 0",
+            &[],
+        )
+        .await?
+        .get(0);
+    Ok(json_brut(json, StatusCode::OK))
+}

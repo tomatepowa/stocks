@@ -241,7 +241,7 @@ function dessinerMenu() {
     if (!groupes.has(e.groupe)) groupes.set(e.groupe, []);
     groupes.get(e.groupe).push(e);
   }
-  groupes.set("Outils", [{ nom: "plan", pluriel: "Plan de la structure" }, { nom: "registre", pluriel: "Registre des stupéfiants" }, { nom: "rappel", pluriel: "Rappel de lot" },
+  groupes.set("Outils", [{ nom: "vue_stock", pluriel: "Vue du stock" }, { nom: "plan", pluriel: "Plan de la structure" }, { nom: "registre", pluriel: "Registre des stupéfiants" }, { nom: "rappel", pluriel: "Rappel de lot" },
     { nom: "cessions", pluriel: "Cessions entre établissements" }, { nom: "admin_pui", pluriel: "Administration de la PUI" },
     { nom: "import", pluriel: "Import de catalogues" }]);
   const ouverts = prefs.lire("groupesOuverts", ["Structure", "Articles"]);
@@ -293,7 +293,8 @@ function router() {
   const [nom, id] = chemin.split("/");
   document.body.classList.toggle("mode-fiche", !!id && !!etat.entites[nom]);
   const outils = { import: () => pageImport(), admin_pui: () => pageAdminPui(), registre: () => pageRegistre(),
-    rappel: () => pageRappel(), cessions: () => pageCessions(), plan: () => pagePlan() };
+    rappel: () => pageRappel(), cessions: () => pageCessions(), plan: () => pagePlan(),
+    vue_stock: () => pageVueStock() };
   if (outils[nom]) {
     marquerMenu(nom);
     etat.fiche = null;

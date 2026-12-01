@@ -113,6 +113,7 @@ async fn main() -> Result<()> {
         .route("/api/registre", get(registre::registre))
         .route("/api/rappel", get(rapports::rappel))
         .route("/api/cessions", get(rapports::cessions))
+        .route("/api/vue_stock", get(rapports::vue_stock))
         .route("/api/catalogue", get(referentiels::rechercher))
         .route("/api/catalogue/imports", get(referentiels::imports))
         .route(

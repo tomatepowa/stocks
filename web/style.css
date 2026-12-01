@@ -473,6 +473,33 @@ button.tout { margin-top: 4px; height: 24px; padding: 0 8px; font-size: 11px; }
 .plan-noeud-libelle { color: var(--fg-doux); }
 .plan-site { color: #fff; font-size: 10.5px; font-weight: 600; padding: 0 5px; border-radius: 4px; }
 .plan-cadenas { font-size: 10.5px; color: var(--alerte); background: var(--alerte-fond); padding: 0 5px; border-radius: 4px; }
+/* Vue du stock */
+.vs-filtres label.case { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--fg-doux); white-space: nowrap; }
+#vs-arbre details { border-left: 3px solid var(--trait); margin: 3px 0 3px 4px; }
+#vs-arbre details.vs-n0 { border-left-color: #0d47a1; background: var(--fond); border-radius: var(--rayon); margin: 8px 0; }
+#vs-arbre details.vs-n1 { border-left-color: #1e6fd0; }
+#vs-arbre details.vs-n2 { border-left-color: #795548; }
+#vs-arbre details.vs-n3 { border-left-color: #a1887f; }
+#vs-arbre summary { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 5px 8px; cursor: pointer; }
+#vs-arbre summary::before { content: "▸"; color: var(--fg-pale); width: 10px; }
+#vs-arbre details[open] > summary::before { content: "▾"; }
+#vs-arbre summary::-webkit-details-marker { display: none; }
+#vs-arbre summary:hover { background: var(--fond-doux); }
+.vs-titre { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 600; font-size: 13.5px; }
+.vs-titre a { color: var(--fg); }
+.vs-titre .pastille-fichier { transform: scale(.85); }
+.vs-chiffres { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--fg-doux); white-space: nowrap; }
+.vs-chiffres b { color: var(--fg); font-variant-numeric: tabular-nums; }
+.vs-dedans { padding: 0 0 4px 14px; }
+table.vs-lignes { width: 100%; margin: 2px 0 6px; background: #fff; border: 1px solid var(--trait); border-radius: var(--rayon-petit); }
+table.vs-lignes td { padding: 4px 8px; font-size: 12.5px; white-space: normal; }
+table.vs-lignes td.court, table.vs-lignes td.num { white-space: nowrap; }
+table.vs-lignes tbody tr { cursor: default; }
+table.vs-lignes a { color: var(--fg); text-decoration: none; }
+table.vs-lignes a:hover { text-decoration: underline; }
+td.vs-per.perime { color: var(--alerte); font-weight: 600; }
+td.vs-per.proche { color: #a3540f; font-weight: 600; }
+.badge.attention { background: var(--attention-fond); color: #8a5300; }
 .cartes-resume { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0; }
 .carte-chiffre { background: var(--fond); border: 1px solid #e6e1d8; border-radius: 12px; padding: 8px 14px; min-width: 170px; }
 .carte-chiffre strong { display: block; font-size: 20px; color: var(--fg); }
