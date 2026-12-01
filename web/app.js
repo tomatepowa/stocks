@@ -429,8 +429,48 @@ async function chargerListe() {
 
 /** Tableau des colonnes « liste » d'une entité ; `sauf` : colonne à taire (rattachement connu) ;
  *  `tri` : { col, sens } ; `principal` : liste de page (en-tête fixe, colonnes triables). */
+/** Colonnes qui se cumulent dans la cellule d'une autre (petite ligne grise dessous), pour que les
+ *  listes tiennent dans un petit écran. Les cases à cocher deviennent des pastilles dans la cellule
+ *  principale de la ligne. */
+const FUSIONS = {
+  mouvement: { type: ["etablissement_id"], article_id: ["lot"], magasin_source_id: ["proprietaire_id"], magasin_destination_id: ["proprietaire_destination_id"] },
+  stock: { magasin_id: ["emplacement_id"], etablissement_id: ["proprietaire_id"], lot: ["numero_serie", "peremption"] },
+  magasin: { etablissement_id: ["pui_id"], type: ["role"] },
+  article: { referentiel_id: ["famille_id"], code: ["ucd13"], designation: ["dci"], nature: ["liste"] },
+  article_fournisseur: { fournisseur_id: ["reference_fournisseur", "etablissement_id"] },
+  article_magasin: { magasin_id: ["etablissement_id", "emplacement_principal_id"] },
+  etablissement: { raison_sociale: ["commune"], entite_juridique_id: ["finess_geographique"] },
+  pui: { libelle: ["pharmacien_gerant"], controle_stupefiants: ["cadre"] },
+  emplacement: { magasin_id: ["etablissement_id"] },
+  risque_service: { service_id: ["etablissement_id"] },
+  uf: { libelle: ["centre_cout"] },
+  entite_juridique: { raison_sociale: ["code_societe_compta"], finess_ej: ["siren"] },
+  lot: { lot: ["gtin"] },
+  valorisation: { pump: ["maj_le"] },
+};
+const CELLULE_TITRE = ["designation", "libelle", "raison_sociale", "type", "lot"];
+
+/** Contenu d'une cellule : un lien sur deux lignes (code, puis libellé), le reste en texte. */
+function celluleHtml(c, l) {
+  const v = afficher(c, l[c.col], l[`_l_${c.col}`]);
+  if (c.genre !== "ref" || !v) return esc(v);
+  const [code, lib] = decouper(v);
+  return `<span class="cell-ref" title="${esc(v)}">${code ? `<b class="cell-code">${esc(code)}</b> ` : ""}${esc(lib)}</span>`;
+}
+
 async function tableau(e, lignes, sauf, tri = null, principal = false) {
-  const cols = e.champs.filter((c) => c.liste && c.col !== sauf);
+  const visibles = e.champs.filter((c) => c.liste && c.col !== sauf);
+  // Cases à cocher : pastilles (et « Inactif » se lit déjà sur la ligne grisée).
+  const cases = visibles.filter((c) => c.genre === "booleen");
+  const fusions = FUSIONS[e.nom] || {};
+  const dessous = new Map();
+  for (const [col, autres] of Object.entries(fusions)) {
+    if (!visibles.some((c) => c.col === col)) continue;
+    dessous.set(col, autres.map((a) => visibles.find((c) => c.col === a)).filter(Boolean));
+  }
+  const absorbees = new Set([...dessous.values()].flat().map((c) => c.col));
+  const cols = visibles.filter((c) => c.genre !== "booleen" && !absorbees.has(c.col));
+  const titre = (cols.find((c) => CELLULE_TITRE.includes(c.col)) || cols[0] || {}).col;
   // Étiquette d'un lien : calculée par le serveur (_l_<col>).
   const lien = (l, c) => l[`_l_${c.col}`];
   if (tri) {
@@ -450,14 +490,25 @@ async function tableau(e, lignes, sauf, tri = null, principal = false) {
   }
   const entete = cols.map((c) => {
     const fleche = tri && tri.col === c.col ? (tri.sens > 0 ? " ▲" : " ▼") : "";
-    return `<th${principal ? ` data-col="${c.col}" class="triable"` : ""}>${esc(c.libelle)}${fleche}</th>`;
+    const sous = (dessous.get(c.col) || []).map((x) => x.libelle).join(" · ");
+    return `<th${principal ? ` data-col="${c.col}" class="triable"` : ""}>${esc(c.libelle)}${fleche}${sous ? `<span class="th-sous">${esc(sous)}</span>` : ""}</th>`;
   }).join("");
   let html = `<div class="tableau${principal ? " principal" : ""}"><table><thead><tr>${entete}</tr></thead><tbody>`;
   for (const l of lignes) {
     html += `<tr data-id="${l.id}" class="${l.actif === false ? "inactif" : ""}">`;
     for (const c of cols) {
-      const classe = c.genre === "decimal" || c.genre === "entier" ? "num" : c.col === "code" ? "code" : "";
-      html += `<td class="${classe}">${esc(afficher(c, l[c.col], lien(l, c)))}</td>`;
+      const classe = c.genre === "decimal" || c.genre === "entier" ? "num" : c.col === "code" ? "code"
+        : ["date", "horodatage", "choix"].includes(c.genre) ? "court" : "";
+      let contenu = celluleHtml(c, l);
+      const plus = (dessous.get(c.col) || []).map((x) => {
+        const v = afficher(x, l[x.col], lien(l, x));
+        return v ? `<span class="cell-sous" title="${esc(x.libelle)}">${esc(v)}</span>` : "";
+      }).join("");
+      if (c.col === titre) {
+        contenu += cases.filter((x) => x.col === "actif" ? l.actif === false : l[x.col] === true)
+          .map((x) => ` <span class="badge petit${x.col === "actif" ? "" : " alerte"}">${esc(x.col === "actif" ? "Inactif" : x.badge || x.libelle)}</span>`).join("");
+      }
+      html += `<td class="${c.col === titre || plus ? classe.replace("court", "") : classe}">${contenu}${plus}</td>`;
     }
     html += `</tr>`;
   }
