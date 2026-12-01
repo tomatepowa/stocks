@@ -111,6 +111,7 @@ const TRAC: &[(&str, &str)] =
     &[("obligatoire", "Obligatoire"), ("facultatif", "Facultatif"), ("sans_objet", "Sans objet")];
 const ACTIVITES: &[(&str, &str)] =
     &[("MCO", "MCO"), ("SMR", "SMR"), ("HAD", "HAD"), ("PSY", "Psychiatrie"), ("autre", "Autre")];
+const PROP_AIDE: &str = "Établissement à qui appartient la marchandise : celui du magasin, ou un établissement desservi par la même PUI (PUI centrale), ou partagé.";
 const MED: &[&str] = &["medicament"];
 const DM: &[&str] = &["dm", "dmi"];
 const SANTE: &[&str] = &["medicament", "dm", "dmi"];
@@ -286,6 +287,20 @@ pub static ENTITES: &[Entite] = &[
             c("code", "Code", Texte).l().aide(CODE_AUTO),
             c("libelle", "Libellé", Texte).l(),
             c("actif", "Actif", Booleen),
+        ],
+    },
+    Entite {
+        nom: "magasin_partage",
+        table: "magasin_partage",
+        libelle: "Partage de magasin",
+        pluriel: "Magasins partagés",
+        groupe: "Structure",
+        etiquette: "(select m.code from magasin m where m.id = t.magasin_id) || ' partagé avec ' \
+                    || (select e.code || ' – ' || coalesce(e.nom_usuel, e.raison_sociale) from etablissement e where e.id = t.etablissement_id)",
+        champs: &[
+            c("magasin_id", "Magasin", Ref("magasin")).req().l().p(1),
+            c("etablissement_id", "Partagé avec", Ref("etablissement")).req().l().aide("Établissement qui peut garder son propre stock dans ce magasin (un magasin de PUI centrale garde d'office le stock des établissements qu'elle dessert)."),
+            c("motif", "Motif", Texte).l(),
         ],
     },
     Entite {
@@ -501,6 +516,7 @@ pub static ENTITES: &[Entite] = &[
         champs: &[
             c("magasin_id", "Magasin", Ref("magasin")).req().l().p(1),
             c("etablissement_id", "Établissement", Ref("etablissement")).l().derive("(select m.etablissement_id from magasin m where m.id = t.magasin_id)"),
+            c("proprietaire_id", "Propriétaire", Ref("etablissement")).l().aide(PROP_AIDE),
             c("emplacement_id", "Emplacement", Ref("emplacement")).l(),
             c("article_id", "Article", Ref("article")).req().l(),
             c("lot", "Lot", Texte).l(),
@@ -521,6 +537,7 @@ pub static ENTITES: &[Entite] = &[
         champs: &[
             c("article_id", "Article", Ref("article")).req().l().p(1),
             c("lot", "N° de lot", Texte).req().l(),
+            c("gtin", "GTIN du fabricant", Texte).l().aide("Distingue deux fabricants qui auraient le même n° de lot."),
             c("peremption", "Péremption", Date).l(),
             c("cree_le", "Première entrée", Horodatage).l(),
         ],
@@ -536,20 +553,26 @@ pub static ENTITES: &[Entite] = &[
         champs: &[
             c("type", "Type", Choix(&[("reception", "Réception fournisseur"), ("transfert", "Transfert entre magasins"), ("deplacement", "Déplacement d'emplacement"), ("sortie", "Sortie vers une UF"), ("retour_service", "Retour d'une UF"), ("retour_fournisseur", "Retour au fournisseur"), ("destruction", "Destruction"), ("inventaire_plus", "Inventaire : écart en plus"), ("inventaire_moins", "Inventaire : écart en moins")])).req().l().badge("*").s("Mouvement"),
             c("article_id", "Article", Ref("article")).req().l().p(1).s("Mouvement"),
-            c("quantite", "Quantité (unité de stock)", Decimal).req().l().s("Mouvement"),
+            c("quantite", "Quantité (unité de stock)", Decimal).l().s("Mouvement").aide("Ou bien la quantité en unité d'achat : elle est convertie."),
+            c("quantite_achat", "Ou quantité en unité d'achat", Decimal).s("Mouvement").quand("type", &["reception", "retour_fournisseur", "inventaire_plus", "inventaire_moins", "transfert"]).aide("Boîtes, cartons… convertis en unité de stock par le coefficient de l'article."),
+            c("cession", "Cession", Booleen).l().calc().badge("Cession").s("Mouvement").aide("La marchandise change d'établissement propriétaire : à facturer entre établissements."),
             c("etablissement_id", "Établissement", Ref("etablissement")).l().s("Mouvement").derive("(select m.etablissement_id from magasin m where m.id = coalesce(t.magasin_source_id, t.magasin_destination_id))"),
             c("le", "Le", Horodatage).l().calc().s("Mouvement"),
             c("utilisateur", "Par", Texte).calc().s("Mouvement"),
             c("hors_regle", "Hors règle", Booleen).l().calc().badge("Hors règle").s("Mouvement").aide("Écart accepté par une PUI en contrôle souple : à régulariser."),
             c("magasin_source_id", "Magasin de départ", Ref("magasin")).l().s("Départ").quand("type", &["transfert", "deplacement", "sortie", "retour_fournisseur", "destruction", "inventaire_moins"]),
             c("emplacement_source_id", "Emplacement de départ", Ref("emplacement")).s("Départ").quand("type", &["transfert", "deplacement", "sortie", "retour_fournisseur", "destruction", "inventaire_moins"]),
+            c("proprietaire_id", "Propriétaire au départ", Ref("etablissement")).l().s("Départ").quand("type", &["transfert", "deplacement", "sortie", "retour_fournisseur", "destruction", "inventaire_moins"]).aide("Repris du lot choisi."),
             c("magasin_destination_id", "Magasin d'arrivée", Ref("magasin")).l().s("Arrivée").quand("type", &["reception", "transfert", "deplacement", "retour_service", "inventaire_plus"]),
             c("emplacement_destination_id", "Emplacement d'arrivée", Ref("emplacement")).s("Arrivée").quand("type", &["reception", "transfert", "deplacement", "retour_service", "inventaire_plus"]),
+            c("proprietaire_destination_id", "Propriétaire à l'arrivée", Ref("etablissement")).l().s("Arrivée").quand("type", &["reception", "transfert", "deplacement", "retour_service", "inventaire_plus"]).aide("Vide : l'établissement du magasin s'il utilise l'article, sinon le seul établissement desservi qui l'utilise."),
             c("lot", "Lot", Texte).l().s("Traçabilité"),
+            c("gtin", "GTIN du fabricant", Texte).s("Traçabilité").aide("Seulement si deux fabricants ont le même n° de lot."),
             c("numero_serie", "N° de série", Texte).s("Traçabilité"),
             c("peremption", "Péremption", Date).s("Traçabilité"),
             c("fournisseur_id", "Fournisseur", Ref("fournisseur")).s("Fournisseur et prix").quand("type", &["reception", "retour_fournisseur"]),
-            c("prix_unitaire", "Prix unitaire HT", Decimal).s("Fournisseur et prix").quand("type", &["reception"]),
+            c("prix_unitaire", "Prix unitaire HT", Decimal).s("Fournisseur et prix").quand("type", &["reception"]).aide("Par unité de stock."),
+            c("prix_achat", "Ou prix par unité d'achat HT", Decimal).s("Fournisseur et prix").quand("type", &["reception"]).aide("Converti en prix par unité de stock."),
             c("document", "Bon de livraison ou pièce", Texte).s("Fournisseur et prix"),
             c("valeur_unitaire", "Valeur unitaire (PUMP)", Decimal).calc().s("Fournisseur et prix"),
             c("uf_id", "UF", Ref("uf")).l().s("Destinataire").quand("type", &["sortie", "retour_service"]),

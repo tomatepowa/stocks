@@ -151,6 +151,10 @@ pub async fn lister(
             ("_avec_stock", "magasin") => Some(
                 "exists (select 1 from stock s where s.magasin_id = t.id and s.article_id = $::text::bigint and s.quantite > 0)",
             ),
+            // Établissements dont ce magasin peut garder le stock ; UF qu'il peut servir.
+            ("_admis_magasin", "etablissement") => Some("proprietaire_admis($::text::bigint, t.id)"),
+            ("_admis_magasin", "uf") => Some("proprietaire_admis($::text::bigint, t.etablissement_id)"),
+            ("_utilise_article", "etablissement") => Some("article_utilisable($::text::bigint, t.id)"),
             ("_en_stock", "article") => Some(
                 "exists (select 1 from stock s where s.article_id = t.id and s.magasin_id = $::text::bigint and s.quantite > 0)",
             ),
@@ -164,7 +168,7 @@ pub async fn lister(
         if k == "_utilisable_magasin" && e.table == "article" {
             vals.push(v.clone());
             conds.push(format!(
-                "article_utilisable(t.id, (select m.etablissement_id from magasin m where m.id = ${}::text::bigint))",
+                "article_utilisable_magasin(t.id, ${}::text::bigint)",
                 vals.len()
             ));
             continue;

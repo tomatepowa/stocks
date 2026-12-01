@@ -169,6 +169,13 @@ function contexteFormulaire(form, c, source = etat.courant) {
     // Sorties, transferts… : seulement les magasins ayant l'article en stock, et inversement.
     if (c.col === "magasin_source_id" && depuisStock && val("article_id")) p._avec_stock = val("article_id");
     if (c.col === "article_id" && depuisStock && val("magasin_source_id")) p._en_stock = val("magasin_source_id");
+    // UF : celles que le magasin peut servir (une PUI centrale sert les UF des établissements desservis).
+    const magasin = depuisStock ? val("magasin_source_id") : val("magasin_destination_id");
+    if (c.col === "uf_id" && magasin) { delete p.etablissement_id; delete p["~etablissement_id"]; p._admis_magasin = magasin; }
+    // Propriétaires : établissements dont le magasin garde le stock, et qui utilisent l'article.
+    if (c.col === "proprietaire_id" && val("magasin_source_id")) p._admis_magasin = val("magasin_source_id");
+    if (c.col === "proprietaire_destination_id" && val("magasin_destination_id")) p._admis_magasin = val("magasin_destination_id");
+    if (c.col.startsWith("proprietaire") && val("article_id")) p._utilise_article = val("article_id");
   }
   if (cible.champs.some((x) => x.col === "actif")) p.actif = "true";
   return p;
@@ -234,7 +241,8 @@ function dessinerMenu() {
     if (!groupes.has(e.groupe)) groupes.set(e.groupe, []);
     groupes.get(e.groupe).push(e);
   }
-  groupes.set("Outils", [{ nom: "registre", pluriel: "Registre des stupéfiants" }, { nom: "admin_pui", pluriel: "Administration de la PUI" },
+  groupes.set("Outils", [{ nom: "registre", pluriel: "Registre des stupéfiants" }, { nom: "rappel", pluriel: "Rappel de lot" },
+    { nom: "cessions", pluriel: "Cessions entre établissements" }, { nom: "admin_pui", pluriel: "Administration de la PUI" },
     { nom: "import", pluriel: "Import de catalogues" }]);
   const ouverts = prefs.lire("groupesOuverts", ["Structure", "Articles"]);
   let html = "";
@@ -284,7 +292,8 @@ function router() {
   const [chemin, requete] = location.hash.slice(1).split("?");
   const [nom, id] = chemin.split("/");
   document.body.classList.toggle("mode-fiche", !!id && !!etat.entites[nom]);
-  const outils = { import: () => pageImport(), admin_pui: () => pageAdminPui(), registre: () => pageRegistre() };
+  const outils = { import: () => pageImport(), admin_pui: () => pageAdminPui(), registre: () => pageRegistre(),
+    rappel: () => pageRappel(), cessions: () => pageCessions() };
   if (outils[nom]) {
     marquerMenu(nom);
     etat.fiche = null;
@@ -1259,15 +1268,19 @@ async function champLot(form) {
       .sort((a, b) => (a.peremption || "9999").localeCompare(b.peremption || "9999"));
     form._lignesLot = lignes;
     choix.disabled = !lignes.length;
+    const plusieurs = new Set(lignes.map((l) => l.proprietaire_id)).size > 1 || lignes.some((l) => l.proprietaire_id !== l.etablissement_id);
+    const proprio = (l) => (plusieurs && l._l_proprietaire_id ? ` · à ${esc(decouper(l._l_proprietaire_id)[0])}` : "");
     choix.innerHTML = `<option value="">${lignes.length ? "Choisir un lot disponible…" : "Aucun lot disponible dans ce magasin"}</option>`
       + lignes.map((l, i) => `<option value="${i}">${esc(l.lot || "sans lot")} · ${l.peremption ? `périme le ${date(l.peremption)}` : "sans péremption"}`
-        + ` · ${nf.format(Number(l.quantite))} disponible${Number(l.quantite) > 1 ? "s" : ""}${l.emplacement_id ? ` · ${esc(decouper(l._l_emplacement_id)[1])}` : ""}</option>`).join("");
-    const actuel = lignes.findIndex((l) => (l.lot || "") === el.value && (l.peremption || "") === per.value);
+        + ` · ${nf.format(Number(l.quantite))} disponible${Number(l.quantite) > 1 ? "s" : ""}${l.emplacement_id ? ` · ${esc(decouper(l._l_emplacement_id)[1])}` : ""}${proprio(l)}</option>`).join("");
+    const prop = form.elements.proprietaire_id ? form.elements.proprietaire_id.value : "";
+    const actuel = lignes.findIndex((l) => (l.lot || "") === el.value && (l.peremption || "") === per.value && (!prop || String(l.proprietaire_id) === prop));
     choix.value = actuel >= 0 ? String(actuel) : "";
     choix.onchange = () => {
       const l = lignes[Number(choix.value)];
       if (!l) { el.value = ""; per.value = ""; return; }
       el.value = l.lot || "";
+      remplirCombo("proprietaire_id", l.proprietaire_id, l._l_proprietaire_id || "", form);
       per.value = l.peremption || "";
       if (form.elements.numero_serie) form.elements.numero_serie.value = l.numero_serie || "";
       remplirCombo("emplacement_source_id", l.emplacement_id, l._l_emplacement_id || "", form);
@@ -1280,9 +1293,12 @@ async function champLot(form) {
     el.setAttribute("list", form._idLots);
     el.setAttribute("autocomplete", "off");
     form._lots = article ? await api(`/api/e/lot?article_id=${article}&limit=500`) : [];
-    $(`#${form._idLots}`).innerHTML = form._lots.map((l) => `<option value="${esc(l.lot)}">${l.peremption ? `périme le ${date(l.peremption)}` : ""}</option>`).join("");
+    $(`#${form._idLots}`).innerHTML = form._lots.map((l) => `<option value="${esc(l.lot)}">${l.peremption ? `périme le ${date(l.peremption)}` : ""}${l.gtin ? ` · GTIN ${esc(l.gtin)}` : ""}</option>`).join("");
     const reprendre = () => {
-      const l = form._lots.find((x) => x.lot === el.value.trim());
+      const memes = form._lots.filter((x) => x.lot === el.value.trim());
+      // Même n° chez deux fabricants : on ne devine pas, la saisie reste libre (GTIN ou péremption).
+      const l = memes.length === 1 ? memes[0] : null;
+      if (l && l.gtin && form.elements.gtin && !form.elements.gtin.value) form.elements.gtin.value = l.gtin;
       if (l && l.peremption) {
         per.value = l.peremption;
         per.readOnly = true;
@@ -1308,6 +1324,14 @@ async function aideMouvement(form = $("#formulaire")) {
     zone = form.previousElementSibling;
   }
   const article = form.elements.article_id.value;
+  if (article && (form.elements.quantite_achat || form.elements.prix_achat)) {
+    const a = await api(`/api/e/article/${article}`);
+    const ua = a.unite_achat || "unité d'achat", us = a.unite_stock || "unité";
+    const conv = `1 ${ua} = ${nf.format(Number(a.coef_achat_stock))} ${us}`;
+    if (form.elements.quantite_achat) { form.elements.quantite_achat.placeholder = `en ${ua} (${conv})`; form.elements.quantite_achat.title = conv; }
+    if (form.elements.prix_achat) form.elements.prix_achat.placeholder = `€ HT par ${ua}`;
+    if (form.elements.quantite) form.elements.quantite.placeholder = `en ${us}`;
+  }
   const visible = (col) => { const d = $(`.champ[data-col="${col}"]`, form); return d && !d.hidden; };
   const source = visible("magasin_source_id") ? form.elements.magasin_source_id.value : "";
   const destination = visible("magasin_destination_id") ? form.elements.magasin_destination_id.value : "";
@@ -1337,8 +1361,8 @@ async function aideMouvement(form = $("#formulaire")) {
   zone.innerHTML = `
     <div class="prix-connus-tete"><strong>Stock disponible dans ce magasin</strong>
       <span class="compte">${lignes.length ? `${nf.format(total)} en ${lignes.length} ligne${lignes.length > 1 ? "s" : ""}, du premier au dernier périmé` : "aucun stock"}</span></div>
-    ${lignes.length ? `<table><thead><tr><th>Emplacement</th><th>Lot</th><th>N° de série</th><th>Péremption</th><th class="num">Quantité</th><th></th></tr></thead><tbody>
-      ${lignes.map((l, i) => `<tr><td>${esc(l._l_emplacement_id || "—")}</td><td>${esc(l.lot || "")}</td><td>${esc(l.numero_serie || "")}</td>
+    ${lignes.length ? `<table><thead><tr><th>Emplacement</th><th>Propriétaire</th><th>Lot</th><th>N° de série</th><th>Péremption</th><th class="num">Quantité</th><th></th></tr></thead><tbody>
+      ${lignes.map((l, i) => `<tr><td>${esc(l._l_emplacement_id || "—")}</td><td>${esc(decouper(l._l_proprietaire_id || "")[0])}</td><td>${esc(l.lot || "")}</td><td>${esc(l.numero_serie || "")}</td>
         <td>${l.peremption ? afficher({ genre: "date" }, l.peremption) : ""}</td><td class="num">${nf.format(Number(l.quantite))}</td>
         <td><button type="button" class="petit" data-prendre="${i}">Prendre ce lot</button></td></tr>`).join("")}
       </tbody></table>` : `<p class="vide">Rien à prélever : choisissez un autre magasin, ou faites d'abord une entrée.</p>`}`;
@@ -1346,6 +1370,7 @@ async function aideMouvement(form = $("#formulaire")) {
     b.addEventListener("click", async () => {
       const l = lignes[Number(b.dataset.prendre)];
       remplirCombo("emplacement_source_id", l.emplacement_id, l._l_emplacement_id || "", form);
+      remplirCombo("proprietaire_id", l.proprietaire_id, l._l_proprietaire_id || "", form);
       const choix = $("select.choix-lot", form);
       if (choix && form._lignesLot) { const i = form._lignesLot.findIndex((x) => x.id === l.id); if (i >= 0) choix.value = String(i); }
       form.elements.lot.value = l.lot || "";
@@ -1431,7 +1456,7 @@ async function ouvrirMouvementRapide(type) {
       const quoi = `${nf.format(Number(r.quantite))}${r.lot ? ` · lot ${r.lot}` : ""}, valeur ${nf.format(Number(r.valeur_unitaire))} €`;
       etat.nav.cle = null;
       if (suite) {
-        for (const k of ["quantite", "lot", "numero_serie", "peremption"]) if (form.elements[k]) form.elements[k].value = "";
+        for (const k of ["quantite", "quantite_achat", "lot", "gtin", "numero_serie", "peremption"]) if (form.elements[k]) form.elements[k].value = "";
         zone.innerHTML = `<span class="message ok">Enregistré : ${esc(quoi)}.</span>`;
         aideMouvement(form);
       } else {
@@ -1492,6 +1517,7 @@ const IDENTITE = {
   uf: ["#7e57c2", "UF", "Unité fonctionnelle : maille de l'activité, des consommations et de l'analytique."],
   magasin: ["#795548", "MAG", "Lieu de stock : réserve de pharmacie, coffre, armoire de service, économat."],
   emplacement: ["#a1887f", "EMP", "Adresse de rangement à l'intérieur d'un magasin."],
+  magasin_partage: ["#8d6e63", "PART", "Magasin où un autre établissement garde son propre stock."],
   referentiel: ["#546e7a", "RÉF", "Catalogue d'articles, partagé par plusieurs établissements ou propre à un seul."],
   etablissement_referentiel: ["#607d8b", "UTIL", "Référentiel qu'un établissement utilise pour une nature d'articles."],
   famille: ["#689f38", "FAM", "Famille d'articles, commune au groupe ou propre à un référentiel."],
@@ -1707,11 +1733,11 @@ async function pageAdminPui() {
 
 // ------------------------------------------------------------------ Registre des stupéfiants
 
-/** Registre déduit des mouvements : périmètre (PUI ou magasin), période, article facultatif. */
+/** Registre déduit des mouvements : périmètre (PUI, établissement ou magasin), période, article facultatif. */
 async function pageRegistre() {
   const r = (etat.registre ??= {});
-  const puis = await api("/api/e/pui");
-  if (!r.pui && !r.magasin && puis.length) r.pui = String(puis[0].id);
+  const [puis, etabs] = await Promise.all([api("/api/e/pui"), api("/api/e/etablissement?actif=true")]);
+  if (!r.pui && !r.magasin && !r.etab && puis.length) r.pui = String(puis[0].id);
   const auj = new Date();
   r.mois ??= `${auj.getFullYear()}-${String(auj.getMonth() + 1).padStart(2, "0")}`;
   $("#page").innerHTML = `
@@ -1719,6 +1745,8 @@ async function pageRegistre() {
     <div class="ligne-champs sans-impression">
       <label class="filtre"><span>PUI (magasins de la pharmacie)</span><select id="reg-pui"><option value="">—</option>
         ${puis.map((p) => `<option value="${p.id}" ${r.pui === String(p.id) ? "selected" : ""}>${esc(p._etiquette)}</option>`).join("")}</select></label>
+      <label class="filtre"><span>ou un établissement (son stock)</span><select id="reg-etab"><option value="">—</option>
+        ${etabs.map((e) => `<option value="${e.id}" ${r.etab === String(e.id) ? "selected" : ""}>${esc(e._etiquette)}</option>`).join("")}</select></label>
       <div class="filtre"><span>ou un magasin précis</span>${await comboHtml("reg-magasin", "magasin", r.magasin, { placeholder: "Armoire, dépôt…" })}</div>
       <label class="filtre"><span>Mois</span><input type="month" id="reg-mois" value="${r.mois}"></label>
       <div class="filtre"><span>Article (facultatif)</span>${await comboHtml("reg-article", "article", r.article, { placeholder: "Tous les stupéfiants" })}</div>
@@ -1727,11 +1755,16 @@ async function pageRegistre() {
       <button type="button" class="principal" id="reg-imprimer">Imprimer ou PDF</button>
     </div>
     <div id="registre"></div>`;
-  activerCombo($(".filtre .combo[data-cible=magasin]"), () => ({}), (v) => { r.magasin = v; if (v) { r.pui = ""; $("#reg-pui").value = ""; } dessinerRegistre(); });
+  activerCombo($(".filtre .combo[data-cible=magasin]"), () => ({}), (v) => { r.magasin = v; if (v) { r.pui = r.etab = ""; $("#reg-pui").value = $("#reg-etab").value = ""; } dessinerRegistre(); });
   activerCombo($(".filtre .combo[data-cible=article]"), () => ({ actif: "true" }), (v) => { r.article = v; dessinerRegistre(); });
   $("#reg-pui").addEventListener("change", (ev) => {
     r.pui = ev.target.value;
-    if (r.pui) { r.magasin = ""; remplirCombo("reg-magasin", "", "", $("#page")); }
+    if (r.pui) { r.magasin = r.etab = ""; $("#reg-etab").value = ""; remplirCombo("reg-magasin", "", "", $("#page")); }
+    dessinerRegistre();
+  });
+  $("#reg-etab").addEventListener("change", (ev) => {
+    r.etab = ev.target.value;
+    if (r.etab) { r.magasin = r.pui = ""; $("#reg-pui").value = ""; remplirCombo("reg-magasin", "", "", $("#page")); }
     dessinerRegistre();
   });
   $("#reg-mois").addEventListener("change", (ev) => { r.mois = ev.target.value; dessinerRegistre(); });
@@ -1749,7 +1782,7 @@ function periodeRegistre() {
 async function chargerRegistre() {
   const r = etat.registre, { du, au } = periodeRegistre();
   const p = new URLSearchParams({ du, au });
-  if (r.magasin) p.set("magasin_id", r.magasin); else if (r.pui) p.set("pui_id", r.pui); else return null;
+  if (r.magasin) p.set("magasin_id", r.magasin); else if (r.etab) p.set("etablissement_id", r.etab); else if (r.pui) p.set("pui_id", r.pui); else return null;
   if (r.article) p.set("article_id", r.article);
   return { ...(await api(`/api/registre?${p}`)), du, au };
 }
@@ -1758,7 +1791,7 @@ async function dessinerRegistre() {
   const zone = $("#registre");
   let d;
   try { d = await chargerRegistre(); } catch (err) { zone.innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; return; }
-  if (!d) { zone.innerHTML = `<p class="vide">Choisissez une PUI ou un magasin.</p>`; return; }
+  if (!d) { zone.innerHTML = `<p class="vide">Choisissez une PUI, un établissement ou un magasin.</p>`; return; }
   const type = (v) => (etat.entites.mouvement.champs.find((c) => c.col === "type").extra.find(([k]) => k === v) || [v, v])[1];
   const n = (v) => (Number(v) ? nf.format(Number(v)) : "");
   const date = (v) => afficher({ genre: "date" }, v);
@@ -1797,7 +1830,7 @@ async function dessinerRegistre() {
         <tr class="solde"><td>${date(d.du)}</td><td colspan="6">Solde au début de la période</td><td class="num">${nf.format(Number(a.solde_initial))}</td><td colspan="3"></td></tr>
         ${lignes.map((l) => `<tr class="${l.hors_regle ? "hors-regle" : ""}${l.interne ? " interne" : ""}">
           <td>${esc(new Date(l.le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }))}</td>
-          <td><a href="#mouvement/${l.id}">${esc(type(l.type))}</a>${l.interne ? ` <span class="discret">interne</span>` : ""}${l.hors_regle ? ` <span class="badge alerte">Hors règle</span>` : ""}</td>
+          <td><a href="#mouvement/${l.id}">${esc(type(l.type))}</a>${l.interne ? ` <span class="discret">interne</span>` : ""}${l.cession ? ` <span class="badge">Cession</span>` : ""}${l.hors_regle ? ` <span class="badge alerte">Hors règle</span>` : ""}</td>
           <td>${esc(l.lot || "")}${l.peremption ? `<br><span class="discret">${date(l.peremption)}</span>` : ""}</td>
           <td>${esc(l.origine || l.fournisseur || "")}</td><td>${esc(l.destination || l.uf || "")}</td>
           <td class="num">${n(l.entree)}</td><td class="num">${n(l.sortie)}</td><td class="num"><strong>${nf.format(Number(l.solde_apres))}</strong></td>
@@ -1826,6 +1859,140 @@ async function exporterRegistre() {
   const lien = document.createElement("a");
   lien.href = URL.createObjectURL(new Blob(["\uFEFF" + lignes.join("\r\n")], { type: "text/csv;charset=utf-8" }));
   lien.download = `registre-stupefiants-${etat.registre.mois}.csv`;
+  lien.click();
+  URL.revokeObjectURL(lien.href);
+}
+
+// ------------------------------------------------------------------ Rappel de lot
+
+/** Rappel de lot : où le lot est encore en stock (à bloquer), et chaque délivrance (patients à retrouver). */
+async function pageRappel() {
+  const r = (etat.rappel ??= { lot: "", code: "" });
+  $("#page").innerHTML = `
+    <div class="tete-liste sans-impression"><h1>Rappel de lot</h1>
+      <span class="compte">Tous les articles qui portent ce code (GTIN, CIP, UCD) ou ce n° de lot</span></div>
+    <form class="ligne-champs sans-impression" id="rappel-form">
+      <label class="filtre"><span>N° de lot rappelé</span><input id="rappel-lot" value="${esc(r.lot)}" required autocomplete="off"></label>
+      <label class="filtre"><span>GTIN, CIP ou UCD (facultatif)</span><input id="rappel-code" value="${esc(r.code)}" autocomplete="off" inputmode="numeric"></label>
+      <button type="submit" class="principal">Rechercher</button><span class="espace"></span>
+      <button type="button" id="rappel-imprimer">Imprimer ou PDF</button>
+    </form>
+    <div id="rappel"></div>`;
+  $("#rappel-form").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    r.lot = $("#rappel-lot").value.trim();
+    r.code = $("#rappel-code").value.trim();
+    dessinerRappel();
+  });
+  $("#rappel-imprimer").addEventListener("click", () => window.print());
+  if (r.lot) dessinerRappel(); else $("#rappel-lot").focus();
+}
+
+async function dessinerRappel() {
+  const r = etat.rappel, zone = $("#rappel");
+  const p = new URLSearchParams({ lot: r.lot });
+  if (r.code) p.set("code", r.code);
+  let d;
+  try { d = await api(`/api/rappel?${p}`); } catch (err) { zone.innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; return; }
+  if (!d.lots.length) { zone.innerHTML = `<p class="vide">Aucun lot « ${esc(r.lot)} » connu${r.code ? " pour ce code" : ""}.</p>`; return; }
+  const date = (v) => afficher({ genre: "date" }, v);
+  const type = (v) => (etat.entites.mouvement.champs.find((c) => c.col === "type").extra.find(([k]) => k === v) || [v, v])[1];
+  const sorties = d.mouvements.filter((m) => m.type === "sortie");
+  zone.innerHTML = `
+    <div class="cartes-resume">
+      <div class="carte-chiffre"><strong>${d.lots.length}</strong><span>lot${d.lots.length > 1 ? "s" : ""} concerné${d.lots.length > 1 ? "s" : ""}</span></div>
+      <div class="carte-chiffre ${d.stock.length ? "alerte" : ""}"><strong>${nf.format(d.stock.reduce((n, s) => n + Number(s.quantite), 0))}</strong><span>encore en stock, à bloquer (${d.stock.length} ligne${d.stock.length > 1 ? "s" : ""})</span></div>
+      <div class="carte-chiffre"><strong>${sorties.length}</strong><span>délivrance${sorties.length > 1 ? "s" : ""} aux UF, dont ${sorties.filter((m) => m.sejour).length} nominative${sorties.filter((m) => m.sejour).length > 1 ? "s" : ""}</span></div>
+    </div>
+    <h2 class="sous-titre-page">Lots</h2>
+    <div class="tableau"><table><thead><tr><th>Article</th><th>Lot</th><th>GTIN</th><th>Péremption</th><th class="num">En stock</th><th class="num">Délivré (net)</th></tr></thead><tbody>
+      ${d.lots.map((l) => `<tr><td><a href="#article/${l.article_id}">${esc(l.article)}</a></td><td>${esc(l.lot)}</td><td>${esc(l.gtin || "")}</td>
+        <td>${l.peremption ? date(l.peremption) : ""}</td><td class="num">${nf.format(Number(l.en_stock))} ${esc(l.unite)}</td><td class="num">${nf.format(Number(l.delivre))}</td></tr>`).join("")}
+    </tbody></table></div>
+    <h2 class="sous-titre-page">Encore en stock</h2>
+    ${d.stock.length ? `<div class="tableau"><table><thead><tr><th>Établissement</th><th>Magasin</th><th>Emplacement</th><th>Propriétaire</th><th>Article</th><th>Lot</th><th>N° de série</th><th class="num">Quantité</th><th class="sans-impression"></th></tr></thead><tbody>
+      ${d.stock.map((s) => `<tr><td>${esc(s.etablissement)}</td><td><a href="#magasin/${s.magasin_id}">${esc(s.magasin)}</a></td><td>${esc(s.emplacement || "")}</td>
+        <td>${esc(s.proprietaire)}</td><td>${esc(s.article)}</td><td>${esc(s.lot)}</td><td>${esc(s.numero_serie || "")}</td><td class="num">${nf.format(Number(s.quantite))}</td>
+        <td class="sans-impression"><a class="petit" href="#mouvement/nouveau?type=destruction&article_id=${s.article_id}&magasin_source_id=${s.magasin_id}">Détruire ou retourner…</a></td></tr>`).join("")}
+    </tbody></table></div>` : `<p class="vide">Plus aucune unité en stock.</p>`}
+    <h2 class="sous-titre-page">Mouvements du lot</h2>
+    <div class="tableau"><table><thead><tr><th>Date</th><th>Mouvement</th><th>Article</th><th class="num">Quantité</th><th>Origine</th><th>Destination</th><th>Séjour ou IPP</th><th>Prescripteur</th></tr></thead><tbody>
+      ${d.mouvements.map((m) => `<tr class="${m.type === "sortie" ? "a-retrouver" : ""}"><td>${esc(new Date(m.le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }))}</td>
+        <td><a href="#mouvement/${m.id}">${esc(type(m.type))}</a>${m.cession ? ` <span class="badge">Cession</span>` : ""}</td><td>${esc(m.article)}</td>
+        <td class="num">${nf.format(Number(m.quantite))}</td><td>${esc(m.origine || m.fournisseur || "")}</td><td>${esc(m.destination || m.uf || "")}</td>
+        <td>${esc(m.sejour || "")}</td><td>${esc(m.prescripteur || "")}</td></tr>`).join("")}
+    </tbody></table></div>`;
+}
+
+// ------------------------------------------------------------------ Cessions entre établissements
+
+/** Cessions : marchandise passée d'un établissement propriétaire à un autre, valorisée au PUMP du cédant. */
+async function pageCessions() {
+  const r = (etat.cessions ??= {});
+  const auj = new Date();
+  r.mois ??= `${auj.getFullYear()}-${String(auj.getMonth() + 1).padStart(2, "0")}`;
+  const etabs = await api("/api/e/etablissement?actif=true");
+  $("#page").innerHTML = `
+    <div class="tete-liste sans-impression"><h1>Cessions entre établissements</h1>
+      <span class="compte">Transferts et délivrances qui changent d'établissement propriétaire, à facturer</span></div>
+    <div class="ligne-champs sans-impression">
+      <label class="filtre"><span>Mois</span><input type="month" id="ces-mois" value="${r.mois}"></label>
+      <label class="filtre"><span>Établissement (cédant ou cessionnaire)</span><select id="ces-etab"><option value="">Tous</option>
+        ${etabs.map((e) => `<option value="${e.id}" ${r.etab === String(e.id) ? "selected" : ""}>${esc(e._etiquette)}</option>`).join("")}</select></label>
+      <span class="espace"></span><button type="button" id="ces-csv">Exporter (CSV)</button>
+      <button type="button" class="principal" id="ces-imprimer">Imprimer ou PDF</button>
+    </div>
+    <div id="cessions"></div>`;
+  $("#ces-mois").addEventListener("change", (ev) => { r.mois = ev.target.value; dessinerCessions(); });
+  $("#ces-etab").addEventListener("change", (ev) => { r.etab = ev.target.value; dessinerCessions(); });
+  $("#ces-imprimer").addEventListener("click", () => window.print());
+  $("#ces-csv").addEventListener("click", exporterCessions);
+  await dessinerCessions();
+}
+
+async function chargerCessions() {
+  const r = etat.cessions, [a, m] = r.mois.split("-").map(Number);
+  const mm = String(m).padStart(2, "0");
+  const p = new URLSearchParams({ du: `${a}-${mm}-01`, au: `${a}-${mm}-${new Date(a, m, 0).getDate()}` });
+  if (r.etab) p.set("etablissement_id", r.etab);
+  return api(`/api/cessions?${p}`);
+}
+
+async function dessinerCessions() {
+  const zone = $("#cessions");
+  let d;
+  try { d = await chargerCessions(); } catch (err) { zone.innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; return; }
+  if (!d.lignes.length) { zone.innerHTML = `<p class="vide">Aucune cession ce mois-ci.</p>`; return; }
+  const eur = (v) => `${nf.format(Number(v || 0))} €`;
+  const type = (v) => (etat.entites.mouvement.champs.find((c) => c.col === "type").extra.find(([k]) => k === v) || [v, v])[1];
+  zone.innerHTML = `
+    <h2 class="sous-titre-page">Synthèse par couple d'établissements</h2>
+    <div class="tableau"><table><thead><tr><th>Cédant</th><th>Cessionnaire</th><th>Entités juridiques</th><th class="num">Mouvements</th><th class="num">Montant HT</th></tr></thead><tbody>
+      ${d.synthese.map((s) => `<tr><td>${esc(s.cedant)}</td><td>${esc(s.cessionnaire)}</td>
+        <td>${s.meme_ej ? `<span class="discret">même entité (${esc(s.ej_cedant)}) : mouvement interne</span>` : `${esc(s.ej_cedant)} → ${esc(s.ej_cessionnaire)}`}</td>
+        <td class="num">${s.mouvements}</td><td class="num"><strong>${eur(s.montant)}</strong></td></tr>`).join("")}
+    </tbody></table></div>
+    <h2 class="sous-titre-page">Détail</h2>
+    <div class="tableau"><table><thead><tr><th>Date</th><th>Mouvement</th><th>Article</th><th>Lot</th><th class="num">Quantité</th><th class="num">PUMP</th><th class="num">Montant</th><th>Cédant</th><th>Cessionnaire</th><th>Vers</th></tr></thead><tbody>
+      ${d.lignes.map((l) => `<tr><td>${esc(new Date(l.le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }))}</td>
+        <td><a href="#mouvement/${l.id}">${esc(type(l.type))}</a></td><td>${esc(l.article)}</td><td>${esc(l.lot || "")}</td>
+        <td class="num">${nf.format(Number(l.quantite))}</td><td class="num">${nf.format(Number(l.valeur_unitaire || 0))}</td><td class="num">${eur(l.montant)}</td>
+        <td>${esc(l.cedant)}</td><td>${esc(l.cessionnaire)}</td><td>${esc(l.destination || "")}</td></tr>`).join("")}
+    </tbody></table></div>`;
+}
+
+async function exporterCessions() {
+  const d = await chargerCessions();
+  const champ = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const num = (v) => String(v ?? "").replace(".", ",");
+  const lignes = [["Date", "Mouvement", "Article", "Lot", "Quantité", "PUMP", "Montant HT", "Cédant", "Cessionnaire", "Même entité juridique", "Origine", "Destination", "Pièce"].map(champ).join(";")];
+  for (const l of d.lignes) {
+    lignes.push([new Date(l.le).toLocaleString("fr-FR"), l.type, l.article, l.lot, num(l.quantite), num(l.valeur_unitaire), num(l.montant),
+      l.cedant, l.cessionnaire, l.meme_ej ? "oui" : "non", l.origine, l.destination, l.document].map(champ).join(";"));
+  }
+  const lien = document.createElement("a");
+  lien.href = URL.createObjectURL(new Blob(["\uFEFF" + lignes.join("\r\n")], { type: "text/csv;charset=utf-8" }));
+  lien.download = `cessions-${etat.cessions.mois}.csv`;
   lien.click();
   URL.revokeObjectURL(lien.href);
 }

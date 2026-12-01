@@ -4,6 +4,7 @@
 //! (`/api/…`) et les pages de `web/`.
 
 mod crud;
+mod rapports;
 mod referentiels;
 mod registre;
 mod schema;
@@ -56,6 +57,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("001_schema", include_str!("../migrations/001_schema.sql")),
     ("002_stupefiants_securises", include_str!("../migrations/002_stupefiants_securises.sql")),
     ("003_lots", include_str!("../migrations/003_lots.sql")),
+    ("004_proprietaires", include_str!("../migrations/004_proprietaires.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {
@@ -92,7 +94,9 @@ async fn migrer(pool: &Pool) -> Result<()> {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
-    let config: tokio_postgres::Config = cli.db.parse().context("chaîne de connexion")?;
+    let mut config: tokio_postgres::Config = cli.db.parse().context("chaîne de connexion")?;
+    // Journées du registre et des exports : celles de Paris, quel que soit le fuseau du serveur.
+    config.options("-c TimeZone=Europe/Paris");
     let pool = Pool::builder(Manager::new(config, NoTls)).max_size(16).build()?;
     migrer(&pool).await?;
 
@@ -106,6 +110,8 @@ async fn main() -> Result<()> {
         .route("/api/article/{id}/sources", get(referentiels::sources))
         .route("/api/article/{id}/reprendre", post(referentiels::reprendre))
         .route("/api/registre", get(registre::registre))
+        .route("/api/rappel", get(rapports::rappel))
+        .route("/api/cessions", get(rapports::cessions))
         .route("/api/catalogue", get(referentiels::rechercher))
         .route("/api/catalogue/imports", get(referentiels::imports))
         .route(

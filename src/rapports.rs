@@ -1,0 +1,148 @@
+//! Rappel de lot et cessions entre établissements, déduits du stock et des mouvements.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use axum::extract::{Query, State};
+use axum::http::StatusCode;
+use axum::response::Response;
+
+use crate::crud::{json_brut, Erreur};
+use crate::Etat;
+
+fn entier(params: &HashMap<String, String>, cle: &str) -> Option<i64> {
+    params.get(cle).and_then(|v| v.trim().parse().ok())
+}
+
+fn texte(params: &HashMap<String, String>, cle: &str) -> Option<String> {
+    params.get(cle).map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+}
+
+/// `GET /api/rappel?lot=…[&code=GTIN|CIP|UCD][&article_id=…]` : lots concernés (tous les articles qui
+/// portent ce code ou ce GTIN de fabricant), où ils sont encore en stock, et chaque mouvement, dont
+/// les délivrances nominatives à retrouver.
+pub async fn rappel(
+    State(etat): State<Arc<Etat>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Response, Erreur> {
+    let lot = texte(&params, "lot")
+        .ok_or_else(|| Erreur(StatusCode::BAD_REQUEST, "Indiquez le n° de lot rappelé".into()))?;
+    let code = texte(&params, "code");
+    let article = entier(&params, "article_id");
+    let c = etat.pool.get().await?;
+    let json: String = c
+        .query_one(
+            "with lots as (
+                select l.*, a.code as article_code, a.designation, a.unite_stock
+                  from lot l join article a on a.id = l.article_id
+                 where upper(l.lot) = upper($1)
+                   and ($3::bigint is null or l.article_id = $3)
+                   and ($2::text is null or $2 in (l.gtin, a.gtin, a.cip13, a.ucd13, a.ucd7))
+            ),
+            stock_lot as (
+                select s.*, l.id as lot_ref from stock s
+                  join lots l on l.article_id = s.article_id and s.lot = l.lot
+                   and (l.peremption is null or s.peremption is not distinct from l.peremption)
+                 where s.quantite > 0
+            ),
+            mvt as (
+                select mv.* from mouvement mv
+                  join lots l on l.article_id = mv.article_id and mv.lot = l.lot
+                   and (l.gtin is null or mv.gtin is null or mv.gtin = l.gtin)
+            )
+            select json_build_object(
+                'lots', (select coalesce(json_agg(json_build_object(
+                        'id', l.id, 'article_id', l.article_id, 'article', l.article_code || ' – ' || l.designation,
+                        'unite', l.unite_stock, 'lot', l.lot, 'gtin', l.gtin, 'peremption', l.peremption,
+                        'en_stock', (select coalesce(sum(quantite), 0) from stock_lot s where s.lot_ref = l.id),
+                        'delivre', (select coalesce(sum(case when type = 'sortie' then quantite else -quantite end), 0)
+                                      from mvt where article_id = l.article_id and type in ('sortie', 'retour_service')))
+                        order by l.article_code), '[]') from lots l),
+                'stock', (select coalesce(json_agg(json_build_object(
+                        'id', s.id, 'article_id', s.article_id,
+                        'article', (select code || ' – ' || designation from article where id = s.article_id),
+                        'magasin_id', s.magasin_id,
+                        'magasin', (select code || ' – ' || libelle from magasin where id = s.magasin_id),
+                        'etablissement', (select e.code || ' – ' || coalesce(e.nom_usuel, e.raison_sociale)
+                                            from magasin m join etablissement e on e.id = m.etablissement_id where m.id = s.magasin_id),
+                        'emplacement', (select code from emplacement where id = s.emplacement_id),
+                        'proprietaire', (select code || ' – ' || coalesce(nom_usuel, raison_sociale) from etablissement where id = s.proprietaire_id),
+                        'lot', s.lot, 'numero_serie', s.numero_serie, 'peremption', s.peremption, 'quantite', s.quantite)
+                        order by s.magasin_id), '[]') from stock_lot s),
+                'mouvements', (select coalesce(json_agg(json_build_object(
+                        'id', m.id, 'le', m.le, 'type', m.type, 'article_id', m.article_id,
+                        'article', (select code from article where id = m.article_id),
+                        'quantite', m.quantite, 'lot', m.lot, 'numero_serie', m.numero_serie,
+                        'origine', (select code || ' – ' || libelle from magasin where id = m.magasin_source_id),
+                        'destination', (select code || ' – ' || libelle from magasin where id = m.magasin_destination_id),
+                        'fournisseur', (select raison_sociale from fournisseur where id = m.fournisseur_id),
+                        'uf', (select u.code || ' – ' || u.libelle || ' · ' || e.code from uf u
+                                 join etablissement e on e.id = u.etablissement_id where u.id = m.uf_id),
+                        'sejour', m.sejour, 'prescripteur', m.prescripteur, 'cession', m.cession, 'document', m.document)
+                        order by m.le, m.id), '[]') from mvt m)
+            )::text",
+            &[&lot, &code, &article],
+        )
+        .await?
+        .get(0);
+    Ok(json_brut(json, StatusCode::OK))
+}
+
+/// `GET /api/cessions?du=AAAA-MM-JJ&au=AAAA-MM-JJ[&etablissement_id=…]` : mouvements qui font changer
+/// la marchandise d'établissement propriétaire (journées de Paris), valorisés au PUMP du cédant, et
+/// la synthèse par couple cédant → cessionnaire (même entité juridique ou non).
+pub async fn cessions(
+    State(etat): State<Arc<Etat>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Response, Erreur> {
+    let du = texte(&params, "du").ok_or_else(|| Erreur(StatusCode::BAD_REQUEST, "Indiquez la période (du, au)".into()))?;
+    let au = texte(&params, "au").ok_or_else(|| Erreur(StatusCode::BAD_REQUEST, "Indiquez la période (du, au)".into()))?;
+    let etab = entier(&params, "etablissement_id");
+    let c = etat.pool.get().await?;
+    let json: String = c
+        .query_one(
+            "with lignes as (
+                select m.*,
+                       case when m.type = 'retour_service' then u.etablissement_id else m.proprietaire_id end as cedant,
+                       case when m.type = 'sortie' then u.etablissement_id else m.proprietaire_destination_id end as cessionnaire,
+                       round(m.quantite * coalesce(m.valeur_unitaire, 0), 2) as montant
+                  from mouvement m left join uf u on u.id = m.uf_id
+                 where m.cession
+                   and m.le >= ($1::text::date)::timestamp at time zone 'Europe/Paris'
+                   and m.le < ($2::text::date + 1)::timestamp at time zone 'Europe/Paris'
+            ),
+            choisies as (
+                select * from lignes where $3::bigint is null or $3 in (cedant, cessionnaire)
+            ),
+            nom as (
+                select e.id, e.code || ' – ' || coalesce(e.nom_usuel, e.raison_sociale) as libelle,
+                       e.entite_juridique_id, j.raison_sociale as ej
+                  from etablissement e join entite_juridique j on j.id = e.entite_juridique_id
+            )
+            select json_build_object(
+                'synthese', (select coalesce(json_agg(x order by x.cedant, x.cessionnaire), '[]') from (
+                    select a.libelle as cedant, a.ej as ej_cedant, b.libelle as cessionnaire, b.ej as ej_cessionnaire,
+                           a.entite_juridique_id = b.entite_juridique_id as meme_ej,
+                           count(*) as mouvements, sum(c.montant) as montant
+                      from choisies c join nom a on a.id = c.cedant join nom b on b.id = c.cessionnaire
+                     group by a.libelle, a.ej, b.libelle, b.ej, a.entite_juridique_id = b.entite_juridique_id) x),
+                'lignes', (select coalesce(json_agg(json_build_object(
+                        'id', c.id, 'le', c.le, 'type', c.type,
+                        'article', (select code || ' – ' || designation from article where id = c.article_id),
+                        'lot', c.lot, 'quantite', c.quantite, 'valeur_unitaire', c.valeur_unitaire, 'montant', c.montant,
+                        'cedant', (select libelle from nom where id = c.cedant),
+                        'cessionnaire', (select libelle from nom where id = c.cessionnaire),
+                        'meme_ej', (select a.entite_juridique_id = b.entite_juridique_id from nom a, nom b
+                                     where a.id = c.cedant and b.id = c.cessionnaire),
+                        'origine', (select code || ' – ' || libelle from magasin where id = c.magasin_source_id),
+                        'destination', coalesce((select code || ' – ' || libelle from magasin where id = c.magasin_destination_id),
+                                                (select 'UF ' || code || ' – ' || libelle from uf where id = c.uf_id)),
+                        'document', c.document)
+                        order by c.le, c.id), '[]') from choisies c)
+            )::text",
+            &[&du, &au, &etab],
+        )
+        .await?
+        .get(0);
+    Ok(json_brut(json, StatusCode::OK))
+}

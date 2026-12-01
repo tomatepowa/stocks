@@ -384,6 +384,13 @@ button.tout { margin-top: 4px; height: 24px; padding: 0 8px; font-size: 11px; }
 /* ------------------------------------------------------------------ Import */
 
 .sous-titre-page { font-size: 15px; margin: 22px 0 8px; }
+.cartes-resume { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0; }
+.carte-chiffre { background: var(--fond); border: 1px solid #e6e1d8; border-radius: 12px; padding: 8px 14px; min-width: 170px; }
+.carte-chiffre strong { display: block; font-size: 20px; color: var(--fg); }
+.carte-chiffre span { font-size: 12.5px; color: var(--fg-doux); }
+.carte-chiffre.alerte { border-color: #e0a19a; background: #fdf1ef; }
+.carte-chiffre.alerte strong { color: #b3261e; }
+tr.a-retrouver td { background: #fff8e6; }
 .texte-aide { color: var(--fg-doux); max-width: 760px; margin: 0 0 14px; }
 .ligne-champs { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 8px; }
 .ligne-champs .filtre { min-width: 220px; }
