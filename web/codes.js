@@ -32,7 +32,8 @@ async function decorerArticleOfficiel(form, article) {
   const carte = $('.champ[data-col="gtin"]', form)?.closest(".carte");
   if (!carte) return;
   $(".officiel", carte)?.remove();
-  carte.insertAdjacentHTML("afterbegin", `<div class="officiel"><div class="officiel-tete"><strong>Référentiels officiels</strong>
+  const titreBloc = $("legend", carte);
+  (titreBloc || carte).insertAdjacentHTML(titreBloc ? "afterend" : "afterbegin", `<div class="officiel"><div class="officiel-tete"><strong>Référentiels officiels</strong>
     <button type="button" class="petit" id="chercher-officiel">Chercher un code…</button></div><div class="officiel-corps">…</div></div>`);
   $("#chercher-officiel", carte).addEventListener("click", () => { passerEnSaisie(); ouvrirRechercheOfficielle(form); });
   if (!article) { $(".officiel-corps", carte).innerHTML = `<p class="discret">Choisissez les codes dans les référentiels officiels (ATC, LPP, UCD, CIP).</p>`; return; }
@@ -241,7 +242,7 @@ function activerScan(form) {
     const magasin = (form.elements.magasin_source_id && form.elements.magasin_source_id.value) || (form.elements.magasin_destination_id && form.elements.magasin_destination_id.value) || "";
     let articles = await api(`/api/codes/trouver?code=${encodeURIComponent(lu.code)}${magasin ? `&magasin_id=${magasin}` : ""}`);
     if (!articles.length && magasin) articles = await api(`/api/codes/trouver?code=${encodeURIComponent(lu.code)}`);
-    if (!articles.length) { dire(`Code ${lu.code} : aucun article ne le porte. Ajoutez-le sur la fiche article (onglet Codes-barres).`, "erreur"); entree.select(); return; }
+    if (!articles.length) { dire(`Code ${lu.code} : aucun article ne le porte. Ajoutez-le sur la fiche article (section Codes-barres).`, "erreur"); entree.select(); return; }
     let a = articles[0];
     if (articles.length > 1) {
       const choix = prompt(`Ce code est porté par plusieurs articles :\n${articles.map((x, i) => `${i + 1}. ${x.etiquette} (${x.referentiel})`).join("\n")}\nNuméro de l'article :`, "1");

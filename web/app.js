@@ -10,7 +10,7 @@ const etat = {
   courant: null,   // entité affichée
   fiche: null,     // fiche ouverte (null : nouvelle)
   nav: { cle: null },  // liste latérale : clé (fichier, recherche, filtres), lignes, total
-  onglet: {},      // nom -> onglet ouvert sur la fiche
+  sectionVue: {},  // nom -> section regardée sur la fiche (gardée en passant à la suivante)
   modifie: false,  // fiche modifiée et non enregistrée
 };
 
@@ -213,7 +213,8 @@ async function demarrer() {
     etat.natures = schema.natures;
     etat.parametres = schema.parametres;
     $(".barre .sous-titre").textContent = parametre("nom_installation", "pharmacie et économat");
-    $("#etat-serveur").textContent = "serveur connecté";
+    $("#etat-serveur").textContent = "connecté";
+    $("#etat-serveur").title = "Serveur connecté";
   } catch (err) {
     $("#etat-serveur").textContent = "serveur injoignable";
     $("#page").innerHTML = `<p class="message erreur">${esc(err.message)}</p>`;
@@ -221,63 +222,208 @@ async function demarrer() {
   }
   dessinerMenu();
   activerDateReference();
-  document.body.classList.toggle("menu-replie", prefs.lire("menuReplie", innerWidth < 1500));
   document.body.classList.toggle("nav-repliee", prefs.lire("navRepliee", false));
-  $("#bascule-menu").addEventListener("click", () => {
-    if (matchMedia("(max-width: 900px)").matches) { document.body.classList.toggle("menu-ouvert"); return; }
-    prefs.ecrire("menuReplie", document.body.classList.toggle("menu-replie"));
-  });
+  $("#aller").addEventListener("click", ouvrirPalette);
   window.addEventListener("hashchange", router);
   window.addEventListener("beforeunload", (ev) => { if (etat.modifie) { ev.preventDefault(); ev.returnValue = ""; } });
+  window.addEventListener("scroll", () => requestAnimationFrame(suivreSommaire), { passive: true });
+  let minuterieTaille;
+  window.addEventListener("resize", () => { clearTimeout(minuterieTaille); minuterieTaille = setTimeout(dessinerSommaire, 150); });
   document.addEventListener("keydown", raccourcis);
   document.addEventListener("click", (ev) => {
     for (const d of $$(".plus-actions[open]")) if (!d.contains(ev.target)) d.open = false;
+    if (etat.panneau && !ev.target.closest("#panneau-menu, #espaces")) fermerPanneau();
   });
   etat.hash = location.hash;
   router();
 }
 
-/** Menu par groupes repliables ; les groupes ouverts sont retenus sur ce poste. */
-function dessinerMenu() {
+// ------------------------------------------------------------------ Menu : espaces en haut, panneaux de tuiles
+
+/** Pages outils : nom → [titre, signe, ce qu'on y fait]. */
+const OUTILS = {
+  parametres: ["Back-office", "⚙", "Types de produits, réglages globaux, compteurs."],
+  societes: ["Sociétés des référentiels", "◎", "Titulaires CIP et fabricants LPP, à reprendre comme fournisseurs."],
+  reception: ["Réception d'un colis", "▤", "Plusieurs références d'un même bon de livraison, en une fois."],
+  vue_stock: ["Vue du stock", "▦", "Stock par établissement, magasin et lot, valorisé, péremptions."],
+  plan: ["Plan de la structure", "⌗", "Établissements, PUI, magasins et circuits, d'un coup d'œil."],
+  registre: ["Registre des stupéfiants", "§", "Entrées, sorties et soldes par mois, imprimable."],
+  rappel: ["Rappel de lot", "⚠", "Où est le lot, à qui il a été délivré."],
+  codes: ["Vue unifiée des codes", "#", "CIP, UCD, LPP, GTIN : tout ce qui désigne un article."],
+  cessions: ["Cessions entre établissements", "⇄", "Transferts à facturer, valorisés au PUMP du cédant."],
+  admin_pui: ["Administration de la PUI", "℞", "Contrôle des stupéfiants, magasins sécurisés, écarts."],
+  import: ["Import de catalogues", "⇪", "Fichiers des centrales, colonne par colonne."],
+};
+const entreeOutil = (nom) => ({ nom, pluriel: OUTILS[nom][0], outil: true });
+
+function groupesMenu() {
   const groupes = new Map();
   for (const nom of etat.ordre) {
     const e = etat.entites[nom];
     if (!groupes.has(e.groupe)) groupes.set(e.groupe, []);
     groupes.get(e.groupe).push(e);
   }
-  if (groupes.has("Paramètres")) groupes.get("Paramètres").unshift({ nom: "parametres", pluriel: "Back-office" });
-  if (groupes.has("Achats")) groupes.get("Achats").push({ nom: "societes", pluriel: "Sociétés des référentiels" });
-  if (groupes.has("Stock")) groupes.get("Stock").unshift({ nom: "reception", pluriel: "Réception d'un colis" });
-  groupes.set("Outils", [{ nom: "vue_stock", pluriel: "Vue du stock" }, { nom: "plan", pluriel: "Plan de la structure" }, { nom: "registre", pluriel: "Registre des stupéfiants" }, { nom: "rappel", pluriel: "Rappel de lot" }, { nom: "codes", pluriel: "Vue unifiée des codes" },
-    { nom: "cessions", pluriel: "Cessions entre établissements" }, { nom: "admin_pui", pluriel: "Administration de la PUI" },
-    { nom: "import", pluriel: "Import de catalogues" }]);
-  const ouverts = prefs.lire("groupesOuverts", ["Structure", "Articles"]);
-  let html = "";
-  for (const [g, entites] of groupes) {
-    html += `<details data-groupe="${esc(g)}"${ouverts.includes(g) ? " open" : ""}><summary>${esc(g)}</summary>`;
-    for (const e of entites) {
-      const point = e.libelle ? `<span class="point" style="--teinte: ${teinte(e)}"></span>` : `<span class="point outil"></span>`;
-      html += `<a href="#${e.nom}" data-nom="${e.nom}" title="${esc(e.libelle ? description(e) || e.pluriel : e.pluriel)}">${point}${esc(e.pluriel)}</a>`;
-    }
-    html += `</details>`;
+  for (const [g, nom] of [["Structure", "etablissement"], ["Articles", "article"], ["Achats", "fournisseur"], ["Stock", "stock"]]) {
+    const l = groupes.get(g), i = l ? l.findIndex((e) => e.nom === nom) : -1;
+    if (i > 0) l.unshift(...l.splice(i, 1));
   }
-  $("#menu").innerHTML = html;
-  for (const d of $$("#menu details")) {
-    d.addEventListener("toggle", () => prefs.ecrire("groupesOuverts", $$("#menu details[open]").map((x) => x.dataset.groupe)));
+  if (groupes.has("Stock")) groupes.get("Stock").splice(1, 0, entreeOutil("reception"));
+  if (groupes.has("Achats")) groupes.get("Achats").push(entreeOutil("societes"));
+  groupes.set("Outils", ["vue_stock", "plan", "registre", "rappel", "codes", "cessions", "admin_pui", "import"].map(entreeOutil));
+  if (groupes.has("Paramètres")) {
+    const p = groupes.get("Paramètres");
+    groupes.delete("Paramètres");
+    groupes.set("Paramètres", [entreeOutil("parametres"), ...p]);
   }
-  $("#menu").addEventListener("click", (ev) => { if (ev.target.closest("a")) document.body.classList.remove("menu-ouvert"); });
+  return groupes;
+}
+
+/** Toutes les destinations du menu, à plat (pour la recherche). */
+const destinations = () => [...etat.groupes].flatMap(([g, l]) => l.map((e) => ({ ...e, groupe: g })));
+const descDestination = (e) => (e.outil ? OUTILS[e.nom][2] : description(e) || "");
+
+function tuileHtml(e) {
+  const signe = e.outil ? `<span class="pastille-fichier outil">${esc(OUTILS[e.nom][1])}</span>` : pastille(e, "petite");
+  return `<a class="tuile${e.nom === etat.nomCourant ? " actif" : ""}" href="#${e.nom}" style="--teinte: ${e.outil ? "#6b6862" : teinte(e)}">
+    ${signe}<span class="tuile-texte"><b>${esc(e.pluriel)}</b><small>${esc(descDestination(e))}</small></span></a>`;
+}
+
+function plansHtml(liste) {
+  return liste.map(([g, entrees]) => `<section class="plan-groupe"><h3>${esc(g)}</h3>
+    <div class="tuiles">${entrees.map(tuileHtml).join("")}</div></section>`).join("");
+}
+
+function dessinerMenu() {
+  etat.groupes = groupesMenu();
+  $("#espaces").innerHTML = `<button type="button" class="espace-tout" data-groupe="*" title="Tout le menu">☰</button>`
+    + [...etat.groupes.keys()].map((g) => `<button type="button" data-groupe="${esc(g)}">${esc(g)}<span class="chevron">▾</span></button>`).join("");
+  for (const b of $$("#espaces button")) {
+    b.addEventListener("click", () => (etat.panneau === b.dataset.groupe ? fermerPanneau() : ouvrirPanneau(b.dataset.groupe)));
+    // Panneau déjà ouvert : survoler un autre espace l'affiche (comme une barre de menus).
+    b.addEventListener("mouseenter", () => { if (etat.panneau && etat.panneau !== b.dataset.groupe) ouvrirPanneau(b.dataset.groupe); });
+  }
+}
+
+function ouvrirPanneau(g) {
+  const p = $("#panneau-menu");
+  etat.panneau = g;
+  const liste = g === "*" ? [...etat.groupes] : [[g, etat.groupes.get(g)]];
+  p.className = `panneau-menu${g === "*" ? " tout" : ""}`;
+  p.innerHTML = `<div class="panneau-dedans">${plansHtml(liste)}
+    <div class="panneau-pied"><button type="button" class="lien-aller">⌕ Chercher une fiche ou une page… <kbd>Ctrl K</kbd></button></div></div>`;
+  p.hidden = false;
+  $(".lien-aller", p).addEventListener("click", () => { fermerPanneau(); ouvrirPalette(); });
+  p.onclick = (ev) => { if (ev.target.closest("a")) fermerPanneau(); else if (ev.target === p) fermerPanneau(); };
+  for (const b of $$("#espaces button")) b.classList.toggle("ouvert", b.dataset.groupe === g);
+}
+
+function fermerPanneau() {
+  etat.panneau = null;
+  $("#panneau-menu").hidden = true;
+  for (const b of $$("#espaces button")) b.classList.remove("ouvert");
 }
 
 function marquerMenu(nom) {
-  for (const a of $$("#menu a")) {
-    const actif = a.dataset.nom === nom;
-    a.classList.toggle("actif", actif);
-    if (actif) a.closest("details").open = true;
-  }
+  etat.nomCourant = nom;
+  const g = nom && [...(etat.groupes || [])].find(([, l]) => l.some((e) => e.nom === nom));
+  for (const b of $$("#espaces button")) b.classList.toggle("actif", !!g && b.dataset.groupe === g[0]);
+}
+
+// ------------------------------------------------------------------ Fiches récentes et « Aller à… »
+
+function noterRecent(e, ligne) {
+  const r = prefs.lire("recents", []).filter((x) => !(x.nom === e.nom && x.id === ligne.id));
+  r.unshift({ nom: e.nom, id: ligne.id, etiquette: ligne._etiquette });
+  prefs.ecrire("recents", r.slice(0, 12));
+}
+const recents = () => prefs.lire("recents", []).filter((x) => etat.entites[x.nom]);
+
+function ligneFicheHtml(nom, id, etiq, i) {
+  const e = etat.entites[nom];
+  const [code, lib] = decouper(etiq);
+  return `<a class="pal-ligne" href="#${nom}/${id}" data-i="${i}">${pastille(e, "petite")}
+    <span class="pal-texte"><b>${esc(lib)}</b><small>${esc(e.libelle)}${code ? ` · ${esc(code)}` : ""}</small></span></a>`;
+}
+
+/** Fichiers où « Aller à… » cherche des fiches. */
+const CIBLES_RECHERCHE = ["article", "etablissement", "magasin", "fournisseur", "uf", "service", "pui", "famille"];
+
+function ouvrirPalette() {
+  fermerPanneau();
+  if ($(".palette")) return;
+  const voile = document.createElement("div");
+  voile.className = "voile palette-voile";
+  voile.innerHTML = `<div class="palette" role="dialog" aria-modal="true" aria-label="Aller à">
+    <div class="pal-champ"><span>⌕</span><input type="search" id="pal-q" autocomplete="off"
+      placeholder="Fichier, outil, ou fiche : désignation, code, CIP, UCD, magasin, UF…"></div>
+    <div class="pal-res" id="pal-res"></div>
+    <div class="pal-pied"><span>↑ ↓ choisir</span><span>Entrée ouvrir</span><span>Échap fermer</span></div></div>`;
+  document.body.appendChild(voile);
+  const q = $("#pal-q", voile), res = $("#pal-res", voile);
+  let courant = 0, jeton = 0, minuterie;
+  const fermer = () => voile.remove();
+  voile.addEventListener("click", (ev) => { if (ev.target === voile || ev.target.closest("a")) fermer(); });
+  const liens = () => $$("a.pal-ligne", res);
+  const marquer = () => liens().forEach((a, i) => { a.classList.toggle("active", i === courant); if (i === courant) a.scrollIntoView({ block: "nearest" }); });
+  const dessiner = (blocs) => {
+    let i = 0, html = "";
+    for (const [titre, lignes] of blocs) {
+      if (!lignes.length) continue;
+      html += `<div class="pal-titre">${esc(titre)}</div>` + lignes.map((f) => f(i++)).join("");
+    }
+    res.innerHTML = html || `<p class="vide pal-vide">Rien trouvé.</p>`;
+    courant = 0; marquer();
+  };
+  const pageHtml = (e) => (i) => `<a class="pal-ligne" href="#${e.nom}" data-i="${i}">${e.outil
+    ? `<span class="pastille-fichier petite outil">${esc(OUTILS[e.nom][1])}</span>` : pastille(e, "petite")}
+    <span class="pal-texte"><b>${esc(e.pluriel)}</b><small>${esc(e.groupe)} · ${esc(descDestination(e))}</small></span></a>`;
+  const chercher = async () => {
+    const texte = q.value.trim(), n = normaliser(texte), mon = ++jeton;
+    if (!texte) {
+      dessiner([["Fiches récentes", recents().slice(0, 6).map((r) => (i) => ligneFicheHtml(r.nom, r.id, r.etiquette, i))],
+        ["Pages", destinations().slice(0, 40).map(pageHtml)]]);
+      return;
+    }
+    const pages = destinations().filter((e) => normaliser(`${e.pluriel} ${e.groupe} ${descDestination(e)}`).includes(n)).slice(0, 6);
+    dessiner([["Pages", pages.map(pageHtml)], ["Fiches", []]]);
+    if (texte.length < 2) return;
+    res.insertAdjacentHTML("beforeend", `<p class="vide pal-vide" id="pal-attente">Recherche des fiches…</p>`);
+    const trouves = await Promise.all(CIBLES_RECHERCHE.filter((nom) => etat.entites[nom]).map((nom) =>
+      apiListe(`/api/e/${nom}?${new URLSearchParams({ q: texte, limit: nom === "article" ? "8" : "4" })}`).then((r) => r.lignes.map((l) => [nom, l])).catch(() => [])));
+    if (mon !== jeton) return;
+    dessiner([["Pages", pages.map(pageHtml)], ["Fiches", trouves.flat().map(([nom, l]) => (i) => ligneFicheHtml(nom, l.id, l._etiquette, i))]]);
+  };
+  q.addEventListener("input", () => { clearTimeout(minuterie); minuterie = setTimeout(chercher, 180); });
+  q.addEventListener("keydown", (ev) => {
+    const n = liens().length;
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); if (n) { courant = (courant + (ev.key === "ArrowDown" ? 1 : -1) + n) % n; marquer(); } }
+    else if (ev.key === "Enter") { ev.preventDefault(); const a = liens()[courant]; if (a) { location.hash = a.getAttribute("href"); fermer(); } }
+    else if (ev.key === "Escape") { ev.preventDefault(); fermer(); }
+  });
+  q.focus();
+  chercher();
+}
+
+// ------------------------------------------------------------------ Accueil
+
+function pageAccueil() {
+  etat.fiche = null;
+  const r = recents();
+  $("#page").innerHTML = `<div class="accueil">
+    <div class="accueil-tete"><h1>${esc(parametre("nom_installation", "Stocks pharmacie et économat"))}</h1>
+      <button type="button" class="aller grand" id="accueil-aller"><span class="aller-loupe">⌕</span>
+        <span class="aller-texte">Aller à un article, un code CIP, un magasin, une page…</span><kbd>Ctrl K</kbd></button></div>
+    ${r.length ? `<div class="accueil-recents"><h3>Reprendre</h3><div class="recents">${r.slice(0, 8).map((x, i) => ligneFicheHtml(x.nom, x.id, x.etiquette, i)).join("")}</div></div>` : ""}
+    <div class="accueil-plan">${plansHtml([...etat.groupes])}</div></div>`;
+  $("#accueil-aller").addEventListener("click", ouvrirPalette);
 }
 
 function raccourcis(ev) {
   const form = $("#formulaire");
+  const saisie = ev.target.closest && ev.target.closest("input, textarea, select, [contenteditable]");
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") { ev.preventDefault(); ouvrirPalette(); return; }
+  if (ev.key === "/" && !saisie) { ev.preventDefault(); ouvrirPalette(); return; }
+  if (ev.key === "Escape" && etat.panneau) { fermerPanneau(); return; }
   if ((ev.ctrlKey || ev.metaKey) && ev.key === "s" && form) { ev.preventDefault(); if (!form.classList.contains("lecture")) form.requestSubmit(); }
   if (ev.key === "F2" && form && form.classList.contains("lecture")) { ev.preventDefault(); passerEnSaisie(); }
   if (ev.altKey && (ev.key === "ArrowDown" || ev.key === "ArrowUp") && etat.fiche) {
@@ -295,14 +441,21 @@ function router() {
     }
     etat.modifie = false;
   }
+  fermerPanneau();
+  const ancien = etat.hash;
   etat.hash = location.hash;
   const [chemin, requete] = location.hash.slice(1).split("?");
   const [nom, id] = chemin.split("/");
   document.body.classList.toggle("mode-fiche", !!id && !!etat.entites[nom]);
+  // Même fichier, autre fiche (liste latérale, ‹ ›) : on garde la section regardée.
+  const avant = (ancien || "").slice(1).split("?")[0].split("/");
+  const garder = !!id && id !== "nouveau" && avant[0] === nom && !!avant[1] && avant[1] !== "nouveau";
+  etat.sectionAGarder = garder ? (etat.sectionVue || {})[nom] : null;
   const outils = { import: () => pageImport(), admin_pui: () => pageAdminPui(), registre: () => pageRegistre(),
     rappel: () => pageRappel(), cessions: () => pageCessions(), plan: () => pagePlan(),
     vue_stock: () => pageVueStock(), parametres: () => pageParametres(), codes: () => pageCodes(),
     societes: () => pageSocietes(), reception: () => pageReception() };
+  if (!nom) { marquerMenu(null); pageAccueil(); return; }
   if (outils[nom]) {
     marquerMenu(nom);
     etat.fiche = null;
@@ -635,35 +788,94 @@ function allerVoisin(sens) {
 
 // ------------------------------------------------------------------ Fiche
 
+/** Champs « x_entree » / « x_sortie » d'un même bloc : une grille (ligne x, colonnes entrée et sortie). */
+function paireEntreeSortie(champs) {
+  const paires = new Map();
+  for (const c of champs) {
+    const m = c.genre === "choix" && c.col.match(/^(.+)_(entree|sortie)$/);
+    if (!m) continue;
+    if (!paires.has(m[1])) paires.set(m[1], {});
+    paires.get(m[1])[m[2]] = c;
+  }
+  const completes = [...paires].filter(([, p]) => p.entree && p.sortie);
+  return completes.length >= 2 ? completes : [];
+}
+
+/** Libellé de ligne et d'en-tête de colonne tirés de « Lot à la réception », « Péremption à l'entrée »… */
+const sansMoment = (lib) => lib.replace(/\s+à\s+(la |l')?(réception|entrée|sortie)$/i, "");
+const moment = (lib) => { const m = lib.match(/à\s+(la |l')?(réception|entrée|sortie)$/i); return m ? `À ${m[1] || ""}${m[2]}` : ""; };
+
+/** Un bloc : champs en grille, puis les cases à cocher en pastilles, puis la grille entrée / sortie. */
+async function blocHtml(champs, ligne, valeursInitiales, nouveau) {
+  const valeur = (c) => {
+    let v = ligne ? ligne[c.col] : valeursInitiales[c.col];
+    if (nouveau && c.genre === "booleen" && v === undefined) v = c.col === "actif" || c.col === "au_livret";
+    return v;
+  };
+  const matrice = paireEntreeSortie(champs);
+  const dansMatrice = new Set(matrice.flatMap(([, p]) => [p.entree.col, p.sortie.col]));
+  let grille = "", cases = "";
+  for (const c of champs) {
+    if (dansMatrice.has(c.col)) continue;
+    const h = await champHtml(c, valeur(c), nouveau);
+    if (c.genre === "booleen") cases += h; else grille += h;
+  }
+  let html = grille ? `<div class="champs">${grille}</div>` : "";
+  if (cases) html += `<div class="marqueurs">${cases}</div>`;
+  if (matrice.length) {
+    const [, p0] = matrice[0];
+    html += `<table class="matrice"><thead><tr><th></th><th>${esc(moment(p0.entree.libelle) || "Entrée")}</th><th>${esc(moment(p0.sortie.libelle) || "Sortie")}</th></tr></thead><tbody>`;
+    for (const [, p] of matrice) {
+      html += `<tr><th>${esc(sansMoment(p.entree.libelle))}</th><td>${await champHtml(p.entree, valeur(p.entree), nouveau)}</td>
+        <td>${await champHtml(p.sortie, valeur(p.sortie), nouveau)}</td></tr>`;
+    }
+    html += `</tbody></table>`;
+  }
+  return html;
+}
+
+/** Thèmes de la fiche : section « Thème › Bloc » du schéma ; les blocs d'un thème se rangent côte à côte. */
+async function themesHtml(e, ligne, valeursInitiales, nouveau) {
+  const themes = new Map();
+  for (const c of e.champs) {
+    const [theme, bloc = ""] = (c.section || "Général").split(" › ");
+    if (!themes.has(theme)) themes.set(theme, new Map());
+    const blocs = themes.get(theme);
+    if (!blocs.has(bloc)) blocs.set(bloc, []);
+    blocs.get(bloc).push(c);
+  }
+  // Une seule section générique : on l'appelle simplement « Fiche ».
+  const seul = themes.size === 1;
+  let html = "", n = 0;
+  for (const [theme, blocs] of themes) {
+    n++;
+    let corps = "";
+    for (const [bloc, champs] of blocs) {
+      corps += `<fieldset class="carte bloc" data-section="${esc(bloc ? `${theme} › ${bloc}` : theme)}">${bloc ? `<legend>${esc(bloc)}</legend>` : ""}
+        ${await blocHtml(champs, ligne, valeursInitiales, nouveau)}</fieldset>`;
+    }
+    const titre = seul && theme === "Général" ? "Fiche" : theme;
+    html += `<section class="theme" id="s-t${n}" data-sommaire="${esc(titre)}">
+      <header class="theme-titre"><span class="theme-num">${String(n).padStart(2, "0")}</span><h2>${esc(titre)}</h2></header>
+      <div class="theme-corps${blocs.size > 1 ? " plusieurs" : ""}">${corps}</div></section>`;
+  }
+  return html;
+}
+
 async function pageFiche(id, valeursInitiales = {}) {
   const e = etat.courant;
   let ligne = null;
   if (id) {
     try { ligne = await api(`/api/e/${e.nom}/${id}`); }
     catch (err) { $("#page").innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; return; }
+    noterRecent(e, ligne);
   }
   etat.fiche = ligne;
   const nouveau = !ligne;
   etat.lectureSeule = e.mode === "lecture" || (e.mode === "ajout" && !nouveau);
   dessinerNavigation();
 
-  // Champs regroupés par section, dans l'ordre de la description.
-  const sections = new Map();
-  for (const c of e.champs) {
-    if (!sections.has(c.section)) sections.set(c.section, []);
-    sections.get(c.section).push(c);
-  }
-  let cartes = "";
-  for (const [titre, champs] of sections) {
-    let html = "";
-    for (const c of champs) {
-      let v = ligne ? ligne[c.col] : valeursInitiales[c.col];
-      if (nouveau && c.genre === "booleen" && v === undefined) v = c.col === "actif" || c.col === "au_livret";
-      html += await champHtml(c, v, nouveau);
-    }
-    cartes += `<fieldset class="carte" data-section="${esc(titre)}"><legend>${esc(titre)}</legend>${html}</fieldset>`;
-  }
-
+  const themes = await themesHtml(e, ligne, valeursInitiales, nouveau);
   const [code, titre] = nouveau ? ["", `Nouvel élément : ${e.libelle.toLowerCase()}`] : decouper(ligne._etiquette);
   const mouvement = !nouveau && MOUVEMENT_RAPIDE.includes(e.nom) ? `<details class="plus-actions mouvement-rapide">
       <summary title="Saisir un mouvement pour cette fiche">Mouvement ▾</summary><div class="menu-actions">
@@ -674,13 +886,13 @@ async function pageFiche(id, valeursInitiales = {}) {
   }[e.nom] || "");
   $("#page").innerHTML = `
     <div class="tete" style="--teinte: ${teinte(e)}">
-      <div class="fil" id="fil"><a href="#${e.nom}">${esc(e.pluriel)}</a></div>
       <div class="tete-ligne">
         <div class="titre">${pastille(e)}
-          <div><div class="type-fiche" title="${esc(description(e))}">${esc(e.libelle)}</div>
-          <div class="titre-ligne"><h1>${code ? `<span class="titre-code">${esc(code)}</span>` : ""}<span id="titre-texte">${esc(titre)}</span></h1>
-            <div class="badges" id="badges"></div></div>
-          <div class="sous-titre-fiche" id="sous-titre" hidden></div></div></div>
+          <div class="titre-texte">
+            <div class="fil" id="fil"><a href="#${e.nom}">${esc(e.pluriel)}</a></div>
+            <div class="titre-ligne"><h1>${code ? `<span class="titre-code">${esc(code)}</span>` : ""}<span id="titre-texte">${esc(titre)}</span></h1>
+              <div class="badges" id="badges"></div></div>
+            <div class="sous-titre-fiche" id="sous-titre" hidden></div></div></div>
         <div class="actions-tete">
         <span class="etat-saisie" id="etat-saisie" hidden>● Non enregistré</span>
         ${nouveau ? "" : `<div class="pagination">
@@ -689,7 +901,7 @@ async function pageFiche(id, valeursInitiales = {}) {
           <span id="position"></span>
           <button type="button" class="discret icone" id="suivant" title="Fiche suivante (Alt+↓)">›</button></div>`}
         ${extra}
-        ${etat.lectureSeule ? `<span class="compte">${e.mode === "lecture" ? "Calculé par la base" : "Mouvement enregistré : il ne se modifie pas"}</span>`
+        ${etat.lectureSeule ? `<span class="compte">${e.mode === "lecture" ? "Calculé par la base" : "Enregistré : ne se modifie pas"}</span>`
           : `${nouveau ? "" : `<button type="button" class="principal" id="modifier" title="Modifier la fiche (F2 ou double-clic sur un champ)">Modifier</button>
              <button type="button" id="annuler" hidden>Annuler</button>`}
              <button type="submit" form="formulaire" class="principal" id="enregistrer" title="Enregistrer (Ctrl+S)"${nouveau ? "" : " hidden"}>Enregistrer</button>`}
@@ -697,15 +909,15 @@ async function pageFiche(id, valeursInitiales = {}) {
           <div class="menu-actions"><button type="button" class="danger" id="supprimer">Supprimer la fiche…</button></div></details>`}
         </div>
       </div>
-      <div class="puces" id="puces"></div>
-      <div class="resume-stock" id="resume-stock" hidden></div>
-      ${nouveau ? "" : `<nav class="onglets" id="onglets"><button type="button" data-onglet="fiche" class="actif">Fiche</button></nav>`}
+      <div class="tete-infos"><div class="puces" id="puces"></div><div class="resume-stock" id="resume-stock" hidden></div></div>
+      <nav class="sommaire" id="sommaire" aria-label="Sections de la fiche"></nav>
       <div id="message"></div>
     </div>
     <div id="impacts" class="impacts" hidden></div>
     ${e.nom === "article_fournisseur" ? `<div id="prix-connus" class="prix-connus" hidden></div>` : ""}
-    <form id="formulaire" class="sections" novalidate>${cartes}</form>
-    <div id="vue-onglet" hidden></div>`;
+    <form id="formulaire" class="sections feuille" novalidate style="--teinte: ${teinte(e)}">${themes}</form>
+    <div id="lies" class="lies"></div>`;
+  suivreHauteurTete();
 
   const form = $("#formulaire");
   form.addEventListener("submit", enregistrer);
@@ -717,6 +929,7 @@ async function pageFiche(id, valeursInitiales = {}) {
     modifie();
     appliquerConditions();
     dessinerBadges();
+    dessinerSommaire();
     if (ev.target.tagName === "SELECT" || ev.target.type === "hidden") dessinerRattachement();
     if (e.nom === "article_fournisseur" && ["article_id", "fournisseur_id", "etablissement_id", "rang", "actif"].includes(ev.target.name)) {
       afficherPrixConnus();
@@ -754,6 +967,7 @@ async function pageFiche(id, valeursInitiales = {}) {
   if (e.nom === "article" && nouveau && form.elements.nature && form.elements.nature.value) valeursDuType(form);
   appliquerConditions();
   dessinerBadges();
+  dessinerSommaire();
   if (ligne) {
     titreLisible(e, ligne).then((t) => {
       if (!t || etat.fiche !== ligne) return;
@@ -776,7 +990,95 @@ async function pageFiche(id, valeursInitiales = {}) {
     }
   }
   if (nouveau) { const premier = $("input:not([type=checkbox]):not([type=hidden]), select", form); if (premier) premier.focus(); }
-  else await chargerOnglets(ligne);
+  else await chargerLies(ligne);
+}
+
+// ------------------------------------------------------------------ Sommaire de la fiche (défilement par sections)
+
+/** Hauteur de l'en-tête fixe, pour que les sections s'arrêtent juste dessous. */
+function suivreHauteurTete() {
+  const tete = $(".tete");
+  if (!tete) return;
+  const maj = () => document.documentElement.style.setProperty("--tete-h", `${tete.offsetHeight}px`);
+  maj();
+  etat.obsTete?.disconnect();
+  etat.obsTete = new ResizeObserver(maj);
+  etat.obsTete.observe(tete);
+}
+
+/** Pastilles du sommaire : les thèmes de la fiche, puis les fiches liées (avec leur nombre), puis l'historique. */
+function dessinerSommaire() {
+  const nav = $("#sommaire");
+  if (!nav) return;
+  const sections = $$("#page [data-sommaire]").filter((s) => !s.hidden && !s.classList.contains("vide-lecture"));
+  let html = "", lie = false;
+  for (const s of sections) {
+    if (s.classList.contains("lie") && !lie) { lie = true; html += `<span class="sommaire-sep" aria-hidden="true"></span>`; }
+    const n = s.dataset.nombre;
+    html += `<a href="#${s.id}" data-cible="${s.id}" style="${s.dataset.teinte ? `--teinte: ${s.dataset.teinte}` : ""}"${s.classList.contains("lie") ? ` class="lie"` : ""}>${esc(s.dataset.sommaire)}${n ? `<span class="nombre">${nf.format(Number(n))}</span>` : ""}</a>`;
+  }
+  nav.innerHTML = html;
+  nav.hidden = sections.length < 2;
+  for (const a of $$("a", nav)) {
+    a.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      const d = a.closest("details");
+      if (d) d.open = false;
+      allerSection(a.dataset.cible);
+    });
+  }
+  replierSommaire(nav);
+  suivreSommaire();
+}
+
+/** Le sommaire tient sur une ligne : les fiches liées qui débordent vont dans « +N ▾ ». */
+function replierSommaire(nav) {
+  if (nav.hidden) return;
+  const premiers = $$("a", nav);
+  if (!premiers.length) return;
+  nav.insertAdjacentHTML("beforeend", `<details class="plus-actions sommaire-plus"><summary></summary><div class="menu-actions"></div></details>`);
+  const plus = $(".sommaire-plus", nav), menu = $(".menu-actions", plus), resume = $("summary", plus);
+  const haut = premiers[0].offsetTop;
+  const candidats = premiers.filter((a) => a.classList.contains("lie") || a.dataset.cible === "s-historique");
+  resume.textContent = "+0 ▾";
+  while (plus.offsetTop > haut + 4 && candidats.length) {
+    menu.prepend(candidats.pop());
+    resume.textContent = `+${menu.children.length} ▾`;
+    resume.title = `Autres sections : ${$$("a", menu).map((a) => a.textContent).join(", ")}`;
+  }
+  if (!menu.children.length) plus.outerHTML = "";
+  const sep = $(".sommaire-sep", nav);
+  if (sep && !sep.nextElementSibling?.matches("a")) sep.hidden = true;
+}
+
+function allerSection(id, doux = true) {
+  const s = document.getElementById(id);
+  if (!s) return;
+  // L'en-tête se replie d'abord : la section s'arrête juste sous sa taille finale.
+  if (s.getBoundingClientRect().top > 200) document.body.classList.add("defile");
+  const tete = $(".tete");
+  if (tete) document.documentElement.style.setProperty("--tete-h", `${tete.offsetHeight}px`);
+  requestAnimationFrame(() => s.scrollIntoView({ behavior: doux ? "smooth" : "auto", block: "start" }));
+  s.classList.remove("eclair"); void s.offsetWidth; s.classList.add("eclair");
+}
+
+/** La section sous l'en-tête est allumée dans le sommaire, et retenue pour la fiche suivante. */
+function suivreSommaire() {
+  const nav = $("#sommaire");
+  if (!nav || !document.body.classList.contains("mode-fiche")) { document.body.classList.remove("defile"); return; }
+  // En-tête replié au défilement (avec une marge, pour qu'il ne batte pas au seuil).
+  if (scrollY > 60) document.body.classList.add("defile");
+  else if (scrollY < 4) document.body.classList.remove("defile");
+  const tete = $(".tete");
+  const limite = (tete ? tete.getBoundingClientRect().bottom : 0) + 40;
+  const sections = $$("#page [data-sommaire]").filter((s) => s.offsetParent);
+  let courante = sections[0];
+  for (const s of sections) if (s.getBoundingClientRect().top <= limite) courante = s;
+  if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4 && sections.length) courante = sections[sections.length - 1];
+  for (const a of $$("a", nav)) a.classList.toggle("actif", !!courante && a.dataset.cible === courante.id);
+  const plus = $(".sommaire-plus summary", nav);
+  if (plus) plus.classList.toggle("actif", !!$(".menu-actions a.actif", nav));
+  if (courante && etat.courant) (etat.sectionVue ??= {})[etat.courant.nom] = scrollY > 10 ? courante.id : null;
 }
 
 // ------------------------------------------------------------------ Sources externes (centrales…)
@@ -1105,16 +1407,6 @@ async function dessinerRattachement() {
   }
   $("#fil").innerHTML = fil;
 
-  // Carte « Filiation » : la chaîne complète, du plus haut au parent direct, en tête de la fiche.
-  let carte = $("#carte-filiation");
-  if (!carte) {
-    form.insertAdjacentHTML("afterbegin", `<fieldset class="carte filiation" id="carte-filiation"><legend>Filiation</legend><div></div></fieldset>`);
-    carte = $("#carte-filiation");
-  }
-  carte.hidden = !chaine.length;
-  $("div", carte).innerHTML = chaine.map(({ entite, fiche }) => `<div class="champ derive"><label>${esc(entite.libelle)}</label>
-    <a class="valeur-derivee" href="#${entite.nom}/${fiche.id}">${esc(fiche._etiquette)}</a></div>`).join("");
-
   let puces = "";
   for (const c of e.champs) {
     // Lien vers le même fichier (ex. : magasin d'approvisionnement) : toujours montré.
@@ -1181,6 +1473,7 @@ function appliquerConditions() {
     $(`.champ[data-col="${c.col}"]`, form).hidden = !visible;
   }
   for (const carte of $$(".carte", form)) carte.hidden = $$(".champ", carte).every((d) => d.hidden);
+  for (const theme of $$(".theme", form)) theme.hidden = $$(".carte", theme).every((d) => d.hidden);
 }
 
 function dessinerBadges() {
@@ -1588,7 +1881,7 @@ async function ouvrirMouvementRapide(type) {
         message(`Mouvement enregistré : ${libelle.charAt(0).toLowerCase() + libelle.slice(1)}, ${quoi}.`, "ok");
       }
       dessinerResumeStock();
-      if (etat.fiche) chargerOnglets(etat.fiche);
+      if (etat.fiche) chargerLies(etat.fiche);
     } catch (err) {
       zone.innerHTML = `<span class="message erreur">${esc(err.message)}</span>`;
     }
@@ -1730,10 +2023,34 @@ function dessinerLecture() {
     if (!zone) { div.insertAdjacentHTML("beforeend", `<div class="valeur-lecture"></div>`); zone = $(".valeur-lecture", div); }
     zone.innerHTML = typeof v === "object" ? `<a href="${v.lien}">${esc(v.texte)}</a>` : esc(v);
     div.classList.toggle("vide", !v);
+    const el = form.elements[div.dataset.col];
+    if (el && el.tagName === "SELECT") div.dataset.v = el.value;
   }
   for (const carte of $$(".carte", form)) {
-    carte.classList.toggle("vide-lecture", $$(".champ", carte).every((d) => d.hidden || d.classList.contains("vide")));
+    carte.classList.toggle("vide-lecture", !$(".officiel", carte) && $$(".champ", carte).every((d) => d.hidden || d.classList.contains("vide")));
   }
+  for (const theme of $$(".theme", form)) theme.classList.toggle("vide-lecture", $$(".carte", theme).every((d) => d.hidden || d.classList.contains("vide-lecture")));
+  dessinerChaineUnites(form);
+}
+
+/** Unités d'un article, lues comme une chaîne : 1 boîte → 30 comprimés → 30 délivrés. */
+function dessinerChaineUnites(form) {
+  const el = (k) => form.elements[k];
+  const bloc = el("unite_stock") && el("unite_stock").closest(".carte");
+  if (!bloc) return;
+  const ancienne = $(".chaine-unites", bloc);
+  if (ancienne) ancienne.outerHTML = "";
+  const us = el("unite_stock").value;
+  if (!us) return;
+  const ua = el("unite_achat") && el("unite_achat").value, ud = el("unite_delivrance") && el("unite_delivrance").value;
+  const k1 = Number(el("coef_achat_stock") && el("coef_achat_stock").value), k2 = Number(el("coef_stock_delivrance") && el("coef_stock_delivrance").value);
+  const etape = (n, u, role) => `<span class="maillon"><b>${nf.format(n)}</b> ${esc(u)}<small>${role}</small></span>`;
+  const base = ua && k1 ? k1 : 1;
+  let html = "";
+  if (ua && k1) html += etape(1, ua, "achat") + `<span class="fleche">→</span>`;
+  html += etape(base, us, "stock");
+  if (ud && k2) html += `<span class="fleche">→</span>` + etape(base * k2, ud, "délivrance");
+  bloc.insertAdjacentHTML("beforeend", `<div class="chaine-unites" title="Conversion des unités">${html}</div>`);
 }
 
 function passerEnLecture() {
@@ -1742,6 +2059,7 @@ function passerEnLecture() {
   dessinerLecture();
   form.classList.add("lecture");
   for (const [id, visible] of [["#modifier", true], ["#annuler", false], ["#enregistrer", false]]) { const b = $(id); if (b) b.hidden = !visible; }
+  dessinerSommaire();
 }
 
 function passerEnSaisie(champ = null) {
@@ -1749,6 +2067,7 @@ function passerEnSaisie(champ = null) {
   if (!form || etat.lectureSeule || !form.classList.contains("lecture")) return;
   form.classList.remove("lecture");
   for (const [id, visible] of [["#modifier", false], ["#annuler", true], ["#enregistrer", true]]) { const b = $(id); if (b) b.hidden = !visible; }
+  dessinerSommaire();
   const el = champ && ($(".combo-texte", champ) || $("input:not([type=hidden]):not([readonly]), select, textarea", champ));
   if (el) el.focus();
 }
@@ -2128,7 +2447,7 @@ async function exporterCessions() {
 const IMPACTS_DETAILLES = 3;  // au-delà, on affiche le nombre (cliquable) plutôt que chaque fiche
 
 /** Fiche existante en cours de modification : les fiches qui en dépendent (tous fichiers confondus).
- *  Peu nombreuses : chacune, avec un lien ; sinon leur nombre, qui ouvre l'onglet où elles sont toutes.
+ *  Peu nombreuses : chacune, avec un lien ; sinon leur nombre, qui mène à la section où elles sont toutes.
  *  Désactiver la fiche : message plus appuyé. */
 function afficherImpacts() {
   const zone = $("#impacts");
@@ -2154,91 +2473,84 @@ function afficherImpacts() {
       ? `<strong>Désactiver cette fiche</strong> concerne ${nf.format(total)} fiche${total > 1 ? "s" : ""} qui en dépendent :`
       : `<strong>Modification en cours.</strong> ${nf.format(total)} fiche${total > 1 ? "s" : ""} dépendent de celle-ci et seront concernées :`}</div>
     <ul>${parBloc}</ul>`;
-  for (const b of $$("[data-onglet-impact]", zone)) b.addEventListener("click", () => afficherOnglet(b.dataset.ongletImpact));
+  for (const b of $$("[data-onglet-impact]", zone)) b.addEventListener("click", () => allerSection(`s-${b.dataset.ongletImpact.replace(/[^a-z0-9]/gi, "-")}`));
 }
 
-// ------------------------------------------------------------------ Onglets : fiches liées et historique
+// ------------------------------------------------------------------ Fiches liées et historique, à la suite de la fiche
 
-/** Un onglet par fichier rattaché à cette fiche (ex. : articles-sites et prix d'un article), avec
- *  son nombre de fiches, puis l'historique. L'onglet ouvert est gardé en passant d'une fiche à l'autre. */
-async function chargerOnglets(ligne) {
+const LIGNES_VISIBLES = 6;  // au-delà, « Afficher les N » déplie la section
+
+/** Sous la fiche, une section par fichier rattaché (ex. : articles-sites, prix, stock d'un article), avec
+ *  son nombre de fiches ; les fichiers sans fiche se résument en une ligne « Ajouter » ; l'historique à la fin.
+ *  Tout se lit en faisant défiler, le sommaire de l'en-tête y mène directement. */
+async function chargerLies(ligne) {
   const e = etat.courant;
-  const blocs = [];
+  const liens = [];
   for (const nom of etat.ordre) {
     for (const c of etat.entites[nom].champs) {
-      if (c.genre === "ref" && c.extra === e.nom) blocs.push({ autre: etat.entites[nom], col: c.col });
+      if (c.genre === "ref" && c.extra === e.nom) liens.push({ autre: etat.entites[nom], col: c.col });
     }
   }
-  etat.blocs = [];
-  for (const { autre, col } of blocs) {
-    const { lignes, total } = await apiListe(`/api/e/${autre.nom}?${col}=${ligne.id}&limit=50`);
+  const resultats = await Promise.all(liens.map(({ autre, col }) =>
+    apiListe(`/api/e/${autre.nom}?${col}=${ligne.id}&limit=50`).catch(() => ({ lignes: [], total: 0 }))));
+  if (etat.fiche !== ligne) return;
+  etat.blocs = liens.map(({ autre, col }, i) => {
     // Plusieurs liens vers cette fiche, ou lien vers le même fichier : on précise lequel.
-    const precise = blocs.filter((b) => b.autre === autre).length > 1 || autre === e;
+    const precise = liens.filter((b) => b.autre === autre).length > 1 || autre === e;
     const titre = precise ? `${autre.pluriel} (${autre.champs.find((c) => c.col === col).libelle.toLowerCase()})` : autre.pluriel;
-    etat.blocs.push({ cle: `${autre.nom}.${col}`, autre, col, titre, lignes, total });
-  }
-  const onglets = $("#onglets");
-  if (!onglets || etat.fiche !== ligne) return;
-  // Petit écran : les six premiers onglets non vides restent visibles, les autres vont dans « Plus ».
-  const bouton = (b) => `<button type="button" data-onglet="${b.cle}">${esc(b.titre)} <span class="nombre">${nf.format(b.total)}</span></button>`;
+    return { cle: `${autre.nom}.${col}`, autre, col, titre, ...resultats[i] };
+  });
   const pleins = etat.blocs.filter((b) => b.total > 0);
-  const visibles = pleins.slice(0, 6);
-  const autres = etat.blocs.filter((b) => !visibles.includes(b));
-  onglets.innerHTML = `<button type="button" data-onglet="fiche">Fiche</button>`
-    + (e.nom === "etablissement" ? `<button type="button" data-onglet="structure">Structure</button>` : "")
-    + visibles.map(bouton).join("")
-    + `<button type="button" data-onglet="historique">Historique</button>`
-    + (autres.length ? `<details class="plus-actions plus-onglets"><summary>Plus <span class="nombre">${autres.length}</span> ▾</summary>
-        <div class="menu-actions">${autres.map(bouton).join("")}</div></details>` : "");
-  for (const b of $$("button", onglets)) {
-    b.addEventListener("click", () => { const d = b.closest("details"); if (d) d.open = false; afficherOnglet(b.dataset.onglet); });
-  }
-  afficherImpacts();
-  const voulu = (etat.onglet || {})[e.nom];
-  afficherOnglet(voulu && $(`[data-onglet="${voulu}"]`, onglets) ? voulu : "fiche");
-}
+  const vides = etat.blocs.filter((b) => b.total === 0 && b.autre.mode !== "lecture");
+  const idSection = (b) => `s-${b.cle.replace(/[^a-z0-9]/gi, "-")}`;
 
-async function afficherOnglet(cle) {
-  const e = etat.courant, ligne = etat.fiche;
-  (etat.onglet ??= {})[e.nom] = cle;
-  for (const b of $$("#onglets button")) b.classList.toggle("actif", b.dataset.onglet === cle);
-  const plus = $("#onglets .plus-onglets summary");
-  if (plus) plus.classList.toggle("actif", !!$(`.plus-onglets [data-onglet="${cle}"]`));
-  const jeton = (etat.jetonOnglet = (etat.jetonOnglet || 0) + 1);
-  const vue = $("#vue-onglet");
-  $("#formulaire").hidden = cle !== "fiche";
-  for (const id of ["#impacts", "#prix-connus"]) { const z = $(id); if (z && cle !== "fiche") z.hidden = true; }
-  if (cle === "fiche") afficherImpacts();
-  vue.hidden = cle === "fiche";
-  if (cle === "fiche") return;
-  if (cle === "historique") { await historique(vue); return; }
-  if (cle === "structure") {
-    // Le dernier onglet demandé gagne (deux demandes peuvent se croiser pendant le chargement).
-    const tampon = document.createElement("div");
-    await afficherStructure(tampon);
-    if (jeton === etat.jetonOnglet) vue.innerHTML = tampon.innerHTML;
-    return;
+  let html = "";
+  if (e.nom === "etablissement") {
+    html += `<section class="lie" id="s-structure" data-sommaire="Structure"><header class="lie-tete">
+      <h2>Structure</h2><span class="compte">pôles, services, UF et magasins</span></header><div class="lie-corps" id="lie-structure"><p class="vide">…</p></div></section>`;
   }
-  const b = etat.blocs.find((x) => x.cle === cle);
-  if (!b) return;
-  vue.innerHTML = `<div class="onglet-lie">
-      <div class="lie-tete"><span class="compte">${nf.format(b.total)} fiche${b.total > 1 ? "s" : ""}${b.total > b.lignes.length ? ` · ${b.lignes.length} affichées` : ""}</span>
-        ${b.total > b.lignes.length ? `<a class="bouton voir-tout" href="#${b.autre.nom}">Voir les ${nf.format(b.total)} dans la liste</a>` : ""}
-        <a class="bouton" href="#${b.autre.nom}/nouveau?${b.col}=${ligne.id}">Ajouter</a></div>
-      ${b.lignes.length ? await tableau(b.autre, b.lignes, b.col) : `<p class="vide">Aucune fiche.</p>`}</div>`;
-  lierLignes(vue, b.autre.nom);
-  const voir = $(".voir-tout", vue);
-  if (voir) {
-    voir.addEventListener("click", () => {
-      etat.memo[b.autre.nom] = { filtres: { [b.col]: String(ligne.id) }, q: "", tri: null, panneau: false };
-    });
+  for (const b of pleins) {
+    const plus = b.total > b.lignes.length;
+    html += `<section class="lie" id="${idSection(b)}" data-sommaire="${esc(b.titre)}" data-nombre="${b.total}" data-teinte="${teinte(b.autre)}" style="--teinte: ${teinte(b.autre)}">
+      <header class="lie-tete">${pastille(b.autre, "petite")}<h2>${esc(b.titre)}</h2><span class="lie-nombre">${nf.format(b.total)}</span>
+        <span class="espace"></span>
+        ${b.lignes.length > LIGNES_VISIBLES ? `<button type="button" class="petit discret deplier">Afficher ${plus ? "les " + b.lignes.length + " premières" : "les " + b.lignes.length}</button>` : ""}
+        ${plus ? `<a class="bouton petit voir-tout" href="#${b.autre.nom}" data-cle="${b.cle}">Ouvrir les ${nf.format(b.total)} dans la liste</a>` : ""}
+        ${b.autre.mode === "lecture" ? "" : `<a class="bouton petit" href="#${b.autre.nom}/nouveau?${b.col}=${ligne.id}">＋ Ajouter</a>`}</header>
+      <div class="lie-corps" data-cle="${b.cle}">${await tableau(b.autre, b.lignes.slice(0, LIGNES_VISIBLES), b.col)}</div></section>`;
   }
-  // Depuis un onglet, la liste latérale de la fiche ouverte reprend ce filtre.
-  for (const a of $$("tbody tr", vue)) {
-    a.addEventListener("click", () => {
-      etat.memo[b.autre.nom] = { filtres: { [b.col]: String(ligne.id) }, q: "", tri: null, panneau: false };
-    }, { capture: true });
+  if (vides.length) {
+    html += `<div class="lie-vides"><span>Rien de lié pour l'instant :</span>${vides.map((b) =>
+      `<a href="#${b.autre.nom}/nouveau?${b.col}=${ligne.id}" style="--teinte: ${teinte(b.autre)}" title="Ajouter : ${esc(b.autre.libelle)}">＋ ${esc(b.titre)}</a>`).join("")}</div>`;
   }
+  html += `<section class="lie" id="s-historique" data-sommaire="Historique"><header class="lie-tete"><h2>Historique</h2>
+    <span class="compte">qui a créé ou modifié la fiche, et quoi</span></header><div class="lie-corps" id="lie-historique"><p class="vide">…</p></div></section>`;
+  const zone = $("#lies");
+  zone.innerHTML = html;
+
+  const filtrer = (b) => { etat.memo[b.autre.nom] = { filtres: { [b.col]: String(ligne.id) }, q: "", tri: null, panneau: false }; };
+  for (const corps of $$(".lie-corps[data-cle]", zone)) {
+    const b = etat.blocs.find((x) => x.cle === corps.dataset.cle);
+    lierLignes(corps, b.autre.nom);
+    // La liste latérale de la fiche ouverte depuis ici reprend ce filtre.
+    corps.addEventListener("click", () => filtrer(b), { capture: true });
+    const deplier = $(".deplier", corps.closest("section"));
+    if (deplier) {
+      deplier.addEventListener("click", async () => {
+        corps.innerHTML = await tableau(b.autre, b.lignes, b.col);
+        lierLignes(corps, b.autre.nom);
+        deplier.remove();
+      });
+    }
+  }
+  for (const a of $$(".voir-tout", zone)) a.addEventListener("click", () => filtrer(etat.blocs.find((x) => x.cle === a.dataset.cle)));
+
+  dessinerSommaire();
+  afficherImpacts();
+  historique($("#lie-historique"));
+  if (e.nom === "etablissement") afficherStructure($("#lie-structure"));
+  if (etat.sectionAGarder && document.getElementById(etat.sectionAGarder)) allerSection(etat.sectionAGarder, false);
+  etat.sectionAGarder = null;
 }
 
 async function historique(vue) {
@@ -2290,7 +2602,7 @@ function ouvrirReferencement() {
     try {
       const r = await api(`/api/etablissement/${etab.id}/referencer`, { method: "POST", body: JSON.stringify(corps) });
       $("#message-referencer", voile).innerHTML = `<span class="message ok">${nf.format(r.crees)} article${r.crees > 1 ? "s" : ""} référencé${r.crees > 1 ? "s" : ""}.</span>`;
-      await chargerOnglets(etab);
+      await chargerLies(etab);
     } catch (err) {
       $("#message-referencer", voile).innerHTML = `<span class="message erreur">${esc(err.message)}</span>`;
     }

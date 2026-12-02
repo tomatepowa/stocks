@@ -223,7 +223,7 @@ function activerScanReception(form) {
     const magasin = form.elements.magasin_destination_id.value;
     let articles = await api(`/api/codes/trouver?code=${encodeURIComponent(lu.code)}${magasin ? `&magasin_id=${magasin}` : ""}`);
     if (!articles.length && magasin) articles = await api(`/api/codes/trouver?code=${encodeURIComponent(lu.code)}`);
-    if (!articles.length) { dire(`Code ${lu.code} : aucun article ne le porte. Ajoutez-le sur la fiche article (onglet Codes-barres).`, "erreur"); entree.select(); return; }
+    if (!articles.length) { dire(`Code ${lu.code} : aucun article ne le porte. Ajoutez-le sur la fiche article (section Codes-barres).`, "erreur"); entree.select(); return; }
     let a = articles[0];
     if (articles.length > 1) {
       const choix = prompt(`Ce code est porté par plusieurs articles :\n${articles.map((x, i) => `${i + 1}. ${x.etiquette} (${x.referentiel})`).join("\n")}\nNuméro de l'article :`, "1");

@@ -8,20 +8,19 @@
 </head>
 <body>
   <header class="barre">
-    <button type="button" class="discret icone" id="bascule-menu" title="Afficher ou masquer le menu">☰</button>
-    <strong>Stocks</strong>
-    <span class="sous-titre">pharmacie et économat</span>
+    <a class="marque" href="#" title="Accueil"><span class="marque-logo">S</span><span class="marque-nom">Stocks<small class="sous-titre">pharmacie et économat</small></span></a>
+    <nav class="espaces" id="espaces" aria-label="Menu"></nav>
+    <button type="button" class="aller" id="aller" title="Aller à un fichier, un outil ou une fiche (Ctrl+K)">
+      <span class="aller-loupe">⌕</span><span class="aller-texte">Aller à… article, CIP, magasin</span><kbd>Ctrl K</kbd></button>
     <span class="espace"></span>
     <label class="date-ref" title="Date à laquelle les péremptions sont jugées : périmé en rouge, bientôt périmé en orange">
-      Péremptions au <input type="date" id="date-ref"></label>
+      <span>Péremptions au</span> <input type="date" id="date-ref"></label>
     <span id="etat-serveur"></span>
   </header>
+  <div id="panneau-menu" class="panneau-menu" hidden></div>
   <div class="cadre">
-    <nav id="menu" aria-label="Fichiers"></nav>
     <aside id="navigation" aria-label="Fiches de la liste"></aside>
-    <main id="page">
-      <p class="vide">Choisissez un fichier dans le menu.</p>
-    </main>
+    <main id="page"></main>
   </div>
   <script src="parametres.js"></script>
   <script src="codes.js"></script>
