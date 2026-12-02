@@ -173,8 +173,7 @@ async function pageParametres() {
     <div class="bo-cartes">
       ${carte("#compteur", "Compteurs de codes", compteurs.length, "Préfixe et numérotation des codes de chaque fichier")}
       ${carte("#admin_pui", "PUI et stupéfiants", puis.length, `${souples} en contrôle souple ; magasins sécurisés, écarts à régulariser`)}
-      ${carte("#referentiel", "Référentiels articles", refs.length, "Catalogues partagés ou propres à un site")}
-      ${carte("#etablissement_referentiel", "Référentiels des établissements", "", "Quel catalogue chaque site utilise, par type de produit")}
+      ${carte("#referentiel", "Référentiels articles", refs.length, "Catalogues et établissements qui les utilisent")}
       ${carte("#famille", "Familles", familles.length, "Classement et comptes comptables")}
       ${carte("#source_externe", "Sources externes", sources.length, "Centrales et référentiels officiels importés")}
       ${carte("#magasin", "Magasins en réception directe", magasins.filter((m) => m.reception_directe && m.magasin_source_id).length, "Approvisionnement hybride (case sur la fiche du magasin)")}

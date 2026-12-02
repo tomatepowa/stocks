@@ -256,10 +256,14 @@ const OUTILS = {
   import: ["Import de catalogues", "⇪", "Fichiers des centrales, colonne par colonne."],
 };
 const entreeOutil = (nom) => ({ nom, pluriel: OUTILS[nom][0], outil: true });
+// Fichiers sans entrée de menu : ils se gèrent depuis la fiche de leur parent (ex. : les sites qui utilisent
+// un référentiel, sur la fiche du référentiel).
+const HORS_MENU = new Set(["etablissement_referentiel"]);
 
 function groupesMenu() {
   const groupes = new Map();
   for (const nom of etat.ordre) {
+    if (HORS_MENU.has(nom)) continue;
     const e = etat.entites[nom];
     if (!groupes.has(e.groupe)) groupes.set(e.groupe, []);
     groupes.get(e.groupe).push(e);
@@ -1939,7 +1943,7 @@ const IDENTITE = {
   nature: ["#455a64", "TYPE", "Type de produit : circuit, champs, règles et valeurs proposées à ses articles."],
   magasin_partage: ["#8d6e63", "PART", "Magasin où un autre établissement garde son propre stock."],
   referentiel: ["#546e7a", "RÉF", "Catalogue d'articles, partagé par plusieurs établissements ou propre à un seul."],
-  etablissement_referentiel: ["#607d8b", "UTIL", "Référentiel qu'un établissement utilise pour une nature d'articles."],
+  etablissement_referentiel: ["#607d8b", "UTIL", "Établissement qui utilise ce référentiel, pour un type de produit."],
   famille: ["#689f38", "FAM", "Famille d'articles, commune au groupe ou propre à un référentiel."],
   article: ["#2e7d32", "ART", "Fiche produit : ce qu'est l'article, pour tous les établissements qui partagent son référentiel."],
   article_site: ["#00897b", "SITE", "Un article référencé dans un établissement, avec ses réglages locaux."],

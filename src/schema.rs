@@ -131,6 +131,15 @@ pub static ENTITES: &[Entite] = &[
             c("abrege", "Abrégé", Texte).l().aide("Libellé court affiché à côté des articles et des familles (ex. : DMI-PIN)."),
             c("pui_gestionnaire_id", "PUI gestionnaire", Ref("pui")).l().aide("PUI qui valide les mises à jour (listes officielles, centrales). Vide pour l'économat."),
             c("actif", "Actif", Booleen).l(),
+            c("utilise_par", "Utilisé par", Texte).l().aide("Établissements qui utilisent ce référentiel, et pour quels types de produits. Se règle dans la section « Utilisation par les établissements », plus bas.")
+                .derive("(select string_agg(x.type || ' : ' || x.sites, ' · ' order by x.type) from ( \
+                    select coalesce(n.libelle, er.nature) as type, \
+                           string_agg(coalesce(e.nom_usuel, e.raison_sociale), ', ' order by coalesce(e.nom_usuel, e.raison_sociale)) as sites \
+                      from etablissement_referentiel er \
+                      join etablissement e on e.id = er.etablissement_id \
+                      left join nature n on n.code = er.nature \
+                     where er.referentiel_id = t.id \
+                     group by 1) x)"),
         ],
     },
     Entite {
@@ -192,8 +201,8 @@ pub static ENTITES: &[Entite] = &[
     Entite {
         nom: "etablissement_referentiel",
         table: "etablissement_referentiel",
-        libelle: "Référentiel utilisé",
-        pluriel: "Référentiels des établissements",
+        libelle: "Utilisation par un établissement",
+        pluriel: "Utilisation par les établissements",
         groupe: "Structure",
         etiquette: "(select e.code from etablissement e where e.id = t.etablissement_id) || ' / ' || t.nature \
                     || ' : ' || (select r.code || ' – ' || r.libelle from referentiel r where r.id = t.referentiel_id)",
