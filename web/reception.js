@@ -173,7 +173,9 @@ async function preparerLigneReception(form, tr, uniteVoulue, magasinFixe = false
   if (magasinFixe) marquerMagasinLigne(form, tr);
   if (!article) { unite.innerHTML = `<option value="stock">unité</option>`; return; }
   const magasin = magasinFixe || tr.dataset.magasinChoisi ? magasinLigne(form, tr) : await placerLigneReception(form, tr);
-  const [a, lots] = await Promise.all([api(`/api/e/article/${article}`), api(`/api/e/lot?article_id=${article}&limit=500`)]);
+  const etab = magasin ? (await api(`/api/e/magasin/${magasin}`)).etablissement_id : null;
+  // Unités et coefficient de l'article-site de l'établissement du magasin, sinon de l'article.
+  const [a, lots] = await Promise.all([articleDuSite(article, etab), api(`/api/e/lot?article_id=${article}&limit=500`)]);
   const coef = Number(a.coef_achat_stock || 1), us = a.unite_stock || "unité", ua = a.unite_achat || "unité d'achat";
   tr.dataset.coef = coef;
   unite.innerHTML = coef !== 1
@@ -189,7 +191,6 @@ async function preparerLigneReception(form, tr, uniteVoulue, magasinFixe = false
 
   // Prix : celui du fournisseur du colis, sinon du fournisseur principal (qui devient celui du colis).
   const fournisseur = form.elements.fournisseur_id.value;
-  const etab = magasin ? (await api(`/api/e/magasin/${magasin}`)).etablissement_id : null;
   const tarifs = await api(`/api/e/article_fournisseur?article_id=${article}&actif=true&limit=50${fournisseur ? `&fournisseur_id=${fournisseur}` : "&rang=1"}`);
   const t = tarifs.find((x) => x.etablissement_id === etab) || tarifs.find((x) => !x.etablissement_id) || tarifs[0];
   if (t && !fournisseur) {

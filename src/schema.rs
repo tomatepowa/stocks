@@ -41,10 +41,12 @@ pub struct Champ {
     /// Lien déduit (expression SQL, alias `t`) : ex. l'établissement d'un emplacement, par son magasin.
     /// Affiché en grisé, montré dans les listes, filtrable ; jamais saisi.
     pub derive: &'static str,
+    /// Réglage local : vide, la valeur du même champ de l'article s'applique (affichée en indication).
+    pub herite: bool,
 }
 
 const fn c(col: &'static str, libelle: &'static str, genre: Genre) -> Champ {
-    Champ { col, libelle, genre, requis: false, liste: false, aide: "", section: "", quand: None, badge: "", parent: 0, externe: false, calcule: false, derive: "" }
+    Champ { col, libelle, genre, requis: false, liste: false, aide: "", section: "", quand: None, badge: "", parent: 0, externe: false, calcule: false, derive: "", herite: false }
 }
 
 impl Champ {
@@ -84,6 +86,10 @@ impl Champ {
         self.calcule = true;
         self
     }
+    const fn h(mut self) -> Self {
+        self.herite = true;
+        self
+    }
     const fn derive(mut self, sql: &'static str) -> Self {
         self.derive = sql;
         self.calcule = true;
@@ -109,6 +115,7 @@ const NATURES: &[(&str, &str)] =
     &[("medicament", "Médicament"), ("dm", "Dispositif médical"), ("dmi", "DMI"), ("economat", "Économat")];
 const TRAC: &[(&str, &str)] =
     &[("obligatoire", "Obligatoire"), ("facultatif", "Facultatif"), ("sans_objet", "Sans objet")];
+const OUI_NON: &[(&str, &str)] = &[("true", "Oui"), ("false", "Non")];
 const ACTIVITES: &[(&str, &str)] =
     &[("MCO", "MCO"), ("SMR", "SMR"), ("HAD", "HAD"), ("PSY", "Psychiatrie"), ("autre", "Autre")];
 const PROP_AIDE: &str = "Établissement à qui appartient la marchandise : celui du magasin, ou un établissement desservi par la même PUI (PUI centrale), ou partagé.";
@@ -412,20 +419,32 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Article-site",
         pluriel: "Articles-sites",
         groupe: "Articles",
-        etiquette: "(select a.code || ' – ' || a.designation from article a where a.id = t.article_id) \
-                    || ' @ ' || (select e.code from etablissement e where e.id = t.etablissement_id)",
+        etiquette: "(select a.code || ' – ' || coalesce(t.designation_locale, a.designation) from article a where a.id = t.article_id)                     || ' @ ' || (select e.code from etablissement e where e.id = t.etablissement_id)",
         champs: &[
             c("article_id", "Article", Ref("article")).req().l().s("Rattachement").p(1),
             c("etablissement_id", "Établissement", Ref("etablissement")).req().l().s("Rattachement"),
             c("referentiel_id", "Référentiel", Ref("referentiel")).s("Rattachement").derive("(select a.referentiel_id from article a where a.id = t.article_id)"),
-            c("code_local", "Code local", Texte).l().s("Rattachement"),
+            c("code_local", "Code local", Texte).l().s("Rattachement").aide("Code de l'article dans les logiciels de l'établissement (GEF, ancien logiciel…)."),
             c("actif", "Actif", Booleen).s("Rattachement"),
-            c("lot_entree", "Lot à la réception", Choix(TRAC)).s("Traçabilité locale").aide("Vide : réglage de l'article."),
-            c("lot_sortie", "Lot à la sortie", Choix(TRAC)).s("Traçabilité locale"),
-            c("serie_entree", "N° de série à la réception", Choix(TRAC)).s("Traçabilité locale"),
-            c("serie_sortie", "N° de série à la sortie", Choix(TRAC)).s("Traçabilité locale"),
-            c("peremption_entree", "Péremption à la réception", Choix(TRAC)).s("Traçabilité locale"),
-            c("peremption_sortie", "Péremption à la sortie", Choix(TRAC)).s("Traçabilité locale"),
+
+            c("designation_locale", "Libellé local", Texte).l().s("Usage local › Désignation et classement").h().aide("Nom utilisé dans l'établissement. Vide : désignation de l'article."),
+            c("famille_id", "Famille locale", Ref("famille")).s("Usage local › Désignation et classement").h().aide("Famille (et donc compte) propre à l'établissement : du même référentiel (ou commune) et du même type que l'article. Vide : famille de l'article."),
+            c("au_livret", "Au livret de l'établissement", Choix(OUI_NON)).l().s("Usage local › Désignation et classement").quand("nature", MED).h().aide("Livret thérapeutique propre à l'établissement. Vide : réglage de l'article."),
+            c("a_risque", "À risque dans l'établissement", Choix(OUI_NON)).s("Usage local › Désignation et classement").quand("nature", MED).h().aide("Liste locale des médicaments à risque. Vide : réglage de l'article."),
+            c("compte_comptable", "Compte comptable", Texte).s("Usage local › Comptabilité et notes").h().aide("Compte de charge de l'établissement. Vide : compte de la famille locale, sinon de l'article."),
+            c("observations", "Observations locales", TexteLong).s("Usage local › Comptabilité et notes").aide("Notes propres à l'établissement ; celles de l'article restent sur sa fiche."),
+
+            c("unite_achat", "Unité d'achat", Texte).s("Unités locales").h().aide("Conditionnement commandé par l'établissement (carton, boîte…). Vide : unité de l'article."),
+            c("coef_achat_stock", "Unités de stock par unité d'achat", Decimal).s("Unités locales").h().aide("Sert à convertir une réception saisie en unité d'achat dans les magasins de l'établissement. L'unité de stock reste celle de l'article (stock, PUMP, cessions et registre communs). Vide : coefficient de l'article."),
+            c("unite_delivrance", "Unité de délivrance", Texte).s("Unités locales").h().aide("Vide : unité de l'article."),
+            c("coef_stock_delivrance", "Unités de délivrance par unité de stock", Decimal).s("Unités locales").h().aide("Vide : coefficient de l'article."),
+
+            c("lot_entree", "Lot à la réception", Choix(TRAC)).s("Traçabilité locale").h().aide("Vide : réglage de l'article. Jamais en dessous de ce qu'impose le type de produit (DMI, MDS…)."),
+            c("lot_sortie", "Lot à la sortie", Choix(TRAC)).s("Traçabilité locale").h(),
+            c("serie_entree", "N° de série à la réception", Choix(TRAC)).s("Traçabilité locale").h(),
+            c("serie_sortie", "N° de série à la sortie", Choix(TRAC)).s("Traçabilité locale").h(),
+            c("peremption_entree", "Péremption à la réception", Choix(TRAC)).s("Traçabilité locale").h(),
+            c("peremption_sortie", "Péremption à la sortie", Choix(TRAC)).s("Traçabilité locale").h(),
         ],
     },
     Entite {
@@ -746,7 +765,7 @@ pub fn description() -> Value {
                            "requis": c.requis, "liste": c.liste, "aide": c.aide,
                            "section": if c.section.is_empty() { "Général" } else { c.section },
                            "quand": c.quand.map(|(col, v)| json!({"col": col, "valeurs": v})),
-                           "badge": c.badge, "parent": c.parent, "externe": c.externe, "calcule": c.calcule, "derive": !c.derive.is_empty()})
+                           "badge": c.badge, "parent": c.parent, "externe": c.externe, "calcule": c.calcule, "derive": !c.derive.is_empty(), "herite": c.herite})
                 })
                 .collect();
             json!({"nom": e.nom, "libelle": e.libelle, "pluriel": e.pluriel, "groupe": e.groupe, "mode": mode(e.nom), "champs": champs})

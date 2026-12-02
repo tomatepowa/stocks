@@ -867,6 +867,58 @@ async function themesHtml(e, ligne, valeursInitiales, nouveau) {
   return html;
 }
 
+/** Réglage local d'un article-site nommé autrement que le champ de l'article qu'il remplace. */
+const COL_ARTICLE = { designation_locale: "designation" };
+
+/** Article tel qu'il s'applique dans un établissement : les réglages de son article-site remplacent
+ *  ceux de l'article (unités d'achat, coefficients, traçabilité…). */
+async function articleDuSite(articleId, etabId) {
+  const [a, sites] = await Promise.all([api(`/api/e/article/${articleId}`),
+    etabId ? api(`/api/e/article_site?article_id=${articleId}&etablissement_id=${etabId}&limit=1`) : Promise.resolve([])]);
+  const s = sites[0];
+  if (s) for (const c of etat.entites.article_site.champs) if (c.herite && s[c.col] !== null && s[c.col] !== undefined) a[COL_ARTICLE[c.col] || c.col] = s[c.col];
+  return a;
+}
+
+/** Article-site : chaque réglage local laissé vide montre, en indication, la valeur de l'article qui s'applique. */
+async function decorerHeritage(form) {
+  const champs = etat.courant.champs.filter((c) => c.herite);
+  if (!champs.length || !form.elements.article_id) return;
+  const id = form.elements.article_id.value;
+  const a = id ? await api(`/api/e/article/${id}`).catch(() => null) : null;
+  if (form !== $("#formulaire") || form.elements.article_id.value !== id) return;
+  form.dataset.nature = a ? a.nature : "";
+  const herite = {};
+  for (const c of champs) {
+    const v = a ? a[COL_ARTICLE[c.col] || c.col] : null;
+    let t = "";
+    if (v !== null && v !== undefined && v !== "") {
+      if (c.genre === "choix") { const o = c.extra.find(([k]) => k === String(v)); t = o ? o[1] : String(v); }
+      else if (c.genre === "ref") t = await etiquette(c.extra, v);
+      else if (c.genre === "decimal" || c.genre === "entier") t = nf.format(Number(v));
+      else t = String(v);
+    }
+    herite[c.col] = t;
+    const div = $(`.champ[data-col="${c.col}"]`, form), el = form.elements[c.col];
+    if (!div || !el) continue;
+    const indication = a ? `Article : ${t || "—"}` : "";
+    if (el.tagName === "SELECT") { const o = $('option[value=""]', el); if (o) o.textContent = indication || "—"; }
+    else { const saisie = $(".combo-texte", div) || el; if (saisie.type !== "hidden") saisie.placeholder = indication; }
+  }
+  form._herite = a ? herite : null;
+  marquerRedefinis(form);
+  appliquerConditions();
+}
+
+/** Réglages locaux renseignés : repérés dans la fiche (ils masquent la valeur de l'article). */
+function marquerRedefinis(form) {
+  for (const c of etat.courant.champs) {
+    if (!c.herite) continue;
+    const div = $(`.champ[data-col="${c.col}"]`, form), el = form.elements[c.col];
+    if (div && el) div.classList.toggle("redefini", el.value !== "");
+  }
+}
+
 async function pageFiche(id, valeursInitiales = {}) {
   const e = etat.courant;
   let ligne = null;
@@ -927,10 +979,11 @@ async function pageFiche(id, valeursInitiales = {}) {
   const form = $("#formulaire");
   form.addEventListener("submit", enregistrer);
   etat.modifie = false;
-  const modifie = () => { etat.modifie = true; $("#etat-saisie").hidden = false; afficherImpacts(); };
+  const modifie = () => { etat.modifie = true; $("#etat-saisie").hidden = false; afficherImpacts(); marquerRedefinis(form); };
   form.addEventListener("input", modifie);
   form.addEventListener("change", (ev) => {
     if (e.nom === "article" && nouveau && ev.target.name === "nature") valeursDuType(form);
+    if (ev.target.name === "article_id" && e.champs.some((c) => c.herite)) decorerHeritage(form);
     modifie();
     appliquerConditions();
     dessinerBadges();
@@ -986,6 +1039,7 @@ async function pageFiche(id, valeursInitiales = {}) {
     await decorerChampsExternes();
   }
   if (e.nom === "article") decorerArticleOfficiel(form, ligne);
+  if (e.champs.some((c) => c.herite)) await decorerHeritage(form);
   if (!nouveau) {
     passerEnLecture();
     if (!etat.lectureSeule) {
@@ -1473,7 +1527,8 @@ function appliquerConditions() {
   const form = $("#formulaire");
   for (const c of etat.courant.champs) {
     if (!c.quand) continue;
-    const pilote = form.elements[c.quand.col];
+    // Pilote absent du formulaire (ex. : nature d'un article-site) : valeur notée par decorerHeritage.
+    const pilote = form.elements[c.quand.col] || (form.dataset[c.quand.col] !== undefined ? { value: form.dataset[c.quand.col] } : null);
     const visible = pilote && (c.quand.col === "nature" ? natureCorrespond(c.quand.valeurs, pilote.value) : c.quand.valeurs.includes(pilote.value));
     $(`.champ[data-col="${c.col}"]`, form).hidden = !visible;
   }
@@ -1745,7 +1800,9 @@ async function aideMouvement(form = $("#formulaire")) {
   }
   const article = form.elements.article_id.value;
   if (article && (form.elements.quantite_achat || form.elements.prix_achat)) {
-    const a = await api(`/api/e/article/${article}`);
+    const mag = form.elements.magasin_destination_id && form.elements.magasin_destination_id.value || form.elements.magasin_source_id && form.elements.magasin_source_id.value;
+    const etab = mag ? (await api(`/api/e/magasin/${mag}`).catch(() => ({}))).etablissement_id : null;
+    const a = await articleDuSite(article, etab);
     const ua = a.unite_achat || "unité d'achat", us = a.unite_stock || "unité";
     const conv = `1 ${ua} = ${nf.format(Number(a.coef_achat_stock))} ${us}`;
     if (form.elements.quantite_achat) { form.elements.quantite_achat.placeholder = `en ${ua} (${conv})`; form.elements.quantite_achat.title = conv; }
@@ -2029,6 +2086,15 @@ function dessinerLecture() {
     if (!zone) { div.insertAdjacentHTML("beforeend", `<div class="valeur-lecture"></div>`); zone = $(".valeur-lecture", div); }
     zone.innerHTML = typeof v === "object" ? `<a href="${v.lien}">${esc(v.texte)}</a>` : esc(v);
     div.classList.toggle("vide", !v);
+    const herite = form._herite && form._herite[div.dataset.col];
+    if (herite !== undefined) {
+      // Article-site : réglage local, ou valeur de l'article qui s'applique faute de réglage local.
+      if (v) zone.insertAdjacentHTML("beforeend", ` <small class="origine local" title="Redéfini pour cet établissement">local</small>`);
+      else if (herite) {
+        zone.innerHTML = `<span class="valeur-heritee">${esc(herite)}</span> <small class="origine" title="Valeur de l'article (aucun réglage local)">article</small>`;
+        div.classList.remove("vide");
+      }
+    }
     const el = form.elements[div.dataset.col];
     if (el && el.tagName === "SELECT") div.dataset.v = el.value;
   }
