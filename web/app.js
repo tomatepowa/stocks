@@ -246,7 +246,7 @@ function dessinerMenu() {
     groupes.get(e.groupe).push(e);
   }
   if (groupes.has("Paramètres")) groupes.get("Paramètres").unshift({ nom: "parametres", pluriel: "Back-office" });
-  groupes.set("Outils", [{ nom: "vue_stock", pluriel: "Vue du stock" }, { nom: "plan", pluriel: "Plan de la structure" }, { nom: "registre", pluriel: "Registre des stupéfiants" }, { nom: "rappel", pluriel: "Rappel de lot" },
+  groupes.set("Outils", [{ nom: "vue_stock", pluriel: "Vue du stock" }, { nom: "plan", pluriel: "Plan de la structure" }, { nom: "registre", pluriel: "Registre des stupéfiants" }, { nom: "rappel", pluriel: "Rappel de lot" }, { nom: "codes", pluriel: "Vue unifiée des codes" },
     { nom: "cessions", pluriel: "Cessions entre établissements" }, { nom: "admin_pui", pluriel: "Administration de la PUI" },
     { nom: "import", pluriel: "Import de catalogues" }]);
   const ouverts = prefs.lire("groupesOuverts", ["Structure", "Articles"]);
@@ -299,7 +299,7 @@ function router() {
   document.body.classList.toggle("mode-fiche", !!id && !!etat.entites[nom]);
   const outils = { import: () => pageImport(), admin_pui: () => pageAdminPui(), registre: () => pageRegistre(),
     rappel: () => pageRappel(), cessions: () => pageCessions(), plan: () => pagePlan(),
-    vue_stock: () => pageVueStock(), parametres: () => pageParametres() };
+    vue_stock: () => pageVueStock(), parametres: () => pageParametres(), codes: () => pageCodes() };
   if (outils[nom]) {
     marquerMenu(nom);
     etat.fiche = null;
@@ -698,6 +698,7 @@ async function pageFiche(id, valeursInitiales = {}) {
       if (["type", "article_id", "magasin_source_id", "magasin_destination_id"].includes(ev.target.name)) aideMouvement();
     });
     aideMouvement();
+    activerScan(form);
   }
   for (const div of $$(".combo", form)) {
     const c = e.champs.find((x) => x.col === div.dataset.col);
@@ -735,6 +736,7 @@ async function pageFiche(id, valeursInitiales = {}) {
     $("#sources").addEventListener("click", () => ouvrirSources(null));
     await decorerChampsExternes();
   }
+  if (e.nom === "article") decorerArticleOfficiel(form, ligne);
   if (!nouveau) {
     passerEnLecture();
     if (!etat.lectureSeule) {
@@ -1526,6 +1528,7 @@ async function ouvrirMouvementRapide(type) {
     if (["article_id", "magasin_source_id", "magasin_destination_id"].includes(ev.target.name)) aideMouvement(form);
   });
   aideMouvement(form);
+  activerScan(form);
   const premier = visibles.find((c) => !valeurs[c.col]);
   if (premier && form.elements[premier.col]) {
     const el = form.elements[premier.col].type === "hidden" ? $(`.combo[data-col="${premier.col}"] .combo-texte`, form) : form.elements[premier.col];
@@ -1618,6 +1621,7 @@ const IDENTITE = {
   article_magasin: ["#00695c", "DOT", "Un article tenu dans un magasin : dotation et emplacement habituel."],
   risque_service: ["#c62828", "RISQ", "Médicament à risque dans un service, en plus de la liste de la PUI."],
   article_code_externe: ["#00838f", "CODE", "Code d'un article chez une centrale ou une autre source."],
+  code_barre: ["#00796b", "CB", "Code-barres d'un article : GTIN ou EAN d'un conditionnement, IUD-ID d'un dispositif."],
   fournisseur: ["#e65100", "FOUR", "Laboratoire, grossiste, fournisseur ou centrale d'achat."],
   article_fournisseur: ["#b26a00", "PRIX", "Prix d'achat d'un article chez un fournisseur, pour le groupe ou un établissement."],
   source_externe: ["#8e24aa", "SRC", "Centrale ou référentiel dont on importe les fiches produit."],

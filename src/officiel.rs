@@ -1,0 +1,221 @@
+//! Référentiels officiels (ATC, LPP, UCD, CIP) et codes produits : import, libellés d'un article,
+//! recherche, article retrouvé par un code scanné, vue unifiée des codes entre référentiels.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::response::Response;
+use axum::Json;
+use serde_json::Value;
+
+use crate::crud::{json_brut, Erreur};
+use crate::Etat;
+
+/// Tables des référentiels officiels : seules celles-ci s'importent.
+const TABLES: &[&str] = &["ref_atc", "ref_lpp_arbo", "ref_lpp", "ref_ucd", "ref_cip"];
+
+fn texte(params: &HashMap<String, String>, cle: &str) -> Option<String> {
+    params.get(cle).map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+}
+
+/// `POST /api/officiel/import` `{"table", "libelle", "version", "fichier", "lignes": [...]}` :
+/// remplace tout le contenu de la table par les lignes (colonnes de même nom), et note la version.
+pub async fn importer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
+    let table = corps["table"].as_str().unwrap_or_default();
+    if !TABLES.contains(&table) {
+        return Err(Erreur(StatusCode::BAD_REQUEST, format!("Référentiel inconnu : {table}")));
+    }
+    let lignes = corps["lignes"].as_array().map(|l| l.len()).unwrap_or(0) as i32;
+    if lignes == 0 {
+        return Err(Erreur(StatusCode::BAD_REQUEST, "Aucune ligne à importer".into()));
+    }
+    let json = corps["lignes"].to_string();
+    let libelle = corps["libelle"].as_str().unwrap_or(table).to_string();
+    let version = corps["version"].as_str().map(str::to_string);
+    let fichier = corps["fichier"].as_str().map(str::to_string);
+    let mut c = etat.pool.get().await?;
+    let tx = c.transaction().await?;
+    tx.batch_execute(&format!("delete from {table}")).await?;
+    // Colonnes ordinaires seulement : les colonnes calculées (texte de recherche) se remplissent seules.
+    let colonnes: String = tx
+        .query_one(
+            "select string_agg(quote_ident(column_name), ', ' order by ordinal_position) from information_schema.columns
+              where table_schema = current_schema() and table_name = $1 and is_generated = 'NEVER'",
+            &[&table],
+        )
+        .await?
+        .get(0);
+    tx.execute(
+        &format!("insert into {table} ({colonnes}) select {colonnes} from json_populate_recordset(null::{table}, $1::text::json)"),
+        &[&json],
+    )
+    .await?;
+    // LPP : chaque code garde le texte de sa branche d'arborescence (titre, chapitres…) pour la recherche.
+    if table == "ref_lpp" || table == "ref_lpp_arbo" {
+        tx.batch_execute(
+            "update ref_lpp r set chapitres = (select string_agg(x.libelle, ' › ' order by x.niveau) from ref_lpp_arbo x
+                                               where r.chemin = x.chemin or r.chemin like x.chemin || '.%');
+             update ref_lpp set recherche = sans_accent(libelle || ' ' || coalesce(chapitres, ''))",
+        )
+        .await?;
+    }
+    tx.execute(
+        "insert into ref_import (source, libelle, version, fichier, lignes) values ($1, $2, $3, $4, $5)
+         on conflict (source) do update set libelle = excluded.libelle, version = excluded.version,
+            fichier = excluded.fichier, lignes = excluded.lignes, importe_le = now()",
+        &[&table, &libelle, &version, &fichier, &lignes],
+    )
+    .await?;
+    tx.commit().await?;
+    imports(State(etat)).await
+}
+
+/// `GET /api/officiel` : chaque référentiel officiel importé, sa version et sa date.
+pub async fn imports(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
+    let c = etat.pool.get().await?;
+    let t: String = c
+        .query_one("select coalesce(json_agg(r order by r.source), '[]')::text from ref_import r", &[])
+        .await?
+        .get(0);
+    Ok(json_brut(t, StatusCode::OK))
+}
+
+/// `GET /api/officiel/article/{id}` : ce que disent les référentiels officiels des codes de l'article
+/// (classe ATC et ses niveaux, ligne LPP et son chapitre, UCD, présentation CIP).
+pub async fn article(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
+    let c = etat.pool.get().await?;
+    let t: String = c
+        .query_one(
+            "select json_build_object(
+                'atc', (select json_agg(r order by r.niveau) from ref_atc r
+                         where a.code_atc is not null and a.code_atc like r.code || '%'),
+                'lpp', (select json_build_object('ligne', to_json(l),
+                            'arbo', (select json_agg(x order by x.niveau) from ref_lpp_arbo x
+                                      where l.chemin = x.chemin or l.chemin like x.chemin || '.%'))
+                          from ref_lpp l where l.code = a.lpp),
+                'ucd', (select to_json(u) from ref_ucd u where u.ucd7 = a.ucd7 or u.ucd13 = a.ucd13 limit 1),
+                'cip', (select to_json(p) from ref_cip p where p.cip13 = a.cip13 or p.cip7 = a.cip7 limit 1),
+                'imports', (select json_object_agg(source, json_build_object('version', version, 'le', importe_le)) from ref_import)
+             )::text
+             from article a where a.id = $1",
+            &[&id],
+        )
+        .await?
+        .get(0);
+    Ok(json_brut(t, StatusCode::OK))
+}
+
+/// `GET /api/officiel/recherche?type=cip|ucd|lpp|atc&q=…` : 25 lignes du référentiel dont le code
+/// commence par la recherche ou dont le libellé la contient.
+pub async fn rechercher(
+    State(etat): State<Arc<Etat>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Response, Erreur> {
+    let q = texte(&params, "q").unwrap_or_default();
+    let sql = match params.get("type").map(String::as_str) {
+        Some("cip") => "select to_json(r) as j from ref_cip r, mots
+                         where r.cip13 like $1 || '%' or r.cip7 like $1 || '%'
+                            or not exists (select 1 from unnest(mots.a) m where position(m in r.recherche) = 0)
+                         order by r.etat nulls last, r.specialite limit 25",
+        Some("ucd") => "select to_json(r) as j from ref_ucd r, mots
+                         where r.ucd7 like $1 || '%' or r.ucd13 like $1 || '%'
+                            or not exists (select 1 from unnest(mots.a) m where position(m in r.recherche) = 0)
+                         order by r.radie_le nulls first, r.libelle limit 25",
+        Some("lpp") => "select json_build_object('code', r.code, 'libelle', r.libelle, 'tarif', r.tarif, 'date_fin', r.date_fin,
+                                'en_sus', r.en_sus, 'chapitre', (select x.libelle from ref_lpp_arbo x where x.chemin = r.chemin)) as j
+                          from ref_lpp r, mots
+                         where r.code like $1 || '%'
+                            or not exists (select 1 from unnest(mots.a) m where position(m in r.recherche) = 0)
+                         order by contient_mots(r.libelle, $1) desc, r.date_fin nulls first, r.en_sus desc, r.libelle limit 25",
+        Some("atc") => "select to_json(r) as j from ref_atc r
+                         where r.code ilike $1 || '%' or contient_mots(r.libelle, $1)
+                         order by r.code limit 25",
+        _ => return Err(Erreur(StatusCode::BAD_REQUEST, "Type de référentiel : cip, ucd, lpp ou atc".into())),
+    };
+    let c = etat.pool.get().await?;
+    let t: String = c
+        // Les mots cherchés, normalisés une seule fois (pas à chaque ligne du référentiel).
+        .query_one(
+            &format!(
+                r"with mots as (select coalesce(array_agg(m), '{{}}') as a
+                                 from regexp_split_to_table(sans_accent($1), '[\s,;]+') m where m <> '')
+                 select coalesce(json_agg(j), '[]')::text from ({sql}) x"
+            ),
+            &[&q],
+        )
+        .await?
+        .get(0);
+    Ok(json_brut(t, StatusCode::OK))
+}
+
+/// `GET /api/codes/trouver?code=…[&magasin_id=…]` : articles qui portent ce code (GTIN, EAN, CIP,
+/// UCD, IUD-ID, code-barres), limités à ceux qu'utilise le magasin s'il est donné.
+pub async fn trouver(
+    State(etat): State<Arc<Etat>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Response, Erreur> {
+    let code = texte(&params, "code").ok_or_else(|| Erreur(StatusCode::BAD_REQUEST, "Code à rechercher".into()))?;
+    let magasin: Option<i64> = params.get("magasin_id").and_then(|v| v.parse().ok());
+    let c = etat.pool.get().await?;
+    let t: String = c
+        .query_one(
+            "select coalesce(json_agg(distinct jsonb_build_object(
+                    'id', a.id, 'code', a.code, 'designation', a.designation, 'nature', a.nature,
+                    'referentiel', (select coalesce(r.abrege, r.code) from referentiel r where r.id = a.referentiel_id),
+                    'quantite', coalesce((select b.quantite from code_barre b where b.article_id = a.id and b.valeur = $1 limit 1), 1),
+                    'etiquette', a.code || ' – ' || a.designation)), '[]')::text
+               from article_code ac join article a on a.id = ac.article_id
+              where ac.cle in (cle_code('gtin', $1), cle_code('ucd7', $1), cle_code('ucd13', $1), cle_code('cip7', $1),
+                               cle_code('autre', $1))
+                and a.actif
+                and ($2::bigint is null or article_utilisable_magasin(a.id, $2))",
+            &[&code, &magasin],
+        )
+        .await?
+        .get(0);
+    Ok(json_brut(t, StatusCode::OK))
+}
+
+/// `GET /api/codes_unifies[?q=…]` : les codes portés par des articles de plusieurs référentiels
+/// (ou, avec une recherche, ceux dont le code ou l'article correspond), avec chaque article, son
+/// référentiel, son stock et ce qu'en dit le référentiel officiel.
+pub async fn unifies(
+    State(etat): State<Arc<Etat>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Response, Erreur> {
+    let q = texte(&params, "q");
+    let c = etat.pool.get().await?;
+    let t: String = c
+        .query_one(
+            "with partages as (
+                select cle from article_code group by cle having count(distinct referentiel_id) > 1
+            ),
+            choisis as (
+                select distinct ac.cle from article_code ac join article a on a.id = ac.article_id
+                 where case when $1::text is null then ac.cle in (select cle from partages)
+                            else ac.code ilike $1 || '%' or a.designation ilike '%' || $1 || '%' or a.code ilike $1 || '%' end
+                 limit 400
+            )
+            select coalesce(json_agg(json_build_object(
+                    'cle', ac.cle, 'type', ac.type, 'code', ac.code, 'article_id', a.id, 'article', a.code,
+                    'designation', a.designation, 'nature', a.nature, 'actif', a.actif,
+                    'referentiel', (select coalesce(r.abrege, r.code) || ' – ' || r.libelle from referentiel r where r.id = a.referentiel_id),
+                    'stock', (select coalesce(sum(s.quantite), 0) from stock s where s.article_id = a.id),
+                    'officiel', case
+                        when ac.type in ('ucd7', 'ucd13') then (select u.libelle from ref_ucd u where u.ucd7 = substr(ac.cle, 5))
+                        when ac.type in ('gtin', 'cip13') then (select coalesce(p.specialite || ' – ', '') || coalesce(p.presentation, '')
+                                                                  from ref_cip p where p.cip13 = right(ac.cle, 13) and ac.cle like 'GTIN:0%')
+                        when ac.type = 'cip7' then (select coalesce(p.specialite || ' – ', '') || coalesce(p.presentation, '')
+                                                      from ref_cip p where p.cip7 = ac.code limit 1)
+                    end)
+                    order by ac.cle, a.referentiel_id), '[]')::text
+              from article_code ac join article a on a.id = ac.article_id
+             where ac.cle in (select cle from choisis)",
+            &[&q],
+        )
+        .await?
+        .get(0);
+    Ok(json_brut(t, StatusCode::OK))
+}

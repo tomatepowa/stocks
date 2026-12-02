@@ -47,3 +47,22 @@ Groupe de test complet (base vide, serveur lancé) : `python -I outils/groupe_te
 - **Journal d'audit** : il ne peut être ni modifié ni effacé, et toute écriture y est enregistrée.
 
 Pas encore d'authentification : le journal enregistre « poste local » comme auteur.
+
+## Référentiels officiels
+
+ATC, LPP, UCD et CIP sont importés des sources publiques, jamais saisis :
+
+| Référentiel | Source | Fichiers |
+|---|---|---|
+| Présentations CIP 7 et 13 | ATIH (enquête médicaments), BDPM de l'ANSM | `ref_cip_AAAA.xlsx`, `CIS_bdpm.txt`, `CIS_CIP_bdpm.txt` |
+| UCD 7 et 13, liste en sus | ATIH, nomenclature UCD de l'Assurance Maladie | `ref_ucd_AAAA.xlsx`, `Historique liste UCD en sus MMAAAA.xls`, `ucd-dbf-*.zip` |
+| LPP, tarifs, liste en sus | Assurance Maladie (data.gouv.fr), ATIH | `lpp-dbf-*.zip`, `arborescencecodelpp.xlsx`, `Historique liste LPP en sus MMAAAA.xls` |
+| Classification ATC | Open Medic, Assurance Maladie | `NB_AAAA_atc1.CSV.gz` à `NB_AAAA_atc5.CSV.gz` |
+
+Mise à jour : déposer les fichiers téléchargés dans un dossier, puis
+
+    python -I outils/import_officiel.py DOSSIER
+
+Chaque référentiel est remplacé en entier ; le back-office affiche la version importée. Les anciens
+`.xls` de l'ATIH sont convertis par LibreOffice s'il est installé. Réutilisation : citer la source
+et la date de mise à jour (BDPM), licence ODbL (données de l'Assurance Maladie).

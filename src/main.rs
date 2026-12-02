@@ -4,6 +4,7 @@
 //! (`/api/…`) et les pages de `web/`.
 
 mod crud;
+mod officiel;
 mod rapports;
 mod referentiels;
 mod registre;
@@ -60,6 +61,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("004_proprietaires", include_str!("../migrations/004_proprietaires.sql")),
     ("005_reception_directe", include_str!("../migrations/005_reception_directe.sql")),
     ("006_types_et_parametres", include_str!("../migrations/006_types_et_parametres.sql")),
+    ("007_codes_et_referentiels_officiels", include_str!("../migrations/007_codes_et_referentiels_officiels.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {
@@ -116,6 +118,16 @@ async fn main() -> Result<()> {
         .route("/api/rappel", get(rapports::rappel))
         .route("/api/cessions", get(rapports::cessions))
         .route("/api/vue_stock", get(rapports::vue_stock))
+        .route("/api/officiel", get(officiel::imports))
+        .route(
+            "/api/officiel/import",
+            // Le référentiel CIP complet pèse quelques dizaines de Mo en JSON.
+            post(officiel::importer).layer(DefaultBodyLimit::max(200 * 1024 * 1024)),
+        )
+        .route("/api/officiel/article/{id}", get(officiel::article))
+        .route("/api/officiel/recherche", get(officiel::rechercher))
+        .route("/api/codes/trouver", get(officiel::trouver))
+        .route("/api/codes_unifies", get(officiel::unifies))
         .route("/api/catalogue", get(referentiels::rechercher))
         .route("/api/catalogue/imports", get(referentiels::imports))
         .route(

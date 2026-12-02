@@ -525,6 +525,24 @@ table.bo-types tbody tr:hover td { background: none; }
 .bo-chiffre { font-size: 18px; font-weight: 650; color: var(--accent-fonce); }
 .bo-fixe { margin: 16px 0; font-size: 13px; color: var(--fg-doux); }
 .bo-fixe summary { cursor: pointer; font-weight: 600; color: var(--fg); }
+/* Référentiels officiels sur la fiche article */
+.officiel { grid-column: 1 / -1; background: #f4f8fb; border: 1px solid #d5e3ee; border-radius: var(--rayon-petit); padding: 6px 10px; margin-bottom: 6px; font-size: 12.5px; }
+.officiel-tete { display: flex; align-items: center; gap: 10px; margin-bottom: 3px; }
+.officiel-corps > div { margin: 3px 0; line-height: 1.45; }
+.atc-niveau b { font-family: var(--mono); font-size: 11.5px; }
+.ro-resultats { max-height: 52vh; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; margin: 6px 0; }
+.ro-ligne { text-align: left; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 5px 8px; font-size: 12.5px; }
+.ro-ligne .discret { flex-basis: 100%; font-size: 11.5px; }
+/* Vue unifiée des codes */
+.code-groupe { background: var(--fond); border: 1px solid #e6e1d8; border-radius: var(--rayon); padding: 6px 10px; margin: 8px 0; }
+.code-tete { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 12.5px; }
+/* Scan */
+.scan-barre { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 6px 10px; background: #f1f6ef; border: 1px dashed #9cc29a; border-radius: var(--rayon-petit); flex-wrap: wrap; }
+.scan-barre label { font-weight: 600; font-size: 13px; }
+.scan-barre input { flex: 1 1 280px; font-family: var(--mono); }
+.scan-message { font-size: 12.5px; }
+.scan-message.ok { color: var(--ok); }
+.scan-message.erreur { color: var(--alerte); }
 .cartes-resume { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0; }
 .carte-chiffre { background: var(--fond); border: 1px solid #e6e1d8; border-radius: 12px; padding: 8px 14px; min-width: 170px; }
 .carte-chiffre strong { display: block; font-size: 20px; color: var(--fg); }

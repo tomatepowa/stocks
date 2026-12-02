@@ -292,6 +292,22 @@ pub static ENTITES: &[Entite] = &[
         ],
     },
     Entite {
+        nom: "code_barre",
+        table: "code_barre",
+        libelle: "Code-barres",
+        pluriel: "Codes-barres",
+        groupe: "Articles",
+        etiquette: "t.valeur || ' · ' || (select a.code from article a where a.id = t.article_id)",
+        champs: &[
+            c("article_id", "Article", Ref("article")).req().l().p(1),
+            c("valeur", "Code-barres", Texte).req().l().aide("GTIN ou EAN (clé de contrôle vérifiée), IUD-ID (identifiant du modèle de dispositif) ou autre code lu par la douchette. Unique dans le référentiel de l'article ; le même code peut exister dans un autre référentiel."),
+            c("type", "Type", Choix(&[("gtin", "GTIN / EAN"), ("iud_id", "IUD-ID (dispositif)"), ("autre", "Autre code")])).req().l().badge("*"),
+            c("conditionnement", "Conditionnement", Texte).l().aide("Ex. : boîte de 10, carton de 50, unité."),
+            c("quantite", "Unités de stock par code", Decimal).req().l().aide("Un scan de ce code compte cette quantité (ex. : 10 pour une boîte de 10)."),
+            c("actif", "Actif", Booleen).l(),
+        ],
+    },
+    Entite {
         nom: "magasin_partage",
         table: "magasin_partage",
         libelle: "Partage de magasin",
@@ -352,9 +368,10 @@ pub static ENTITES: &[Entite] = &[
 
             c("ucd13", "Code UCD 13", Texte).l().s("Codes").quand("nature", MED).x(),
             c("ucd7", "Code UCD 7", Texte).s("Codes").quand("nature", MED).x(),
-            c("cip13", "Code CIP 13", Texte).s("Codes").quand("nature", MED).x(),
+            c("cip13", "Code CIP 13", Texte).s("Codes").quand("nature", MED).x().aide("Clé de contrôle vérifiée ; unique dans le référentiel."),
+            c("cip7", "Code CIP 7", Texte).s("Codes").quand("nature", MED).x(),
             c("lpp", "Code LPP", Texte).s("Codes").quand("nature", DM).x(),
-            c("gtin", "GTIN / EAN", Texte).s("Codes").x(),
+            c("gtin", "GTIN / EAN", Texte).s("Codes").x().aide("Code-barres principal (EAN 13 = GTIN 13). Les autres conditionnements, fabricants et l'IUD-ID : onglet « Codes-barres »."),
 
             c("liste", "Classement", Choix(&[("aucune", "Aucun"), ("liste_I", "Liste I"), ("liste_II", "Liste II"), ("stupefiant", "Stupéfiant"), ("assimile_stupefiant", "Assimilé stupéfiant")])).req().l().s("Sécurité et conservation").quand("nature", MED).badge("*").x(),
             c("a_risque", "À risque (liste de la PUI)", Booleen).l().s("Sécurité et conservation").quand("nature", MED).badge("À risque"),
@@ -570,6 +587,7 @@ pub static ENTITES: &[Entite] = &[
             c("proprietaire_destination_id", "Propriétaire à l'arrivée", Ref("etablissement")).l().s("Arrivée").quand("type", &["reception", "transfert", "deplacement", "retour_service", "inventaire_plus"]).aide("Vide : l'établissement du magasin s'il utilise l'article, sinon le seul établissement desservi qui l'utilise."),
             c("lot", "Lot", Texte).l().s("Traçabilité"),
             c("gtin", "GTIN du fabricant", Texte).s("Traçabilité").aide("Seulement si deux fabricants ont le même n° de lot."),
+            c("iud", "IUD lu (DataMatrix)", Texte).s("Traçabilité").aide("Identifiant unique du dispositif tel que scanné : conservé pour la traçabilité jusqu'au patient."),
             c("numero_serie", "N° de série", Texte).s("Traçabilité"),
             c("peremption", "Péremption", Date).s("Traçabilité"),
             c("fournisseur_id", "Fournisseur", Ref("fournisseur")).s("Fournisseur et prix").quand("type", &["reception", "retour_fournisseur"]),

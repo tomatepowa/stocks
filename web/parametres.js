@@ -137,7 +137,10 @@ async function pageParametres() {
       ${carte("#magasin", "Magasins en réception directe", magasins.filter((m) => m.reception_directe && m.magasin_source_id).length, "Approvisionnement hybride (case sur la fiche du magasin)")}
       ${carte("#magasin_partage", "Magasins partagés", partages.length, "Stock d'un autre établissement gardé dans un magasin")}
       ${carte("#import", "Import de catalogues", "", "Charger le fichier d'une centrale")}
+      ${carte("#codes", "Vue unifiée des codes", "", "Un même GTIN, CIP ou UCD dans plusieurs référentiels")}
     </div>
+    <h2 class="sous-titre-page">Référentiels officiels</h2>
+    <div id="bo-officiel"></div>
     <details class="bo-fixe"><summary>Ce qui n'est pas paramétrable, et pourquoi</summary>
       <p>Ces listes portent des règles de la base ; les changer demanderait de changer les règles :</p>
       <ul><li><b>Types de magasins</b> (PUI, armoire de service, économat) et leurs <b>rôles</b> (réserve, coffre, frigo…) : circuit, sécurisation des stupéfiants, alertes de conservation.</li>
@@ -145,6 +148,13 @@ async function pageParametres() {
         <li><b>Classements</b> (listes I et II, stupéfiants, assimilés) : réglementaires, ils déclenchent coffre, sortie nominative et registre.</li>
         <li><b>Niveaux de traçabilité</b> (obligatoire, facultatif, sans objet).</li></ul></details>`;
 
+  const officiels = await api("/api/officiel");
+  $("#bo-officiel").innerHTML = officiels.length ? `<div class="tableau"><table><thead><tr><th>Référentiel</th><th class="num">Lignes</th><th>Fichiers (version)</th><th>Importé le</th></tr></thead><tbody>
+    ${officiels.map((o) => `<tr><td>${esc(o.libelle)}</td><td class="num">${nf.format(o.lignes)}</td><td>${esc(o.version || "")}</td>
+      <td class="court">${esc(new Date(o.importe_le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }))}</td></tr>`).join("")}</tbody></table></div>
+    <p class="texte-aide">Mise à jour : télécharger les nouvelles versions (BDPM de l'ANSM, nomenclatures UCD et LPP de l'Assurance Maladie, listes en sus et
+      référentiels UCD/CIP de l'ATIH, Open Medic pour l'ATC) dans un dossier, puis <code>python -I outils/import_officiel.py DOSSIER</code>.</p>`
+    : `<p class="vide">Aucun référentiel officiel importé : <code>python -I outils/import_officiel.py DOSSIER</code>.</p>`;
   const message = (texte, genre) => { $("#bo-message").innerHTML = texte ? `<span class="message ${genre}">${esc(texte)}</span>` : ""; };
   const majInterrupteur = (el) => { if (el.type === "checkbox") el.nextElementSibling.textContent = el.checked ? "Oui" : "Non"; };
   for (const el of $$("[data-nature]")) {
