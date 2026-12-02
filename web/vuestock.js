@@ -2,19 +2,18 @@
 // nombre d'articles, la valeur au PUMP du propriétaire et les péremptions à surveiller.
 "use strict";
 
-const NATURES_STOCK = [["", "Toutes natures"], ["medicament", "Médicaments"], ["dm", "DM"], ["dmi", "DMI"], ["economat", "Économat"]];
-const MOIS_ALERTE = 3;
+const NATURES_STOCK = () => [["", "Tous types"], ...(etat.natures || []).map((n) => [n.code, n.libelle])];
 
 async function pageVueStock() {
   const v = (etat.vueStock ??= { nature: "", proprietaire: "", texte: "", stup: false, perissables: false, ouverts: null });
   $("#page").innerHTML = `
     <div class="tete-liste"><h1>Vue du stock</h1><span class="compte">Par PUI, établissement, magasin et emplacement ; valeur au PUMP du propriétaire</span></div>
     <div class="ligne-champs vs-filtres">
-      <label class="filtre"><span>Nature</span><select id="vs-nature">${NATURES_STOCK.map(([k, l]) => `<option value="${k}" ${v.nature === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label class="filtre"><span>Type de produit</span><select id="vs-nature">${NATURES_STOCK().map(([k, l]) => `<option value="${k}" ${v.nature === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       <label class="filtre"><span>Propriétaire</span><select id="vs-prop"><option value="">Tous</option></select></label>
       <label class="filtre"><span>Article ou lot</span><input type="search" id="vs-texte" value="${esc(v.texte)}" placeholder="Code, désignation, lot…"></label>
       <label class="case"><input type="checkbox" id="vs-stup" ${v.stup ? "checked" : ""}> Stupéfiants seulement</label>
-      <label class="case"><input type="checkbox" id="vs-peri" ${v.perissables ? "checked" : ""}> Périmés ou à moins de ${MOIS_ALERTE} mois</label>
+      <label class="case"><input type="checkbox" id="vs-peri" ${v.perissables ? "checked" : ""}> Périmés ou à moins de ${moisAlerte()} mois</label>
       <span class="espace"></span>
       <button type="button" id="vs-tout">Tout déplier</button><button type="button" id="vs-rien">Tout replier</button>
     </div>
@@ -34,15 +33,6 @@ async function pageVueStock() {
   $("#vs-tout").addEventListener("click", () => deplier(true));
   $("#vs-rien").addEventListener("click", () => deplier(false));
   redessiner();
-}
-
-/** État d'une péremption : périmé, proche (moins de MOIS_ALERTE mois) ou rien. */
-function etatPeremption(date) {
-  if (!date) return "";
-  const auj = new Date().toISOString().slice(0, 10);
-  const limite = new Date();
-  limite.setMonth(limite.getMonth() + MOIS_ALERTE);
-  return date < auj ? "perime" : date <= limite.toISOString().slice(0, 10) ? "proche" : "";
 }
 
 function memoriserOuverts() {
@@ -70,7 +60,7 @@ function dessinerVueStock(toutes) {
     return `<span class="vs-chiffres"><span>${b.articles} article${b.articles > 1 ? "s" : ""}</span>
       <b title="${b.sansPump ? "Certaines lignes n'ont pas encore de PUMP" : "Valeur au PUMP du propriétaire"}">${eur(b.valeur)}${b.sansPump ? "*" : ""}</b>
       ${b.perimes ? `<span class="badge petit alerte">${b.perimes} périmé${b.perimes > 1 ? "s" : ""}</span>` : ""}
-      ${b.proches ? `<span class="badge petit attention">${b.proches} à moins de ${MOIS_ALERTE} mois</span>` : ""}</span>`;
+      ${b.proches ? `<span class="badge petit attention">${b.proches} à moins de ${moisAlerte()} mois</span>` : ""}</span>`;
   };
 
   const total = bilan(lignes);
@@ -78,7 +68,7 @@ function dessinerVueStock(toutes) {
     <div class="carte-chiffre"><strong>${eur(total.valeur)}</strong><span>valeur du stock${total.sansPump ? " (hors lignes sans PUMP)" : ""}</span></div>
     <div class="carte-chiffre"><strong>${total.articles}</strong><span>articles en ${lignes.length} ligne${lignes.length > 1 ? "s" : ""}</span></div>
     <div class="carte-chiffre ${total.perimes ? "alerte" : ""}"><strong>${total.perimes}</strong><span>lignes périmées</span></div>
-    <div class="carte-chiffre"><strong>${total.proches}</strong><span>lignes à moins de ${MOIS_ALERTE} mois</span></div>`;
+    <div class="carte-chiffre"><strong>${total.proches}</strong><span>lignes à moins de ${moisAlerte()} mois</span></div>`;
   if (!lignes.length) { $("#vs-arbre").innerHTML = `<p class="vide">Aucun stock pour ces critères.</p>`; return; }
 
   const ouverts = v.ouverts;

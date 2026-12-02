@@ -59,6 +59,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("003_lots", include_str!("../migrations/003_lots.sql")),
     ("004_proprietaires", include_str!("../migrations/004_proprietaires.sql")),
     ("005_reception_directe", include_str!("../migrations/005_reception_directe.sql")),
+    ("006_types_et_parametres", include_str!("../migrations/006_types_et_parametres.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {
@@ -104,6 +105,7 @@ async fn main() -> Result<()> {
     let etat = Arc::new(Etat { pool });
     let app = Router::new()
         .route("/api/schema", get(crud::schema_json))
+        .route("/api/parametres", get(crud::parametres).put(crud::modifier_parametres))
         .route("/api/e/{entite}", get(crud::lister).post(crud::creer))
         .route("/api/e/{entite}/{id}", get(crud::lire).put(crud::modifier).delete(crud::supprimer))
         .route("/api/journal/{entite}/{id}", get(crud::journal))

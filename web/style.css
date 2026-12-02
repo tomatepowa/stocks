@@ -500,6 +500,31 @@ table.vs-lignes a:hover { text-decoration: underline; }
 td.vs-per.perime { color: var(--alerte); font-weight: 600; }
 td.vs-per.proche { color: #a3540f; font-weight: 600; }
 .badge.attention { background: var(--attention-fond); color: #8a5300; }
+/* Péremptions jugées à la date de référence (barre du haut). */
+.per-perime, td.per-perime, .cell-sous.per-perime { color: var(--alerte) !important; font-weight: 600; }
+.per-proche, td.per-proche, .cell-sous.per-proche { color: #a3540f !important; font-weight: 600; }
+option.per-perime { color: var(--alerte); }
+.date-ref { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--fg-doux); margin-right: 14px; }
+.date-ref input { padding: 2px 6px; font-size: 12.5px; width: auto; }
+.date-ref.autre-jour input { background: var(--attention-fond); border-color: #e0a040; color: #8a5300; font-weight: 600; }
+/* Back-office */
+table.bo-types th:first-child, table.bo-types tbody th { text-align: left; font-weight: 600; color: var(--fg); background: var(--fond); white-space: normal; min-width: 170px; }
+table.bo-types td { min-width: 150px; }
+table.bo-types select, table.bo-types input[type=text], table.bo-types input[type=number] { width: 100%; font-size: 12.5px; padding: 3px 6px; }
+table.bo-types tr.bo-groupe td { background: var(--panneau); font-weight: 650; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--fg-doux); }
+table.bo-types tbody tr { cursor: default; }
+table.bo-types tbody tr:hover td { background: none; }
+.bo-message { min-height: 24px; margin: 6px 0; }
+.bo-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.bo-params .aide-champ { font-size: 12px; color: var(--fg-pale); margin-top: 2px; }
+.bo-cartes { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.bo-carte { display: flex; flex-direction: column; gap: 2px; background: var(--fond); border: 1px solid #e6e1d8; border-radius: var(--rayon);
+  padding: 9px 12px; color: var(--fg-doux); text-decoration: none; font-size: 12.5px; }
+.bo-carte:hover { border-color: var(--accent); }
+.bo-carte strong { color: var(--fg); font-size: 13.5px; }
+.bo-chiffre { font-size: 18px; font-weight: 650; color: var(--accent-fonce); }
+.bo-fixe { margin: 16px 0; font-size: 13px; color: var(--fg-doux); }
+.bo-fixe summary { cursor: pointer; font-weight: 600; color: var(--fg); }
 .cartes-resume { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0; }
 .carte-chiffre { background: var(--fond); border: 1px solid #e6e1d8; border-radius: 12px; padding: 8px 14px; min-width: 170px; }
 .carte-chiffre strong { display: block; font-size: 20px; color: var(--fg); }

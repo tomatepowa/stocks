@@ -210,6 +210,9 @@ async function demarrer() {
   try {
     const schema = await api("/api/schema");
     for (const e of schema.entites) { etat.entites[e.nom] = e; etat.ordre.push(e.nom); }
+    etat.natures = schema.natures;
+    etat.parametres = schema.parametres;
+    $(".barre .sous-titre").textContent = parametre("nom_installation", "pharmacie et économat");
     $("#etat-serveur").textContent = "serveur connecté";
   } catch (err) {
     $("#etat-serveur").textContent = "serveur injoignable";
@@ -217,6 +220,7 @@ async function demarrer() {
     return;
   }
   dessinerMenu();
+  activerDateReference();
   document.body.classList.toggle("menu-replie", prefs.lire("menuReplie", innerWidth < 1500));
   document.body.classList.toggle("nav-repliee", prefs.lire("navRepliee", false));
   $("#bascule-menu").addEventListener("click", () => {
@@ -241,6 +245,7 @@ function dessinerMenu() {
     if (!groupes.has(e.groupe)) groupes.set(e.groupe, []);
     groupes.get(e.groupe).push(e);
   }
+  if (groupes.has("Paramètres")) groupes.get("Paramètres").unshift({ nom: "parametres", pluriel: "Back-office" });
   groupes.set("Outils", [{ nom: "vue_stock", pluriel: "Vue du stock" }, { nom: "plan", pluriel: "Plan de la structure" }, { nom: "registre", pluriel: "Registre des stupéfiants" }, { nom: "rappel", pluriel: "Rappel de lot" },
     { nom: "cessions", pluriel: "Cessions entre établissements" }, { nom: "admin_pui", pluriel: "Administration de la PUI" },
     { nom: "import", pluriel: "Import de catalogues" }]);
@@ -294,7 +299,7 @@ function router() {
   document.body.classList.toggle("mode-fiche", !!id && !!etat.entites[nom]);
   const outils = { import: () => pageImport(), admin_pui: () => pageAdminPui(), registre: () => pageRegistre(),
     rappel: () => pageRappel(), cessions: () => pageCessions(), plan: () => pagePlan(),
-    vue_stock: () => pageVueStock() };
+    vue_stock: () => pageVueStock(), parametres: () => pageParametres() };
   if (outils[nom]) {
     marquerMenu(nom);
     etat.fiche = null;
@@ -503,13 +508,15 @@ async function tableau(e, lignes, sauf, tri = null, principal = false) {
       let contenu = celluleHtml(c, l);
       const plus = (dessous.get(c.col) || []).map((x) => {
         const v = afficher(x, l[x.col], lien(l, x));
-        return v ? `<span class="cell-sous" title="${esc(x.libelle)}">${esc(v)}</span>` : "";
+        const per = x.col === "peremption" ? ` ${classePeremption(l.peremption)}` : "";
+        return v ? `<span class="cell-sous${per}" title="${esc(x.libelle)}">${esc(v)}</span>` : "";
       }).join("");
       if (c.col === titre) {
         contenu += cases.filter((x) => x.col === "actif" ? l.actif === false : l[x.col] === true)
           .map((x) => ` <span class="badge petit${x.col === "actif" ? "" : " alerte"}">${esc(x.col === "actif" ? "Inactif" : x.badge || x.libelle)}</span>`).join("");
       }
-      html += `<td class="${c.col === titre || plus ? classe.replace("court", "") : classe}">${contenu}${plus}</td>`;
+      const per = c.col === "peremption" ? ` ${classePeremption(l.peremption)}` : "";
+      html += `<td class="${c.col === titre || plus ? classe.replace("court", "") : classe}${per}">${contenu}${plus}</td>`;
     }
     html += `</tr>`;
   }
@@ -676,6 +683,7 @@ async function pageFiche(id, valeursInitiales = {}) {
   const modifie = () => { etat.modifie = true; $("#etat-saisie").hidden = false; afficherImpacts(); };
   form.addEventListener("input", modifie);
   form.addEventListener("change", (ev) => {
+    if (e.nom === "article" && nouveau && ev.target.name === "nature") valeursDuType(form);
     modifie();
     appliquerConditions();
     dessinerBadges();
@@ -712,6 +720,7 @@ async function pageFiche(id, valeursInitiales = {}) {
     }
     dessinerResumeStock();
   }
+  if (e.nom === "article" && nouveau && form.elements.nature && form.elements.nature.value) valeursDuType(form);
   appliquerConditions();
   dessinerBadges();
   if (ligne) {
@@ -1136,7 +1145,7 @@ function appliquerConditions() {
   for (const c of etat.courant.champs) {
     if (!c.quand) continue;
     const pilote = form.elements[c.quand.col];
-    const visible = pilote && c.quand.valeurs.includes(pilote.value);
+    const visible = pilote && (c.quand.col === "nature" ? natureCorrespond(c.quand.valeurs, pilote.value) : c.quand.valeurs.includes(pilote.value));
     $(`.champ[data-col="${c.col}"]`, form).hidden = !visible;
   }
   for (const carte of $$(".carte", form)) carte.hidden = $$(".champ", carte).every((d) => d.hidden);
@@ -1323,7 +1332,7 @@ async function champLot(form) {
     const plusieurs = new Set(lignes.map((l) => l.proprietaire_id)).size > 1 || lignes.some((l) => l.proprietaire_id !== l.etablissement_id);
     const proprio = (l) => (plusieurs && l._l_proprietaire_id ? ` · à ${esc(decouper(l._l_proprietaire_id)[0])}` : "");
     choix.innerHTML = `<option value="">${lignes.length ? "Choisir un lot disponible…" : "Aucun lot disponible dans ce magasin"}</option>`
-      + lignes.map((l, i) => `<option value="${i}">${esc(l.lot || "sans lot")} · ${l.peremption ? `périme le ${date(l.peremption)}` : "sans péremption"}`
+      + lignes.map((l, i) => `<option value="${i}" class="${classePeremption(l.peremption)}">${etatPeremption(l.peremption) === "perime" ? "PÉRIMÉ · " : ""}${esc(l.lot || "sans lot")} · ${l.peremption ? `périme le ${date(l.peremption)}` : "sans péremption"}`
         + ` · ${nf.format(Number(l.quantite))} disponible${Number(l.quantite) > 1 ? "s" : ""}${l.emplacement_id ? ` · ${esc(decouper(l._l_emplacement_id)[1])}` : ""}${proprio(l)}</option>`).join("");
     const prop = form.elements.proprietaire_id ? form.elements.proprietaire_id.value : "";
     const actuel = lignes.findIndex((l) => (l.lot || "") === el.value && (l.peremption || "") === per.value && (!prop || String(l.proprietaire_id) === prop));
@@ -1377,7 +1386,7 @@ async function alerteConservation(form, article, destination) {
     el = $(".alerte-conservation", form.parentElement);
   }
   el.hidden = true;
-  if (!article || !destination) return;
+  if (!article || !destination || parametre("alerte_conservation", "oui") !== "oui") return;
   const [a, m] = await Promise.all([api(`/api/e/article/${article}`), api(`/api/e/magasin/${destination}`)]);
   if (m.type !== "pui") return;
   const froid = m.role === "froid";
@@ -1445,7 +1454,7 @@ async function aideMouvement(form = $("#formulaire")) {
       <span class="compte">${lignes.length ? `${nf.format(total)} en ${lignes.length} ligne${lignes.length > 1 ? "s" : ""}, du premier au dernier périmé` : "aucun stock"}</span></div>
     ${lignes.length ? `<table><thead><tr><th>Emplacement</th><th>Propriétaire</th><th>Lot</th><th>N° de série</th><th>Péremption</th><th class="num">Quantité</th><th></th></tr></thead><tbody>
       ${lignes.map((l, i) => `<tr><td>${esc(l._l_emplacement_id || "—")}</td><td>${esc(decouper(l._l_proprietaire_id || "")[0])}</td><td>${esc(l.lot || "")}</td><td>${esc(l.numero_serie || "")}</td>
-        <td>${l.peremption ? afficher({ genre: "date" }, l.peremption) : ""}</td><td class="num">${nf.format(Number(l.quantite))}</td>
+        <td class="${classePeremption(l.peremption)}">${l.peremption ? afficher({ genre: "date" }, l.peremption) : ""}</td><td class="num">${nf.format(Number(l.quantite))}</td>
         <td><button type="button" class="petit" data-prendre="${i}">Prendre ce lot</button></td></tr>`).join("")}
       </tbody></table>` : `<p class="vide">Rien à prélever : choisissez un autre magasin, ou faites d'abord une entrée.</p>`}`;
   for (const b of $$("[data-prendre]", zone)) {
@@ -1582,7 +1591,7 @@ async function dessinerResumeStock() {
   zone.hidden = false;
   zone.innerHTML = total
     ? `<strong>En stock : ${nf.format(total)} ${esc(unite)}</strong>${detail ? ` <span>(${detail})</span>` : ""}
-       ${prochain ? `<span class="prochain">Prochain à périmer : lot ${esc(prochain.lot || "?")} au ${afficher({ genre: "date" }, prochain.peremption)}, ${nf.format(Number(prochain.quantite))}</span>` : ""}`
+       ${prochain ? `<span class="prochain ${classePeremption(prochain.peremption)}">${etatPeremption(prochain.peremption) === "perime" ? "Périmé" : "Prochain à périmer"} : lot ${esc(prochain.lot || "?")} au ${afficher({ genre: "date" }, prochain.peremption)}, ${nf.format(Number(prochain.quantite))}</span>` : ""}`
     : `<strong>Aucun stock</strong>`;
 }
 
@@ -1599,6 +1608,7 @@ const IDENTITE = {
   uf: ["#7e57c2", "UF", "Unité fonctionnelle : maille de l'activité, des consommations et de l'analytique."],
   magasin: ["#795548", "MAG", "Lieu de stock : réserve de pharmacie, coffre, armoire de service, économat."],
   emplacement: ["#a1887f", "EMP", "Adresse de rangement à l'intérieur d'un magasin."],
+  nature: ["#455a64", "TYPE", "Type de produit : circuit, champs, règles et valeurs proposées à ses articles."],
   magasin_partage: ["#8d6e63", "PART", "Magasin où un autre établissement garde son propre stock."],
   referentiel: ["#546e7a", "RÉF", "Catalogue d'articles, partagé par plusieurs établissements ou propre à un seul."],
   etablissement_referentiel: ["#607d8b", "UTIL", "Référentiel qu'un établissement utilise pour une nature d'articles."],
@@ -1989,7 +1999,7 @@ async function dessinerRappel() {
     <h2 class="sous-titre-page">Lots</h2>
     <div class="tableau"><table><thead><tr><th>Article</th><th>Lot</th><th>GTIN</th><th>Péremption</th><th class="num">En stock</th><th class="num">Délivré (net)</th></tr></thead><tbody>
       ${d.lots.map((l) => `<tr><td><a href="#article/${l.article_id}">${esc(l.article)}</a></td><td>${esc(l.lot)}</td><td>${esc(l.gtin || "")}</td>
-        <td>${l.peremption ? date(l.peremption) : ""}</td><td class="num">${nf.format(Number(l.en_stock))} ${esc(l.unite)}</td><td class="num">${nf.format(Number(l.delivre))}</td></tr>`).join("")}
+        <td class="${classePeremption(l.peremption)}">${l.peremption ? date(l.peremption) : ""}</td><td class="num">${nf.format(Number(l.en_stock))} ${esc(l.unite)}</td><td class="num">${nf.format(Number(l.delivre))}</td></tr>`).join("")}
     </tbody></table></div>
     <h2 class="sous-titre-page">Encore en stock</h2>
     ${d.stock.length ? `<div class="tableau"><table><thead><tr><th>Établissement</th><th>Magasin</th><th>Emplacement</th><th>Propriétaire</th><th>Article</th><th>Lot</th><th>N° de série</th><th class="num">Quantité</th><th class="sans-impression"></th></tr></thead><tbody>

@@ -100,8 +100,78 @@ pub fn json_brut(texte: String, statut: StatusCode) -> Response {
     (statut, [(header::CONTENT_TYPE, "application/json; charset=utf-8")], texte).into_response()
 }
 
-pub async fn schema_json() -> Json<Value> {
-    Json(schema::description())
+/// Description des fichiers, avec les types de produits et les paramètres généraux du moment : la liste
+/// des natures (article, famille, référentiel utilisé) vient de la table des types.
+pub async fn schema_json(State(etat): State<Arc<Etat>>) -> Result<Json<Value>, Erreur> {
+    let c = etat.pool.get().await?;
+    let lire = |t: String| serde_json::from_str::<Value>(&t).unwrap_or(Value::Null);
+    let natures = lire(c
+        .query_one("select coalesce(json_agg(n order by n.ordre, n.libelle), '[]')::text from nature n", &[])
+        .await?
+        .get(0));
+    let parametres = lire(c
+        .query_one("select coalesce(json_object_agg(cle, valeur), '{}')::text from parametre", &[])
+        .await?
+        .get(0));
+    let choix: Vec<Value> = natures
+        .as_array()
+        .map(|v| v.iter().filter(|n| n["actif"] == json!(true)).map(|n| json!([n["code"], n["libelle"]])).collect())
+        .unwrap_or_default();
+    let mut d = schema::description();
+    for e in d["entites"].as_array_mut().into_iter().flatten() {
+        for champ in e["champs"].as_array_mut().into_iter().flatten() {
+            if champ["col"] == "nature" && champ["genre"] == "choix" {
+                champ["extra"] = json!(choix);
+            }
+        }
+    }
+    d["natures"] = natures;
+    d["parametres"] = parametres;
+    Ok(Json(d))
+}
+
+/// `GET /api/parametres` : les paramètres généraux, avec leur libellé et leur aide.
+pub async fn parametres(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
+    let c = etat.pool.get().await?;
+    let texte: String = c
+        .query_one("select coalesce(json_agg(p order by p.groupe, p.ordre), '[]')::text from parametre p", &[])
+        .await?
+        .get(0);
+    Ok(json_brut(texte, StatusCode::OK))
+}
+
+/// `PUT /api/parametres` `{cle: valeur, …}` : chaque valeur est vérifiée selon son genre.
+pub async fn modifier_parametres(
+    State(etat): State<Arc<Etat>>,
+    Json(corps): Json<Map<String, Value>>,
+) -> Result<Response, Erreur> {
+    let mut c = etat.pool.get().await?;
+    let tx = c.transaction().await?;
+    for (cle, v) in &corps {
+        let valeur = match v {
+            Value::String(s) => s.trim().to_string(),
+            Value::Bool(b) => (if *b { "oui" } else { "non" }).to_string(),
+            Value::Number(n) => n.to_string(),
+            _ => return Err(Erreur(StatusCode::BAD_REQUEST, format!("Valeur illisible pour « {cle} »"))),
+        };
+        let ligne = tx
+            .query_opt("select libelle, genre, choix from parametre where cle = $1", &[cle])
+            .await?
+            .ok_or_else(|| Erreur(StatusCode::BAD_REQUEST, format!("Paramètre inconnu : {cle}")))?;
+        let (libelle, genre, choix): (String, String, Option<Vec<String>>) = (ligne.get(0), ligne.get(1), ligne.get(2));
+        let valide = match genre.as_str() {
+            "entier" => valeur.parse::<i64>().map(|n| n >= 0).unwrap_or(false),
+            "booleen" => valeur == "oui" || valeur == "non",
+            "choix" => choix.unwrap_or_default().contains(&valeur),
+            _ => !valeur.is_empty(),
+        };
+        if !valide {
+            return Err(Erreur(StatusCode::BAD_REQUEST, format!("Valeur refusée pour « {libelle} » : {valeur}")));
+        }
+        tx.execute("update parametre set valeur = $2 where cle = $1", &[cle, &valeur]).await?;
+    }
+    tx.commit().await?;
+    parametres(State(etat)).await
 }
 
 /// Liens déduits (ex. établissement d'un emplacement) : colonnes calculées à la lecture.

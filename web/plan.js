@@ -98,7 +98,7 @@ async function planGroupe(zone) {
   const siege = new Set(puis.map((x) => x.etablissement_siege_id));
   const ejDe = new Map(ejs.map((j) => [j.id, j]));
   const puiDe = new Map(puis.map((x) => [x.id, x]));
-  const NATURE = { medicament: "Méd.", dm: "DM", dmi: "DMI", economat: "Éco." };
+  const NATURE = Object.fromEntries((etat.natures || []).map((n) => [n.code, n.sigle || n.libelle]));
   const carte = (e) => {
     const r = refsEtab.filter((x) => x.etablissement_id === e.id)
       .map((x) => puce(`${NATURE[x.nature]} ${esc((ref.get(x.referentiel_id) || {}).abrege || "")}`, "ref")).join("");

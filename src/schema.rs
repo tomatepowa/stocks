@@ -112,9 +112,10 @@ const TRAC: &[(&str, &str)] =
 const ACTIVITES: &[(&str, &str)] =
     &[("MCO", "MCO"), ("SMR", "SMR"), ("HAD", "HAD"), ("PSY", "Psychiatrie"), ("autre", "Autre")];
 const PROP_AIDE: &str = "Établissement à qui appartient la marchandise : celui du magasin, ou un établissement desservi par la même PUI (PUI centrale), ou partagé.";
-const MED: &[&str] = &["medicament"];
-const DM: &[&str] = &["dm", "dmi"];
-const SANTE: &[&str] = &["medicament", "dm", "dmi"];
+// Groupes de natures résolus par la page d'après le réglage de chaque type de produit.
+const MED: &[&str] = &["@medicament"];
+const DM: &[&str] = &["@dm"];
+const SANTE: &[&str] = &["@pharmacie"];
 
 pub static ENTITES: &[Entite] = &[
     Entite {
@@ -598,6 +599,35 @@ pub static ENTITES: &[Entite] = &[
         ],
     },
     Entite {
+        nom: "nature",
+        table: "nature",
+        libelle: "Type de produit",
+        pluriel: "Types de produits",
+        groupe: "Paramètres",
+        etiquette: "t.libelle",
+        champs: &[
+            c("code", "Code", Texte).l().aide("Clé technique du type (variante des compteurs d'articles) ; attribuée à la création, ne change jamais."),
+            c("libelle", "Libellé", Texte).req().l(),
+            c("sigle", "Sigle", Texte).l().aide("Abréviation affichée dans les plans et les listes."),
+            c("circuit", "Circuit", Choix(&[("pharmacie", "Pharmacie (reçu en PUI)"), ("economat", "Économat (reçu à l'économat)")])).req().l().badge("*").aide("Où ce type se reçoit d'un fournisseur ; ne change plus quand il a du stock."),
+            c("champs_medicament", "Champs médicament", Booleen).l().s("Champs et règles").badge("Médicament").aide("DCI, dosage, forme, ATC, livret, listes I/II/stupéfiants, à risque, dérivé du sang…"),
+            c("champs_dm", "Champs dispositif médical", Booleen).l().s("Champs et règles").badge("DM").aide("Classe du DM, stérile, usage unique, code LPP."),
+            c("tracabilite_minimale", "Traçabilité minimale", Choix(&[("aucune", "Aucune"), ("lot_ou_serie", "Lot ou n° de série obligatoire de bout en bout")])).req().l().s("Champs et règles").aide("Imposée à tous les articles du type (ex. : DMI)."),
+            c("sortie_nominative", "Sortie vers une UF", Choix(&[("facultative", "Séjour facultatif"), ("obligatoire", "Nominative : séjour ou IPP obligatoire")])).req().l().s("Champs et règles"),
+            c("lot_entree", "Lot à l'entrée", Choix(TRAC)).req().s("Traçabilité proposée aux nouveaux articles"),
+            c("lot_sortie", "Lot à la sortie", Choix(TRAC)).req().s("Traçabilité proposée aux nouveaux articles"),
+            c("serie_entree", "N° de série à l'entrée", Choix(TRAC)).req().s("Traçabilité proposée aux nouveaux articles"),
+            c("serie_sortie", "N° de série à la sortie", Choix(TRAC)).req().s("Traçabilité proposée aux nouveaux articles"),
+            c("peremption_entree", "Péremption à l'entrée", Choix(TRAC)).req().s("Traçabilité proposée aux nouveaux articles"),
+            c("peremption_sortie", "Péremption à la sortie", Choix(TRAC)).req().s("Traçabilité proposée aux nouveaux articles"),
+            c("conservation", "Conservation", Choix(&[("ambiante", "Température ambiante"), ("refrigere", "Réfrigéré (2 à 8 °C)"), ("congele", "Congelé")])).req().s("Valeurs proposées aux nouveaux articles"),
+            c("unite_stock", "Unité de stock", Texte).req().s("Valeurs proposées aux nouveaux articles"),
+            c("compte_comptable", "Compte comptable", Texte).s("Valeurs proposées aux nouveaux articles"),
+            c("ordre", "Ordre d'affichage", Entier).l(),
+            c("actif", "Actif", Booleen).l(),
+        ],
+    },
+    Entite {
         nom: "compteur",
         table: "compteur",
         libelle: "Compteur de codes",
@@ -607,7 +637,7 @@ pub static ENTITES: &[Entite] = &[
                     || coalesce(' / ' || (select e.code from etablissement e where e.id = t.etablissement_id), '') \
                     || ' : ' || t.prefixe || lpad(t.prochain::text, t.longueur, '0')",
         champs: &[
-            c("entite", "Fichier", Choix(&[("article", "Articles"), ("fournisseur", "Fournisseurs"), ("famille", "Familles"), ("etablissement", "Établissements"), ("entite_juridique", "Entités juridiques"), ("pui", "PUI"), ("referentiel", "Référentiels"), ("pole", "Pôles"), ("service", "Services"), ("uf", "UF"), ("magasin", "Magasins"), ("emplacement", "Emplacements"), ("source_externe", "Sources externes")])).req().l(),
+            c("entite", "Fichier", Choix(&[("article", "Articles"), ("fournisseur", "Fournisseurs"), ("famille", "Familles"), ("etablissement", "Établissements"), ("entite_juridique", "Entités juridiques"), ("pui", "PUI"), ("referentiel", "Référentiels"), ("pole", "Pôles"), ("service", "Services"), ("uf", "UF"), ("magasin", "Magasins"), ("emplacement", "Emplacements"), ("source_externe", "Sources externes"), ("nature", "Types de produits")])).req().l(),
             c("variante", "Variante", Texte).l().aide("Nature (articles) ou type (magasins, fournisseurs…) concerné ; vide : toutes les fiches du fichier."),
             c("prefixe", "Préfixe", Texte).l(),
             c("longueur", "Nombre de chiffres", Entier).req().l(),
