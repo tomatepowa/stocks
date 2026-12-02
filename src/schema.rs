@@ -405,7 +405,7 @@ pub static ENTITES: &[Entite] = &[
             c("cip13", "Code CIP 13", Texte).s("Produit › Codes officiels").quand("nature", MED).x().aide("Clé de contrôle vérifiée ; unique dans le référentiel."),
             c("cip7", "Code CIP 7", Texte).s("Produit › Codes officiels").quand("nature", MED).x(),
             c("lpp", "Code LPP", Texte).s("Produit › Codes officiels").quand("nature", DM).x(),
-            c("gtin", "GTIN / EAN", Texte).s("Produit › Codes officiels").x().aide("Code-barres principal (EAN 13 = GTIN 13). Les autres conditionnements, fabricants et l'IUD-ID : section « Codes-barres »."),
+            c("gtin", "GTIN / EAN", Texte).s("Produit › Codes officiels").x().aide("Code-barres principal (EAN 13 = GTIN 13). Les codes des boîtes et cartons, des autres fabricants et l'IUD-ID s'ajoutent en bas de la fiche, section « Codes-barres », chacun rattaché à son conditionnement."),
 
             c("liste", "Classement", Choix(&[("aucune", "Aucun"), ("liste_I", "Liste I"), ("liste_II", "Liste II"), ("stupefiant", "Stupéfiant"), ("assimile_stupefiant", "Assimilé stupéfiant")])).req().l().s("Sécurité et conservation").quand("nature", MED).badge("*").x(),
             c("a_risque", "À risque (liste de la PUI)", Booleen).l().s("Sécurité et conservation").quand("nature", MED).badge("À risque"),
