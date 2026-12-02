@@ -167,7 +167,13 @@ pub async fn trouver(
             "select coalesce(json_agg(distinct jsonb_build_object(
                     'id', a.id, 'code', a.code, 'designation', a.designation, 'nature', a.nature,
                     'referentiel', (select coalesce(r.abrege, r.code) from referentiel r where r.id = a.referentiel_id),
-                    'quantite', coalesce((select b.quantite from code_barre b where b.article_id = a.id and b.valeur = $1 limit 1), 1),
+                    'conditionnement', (select jsonb_build_object('id', k.id, 'libelle', k.libelle, 'quantite', k.quantite)
+                                         from code_barre b join conditionnement k on k.id = b.conditionnement_id
+                                        where b.article_id = a.id and k.actif and b.actif
+                                          and cle_code(b.type, b.valeur) in (cle_code('gtin', $1), cle_code('autre', $1)) limit 1),
+                    'quantite', coalesce((select k.quantite from code_barre b join conditionnement k on k.id = b.conditionnement_id
+                                          where b.article_id = a.id and k.actif and b.actif
+                                            and cle_code(b.type, b.valeur) in (cle_code('gtin', $1), cle_code('autre', $1)) limit 1), 1),
                     'etiquette', a.code || ' – ' || a.designation)), '[]')::text
                from article_code ac join article a on a.id = ac.article_id
               where ac.cle in (cle_code('gtin', $1), cle_code('ucd7', $1), cle_code('ucd13', $1), cle_code('cip7', $1),

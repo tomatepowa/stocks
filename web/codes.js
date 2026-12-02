@@ -253,7 +253,11 @@ function activerScan(form) {
     if (form.elements.gtin && lu.gtin) form.elements.gtin.value = lu.gtin;
     if (form.elements.iud && lu.gs1) form.elements.iud.value = lu.gs1;
     if (form.elements.numero_serie && lu.serie) form.elements.numero_serie.value = lu.serie;
-    if (form.elements.quantite && !form.elements.quantite.value) form.elements.quantite.value = lu.serie ? 1 : a.quantite;
+    // Code d'une boîte ou d'un carton : un conditionnement ; sinon une unité de stock.
+    if (!lu.serie && a.conditionnement && form.elements.nombre && !form.elements.nombre.value && !form.elements.quantite.value) {
+      form.elements.nombre.value = 1;
+      if (form.elements.conditionnement_id) remplirCombo("conditionnement_id", a.conditionnement.id, a.conditionnement.libelle, form);
+    } else if (form.elements.quantite && !form.elements.quantite.value) form.elements.quantite.value = lu.serie ? 1 : a.quantite;
     form.elements.article_id.dispatchEvent(new Event("change", { bubbles: true }));
     // Le champ « Lot » se redessine avec l'article : on y pose le lot lu, puis sa péremption.
     await aideMouvement(form);

@@ -18,7 +18,7 @@ const EN_TETE: &[&str] = &["magasin_destination_id", "fournisseur_id", "document
 
 /// Champs propres à une ligne du colis.
 const LIGNE: &[&str] = &[
-    "article_id", "quantite", "quantite_achat", "lot", "gtin", "iud", "numero_serie", "peremption",
+    "article_id", "quantite", "conditionnement_id", "nombre", "lot", "gtin", "iud", "numero_serie", "peremption",
     "prix_unitaire", "prix_achat", "magasin_destination_id", "emplacement_destination_id", "proprietaire_destination_id",
 ];
 
@@ -32,7 +32,7 @@ fn valeur(v: &Value) -> Value {
 }
 
 /// `POST /api/reception` : `{ magasin_destination_id, fournisseur_id, document, …, lignes: [{ article_id,
-/// quantite | quantite_achat, lot, peremption, prix_unitaire | prix_achat, … }] }`.
+/// quantite | conditionnement_id + nombre, lot, peremption, prix_unitaire | prix_achat, … }] }`.
 /// Rend les mouvements créés, dans l'ordre des lignes. En cas d'erreur, rien n'est enregistré et le
 /// message dit quelle ligne est en cause.
 pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
@@ -72,7 +72,7 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
         if !m.contains_key("magasin_destination_id") {
             return Err(Erreur(StatusCode::BAD_REQUEST, format!("Ligne {n} : magasin d'arrivée obligatoire")));
         }
-        if !m.contains_key("quantite") && !m.contains_key("quantite_achat") {
+        if !m.contains_key("quantite") && !m.contains_key("nombre") {
             return Err(Erreur(StatusCode::BAD_REQUEST, format!("Ligne {n} : quantité obligatoire")));
         }
         let cols: Vec<&str> = m.keys().map(String::as_str).collect();

@@ -151,6 +151,8 @@ function contexteFormulaire(form, c, source = etat.courant) {
       if (el && el.value) p[tc.col] = el.value;
     }
   }
+  // Conditionnements choisis sur la fiche article : ceux de cet article.
+  if (c.extra === "conditionnement" && source.nom === "article") p.article_id = etat.fiche ? etat.fiche.id : 0;
   if (c.extra === "article" && form.elements.etablissement_id && form.elements.etablissement_id.value) {
     p._utilisable_par = form.elements.etablissement_id.value;
   }
@@ -1547,7 +1549,7 @@ function dessinerBadges() {
     const el = form.elements[c.col];
     if (!el || $(`.champ[data-col="${c.col}"]`, form).hidden) continue;
     if (c.genre === "booleen" && el.checked) html += `<span class="badge alerte">${esc(c.badge)}</span>`;
-    if (c.genre === "choix" && el.value && el.value !== "aucune") {
+    if (c.genre === "choix" && el.value && !["aucune", "saisie"].includes(el.value)) {
       const o = c.extra.find(([k]) => k === el.value);
       const fort = ["stupefiant", "assimile_stupefiant", "reserve_hospitaliere"].includes(el.value);
       html += `<span class="badge ${fort ? "alerte" : ""}">${esc(o ? o[1] : el.value)}</span>`;
@@ -1799,14 +1801,26 @@ async function aideMouvement(form = $("#formulaire")) {
     zone = form.previousElementSibling;
   }
   const article = form.elements.article_id.value;
-  if (article && (form.elements.quantite_achat || form.elements.prix_achat)) {
+  if (article && form.elements.nombre) {
+    // Conditionnement choisi, sinon celui qui s'appliquera (fournisseur, établissement, article).
     const mag = form.elements.magasin_destination_id && form.elements.magasin_destination_id.value || form.elements.magasin_source_id && form.elements.magasin_source_id.value;
     const etab = mag ? (await api(`/api/e/magasin/${mag}`).catch(() => ({}))).etablissement_id : null;
     const a = await articleDuSite(article, etab);
-    const ua = a.unite_achat || "unité d'achat", us = a.unite_stock || "unité";
-    const conv = `1 ${ua} = ${nf.format(Number(a.coef_achat_stock))} ${us}`;
-    if (form.elements.quantite_achat) { form.elements.quantite_achat.placeholder = `en ${ua} (${conv})`; form.elements.quantite_achat.title = conv; }
-    if (form.elements.prix_achat) form.elements.prix_achat.placeholder = `€ HT par ${ua}`;
+    const type = form.elements.type ? form.elements.type.value : "";
+    const delivrance = ["sortie", "retour_service"].includes(type);
+    let cond = form.elements.conditionnement_id && form.elements.conditionnement_id.value;
+    const fournisseur = form.elements.fournisseur_id && form.elements.fournisseur_id.value;
+    if (!cond && fournisseur && !delivrance) {
+      const prix = await api(`/api/e/article_fournisseur?article_id=${article}&fournisseur_id=${fournisseur}&actif=true&limit=20`);
+      const p = prix.filter((x) => x.conditionnement_id && (!x.etablissement_id || x.etablissement_id === etab))
+        .sort((x, y) => (x.etablissement_id ? 0 : 1) - (y.etablissement_id ? 0 : 1) || x.rang - y.rang)[0];
+      if (p) cond = p.conditionnement_id;
+    }
+    cond = cond || (delivrance ? a.conditionnement_delivrance_id : a.conditionnement_achat_id);
+    const k = cond ? await api(`/api/e/conditionnement/${cond}`).catch(() => null) : null;
+    const us = a.unite_stock || "unité";
+    form.elements.nombre.placeholder = k ? `${k.libelle} (= ${nf.format(Number(k.quantite))} × ${us})` : "aucun conditionnement par défaut";
+    if (form.elements.prix_achat) form.elements.prix_achat.placeholder = k ? `€ HT par ${k.libelle.toLowerCase()}` : "";
     if (form.elements.quantite) form.elements.quantite.placeholder = `en ${us}`;
   }
   const visible = (col) => { const d = $(`.champ[data-col="${col}"]`, form); return d && !d.hidden; };
@@ -1936,7 +1950,7 @@ async function ouvrirMouvementRapide(type) {
       const quoi = `${nf.format(Number(r.quantite))}${r.lot ? ` · lot ${r.lot}` : ""}, valeur ${nf.format(Number(r.valeur_unitaire))} €`;
       etat.nav.cle = null;
       if (suite) {
-        for (const k of ["quantite", "quantite_achat", "lot", "gtin", "numero_serie", "peremption"]) if (form.elements[k]) form.elements[k].value = "";
+        for (const k of ["quantite", "nombre", "lot", "gtin", "numero_serie", "peremption"]) if (form.elements[k]) form.elements[k].value = "";
         zone.innerHTML = `<span class="message ok">Enregistré : ${esc(quoi)}.</span>`;
         aideMouvement(form);
       } else {
@@ -2007,6 +2021,7 @@ const IDENTITE = {
   article_magasin: ["#00695c", "DOT", "Un article tenu dans un magasin : dotation et emplacement habituel."],
   risque_service: ["#c62828", "RISQ", "Médicament à risque dans un service, en plus de la liste de la PUI."],
   article_code_externe: ["#00838f", "CODE", "Code d'un article chez une centrale ou une autre source."],
+  conditionnement: ["#558b2f", "COND", "Conditionnement d'un article (boîte, carton…) et son contenu en unités de stock, commun ou propre à un fournisseur."],
   code_barre: ["#00796b", "CB", "Code-barres d'un article : GTIN ou EAN d'un conditionnement, IUD-ID d'un dispositif."],
   fournisseur: ["#e65100", "FOUR", "Laboratoire, grossiste, fournisseur ou centrale d'achat."],
   article_fournisseur: ["#b26a00", "PRIX", "Prix d'achat d'un article chez un fournisseur, pour le groupe ou un établissement."],
@@ -2042,6 +2057,11 @@ async function titreLisible(e, l) {
       sous: [`${nf.format(Number(l.quantite))} en stock`, l.lot ? `lot ${l.lot}` : "", l.peremption ? `péremption ${afficher({ genre: "date" }, l.peremption)}` : ""].filter(Boolean).join(" · "),
     };
     case "risque_service": return { titre: `${await article()} à risque en ${await nom("service", l.service_id)}` };
+    case "conditionnement": return {
+      titre: `${l.libelle} — ${await article()}`,
+      sous: [`${nf.format(Number(l.quantite))} × ${l.unite_stock || "unité de stock"}`, l.fournisseur_id ? `propre à ${await nom("fournisseur", l.fournisseur_id)}` : "commun à tous les fournisseurs",
+        l.origine === "bdpm" ? "déduit de la BDPM, à vérifier" : ""].filter(Boolean).join(" · "),
+    };
     case "article_code_externe": return { titre: `${await article()} chez ${await nom("source_externe", l.source_id)} : ${l.code_externe}` };
     case "etablissement_referentiel": return {
       titre: `${await nom("etablissement", l.etablissement_id)} : ${choix("etablissement_referentiel", "nature", l.nature).toLowerCase()}`,
@@ -2105,24 +2125,32 @@ function dessinerLecture() {
   dessinerChaineUnites(form);
 }
 
-/** Unités d'un article, lues comme une chaîne : 1 boîte → 30 comprimés → 30 délivrés. */
-function dessinerChaineUnites(form) {
+/** Conditionnements d'un article, du plus grand à l'unité de stock : carton de 50, boîte de 10, 1 compresse.
+ *  Chacun dit combien il contient du suivant quand c'est un nombre entier (carton = 5 × boîte de 10). */
+async function dessinerChaineUnites(form) {
   const el = (k) => form.elements[k];
   const bloc = el("unite_stock") && el("unite_stock").closest(".carte");
-  if (!bloc) return;
+  if (!bloc || etat.courant.nom !== "article") return;
   const ancienne = $(".chaine-unites", bloc);
   if (ancienne) ancienne.outerHTML = "";
   const us = el("unite_stock").value;
-  if (!us) return;
-  const ua = el("unite_achat") && el("unite_achat").value, ud = el("unite_delivrance") && el("unite_delivrance").value;
-  const k1 = Number(el("coef_achat_stock") && el("coef_achat_stock").value), k2 = Number(el("coef_stock_delivrance") && el("coef_stock_delivrance").value);
-  const etape = (n, u, role) => `<span class="maillon"><b>${nf.format(n)}</b> ${esc(u)}<small>${role}</small></span>`;
-  const base = ua && k1 ? k1 : 1;
-  let html = "";
-  if (ua && k1) html += etape(1, ua, "achat") + `<span class="fleche">→</span>`;
-  html += etape(base, us, "stock");
-  if (ud && k2) html += `<span class="fleche">→</span>` + etape(base * k2, ud, "délivrance");
-  bloc.insertAdjacentHTML("beforeend", `<div class="chaine-unites" title="Conversion des unités">${html}</div>`);
+  if (!us || !etat.fiche) return;
+  const conds = (await api(`/api/e/conditionnement?article_id=${etat.fiche.id}&actif=true&limit=50`).catch(() => []))
+    .sort((a, b) => Number(b.quantite) - Number(a.quantite));
+  if (form !== $("#formulaire") || $(".chaine-unites", bloc)) return;
+  const achat = el("conditionnement_achat_id").value, deliv = el("conditionnement_delivrance_id").value;
+  const role = (k) => [String(k.id) === achat ? "achat" : "", String(k.id) === deliv ? "délivrance" : "",
+    k.fournisseur_id ? decouper(k._l_fournisseur_id || "")[1] || "fournisseur" : "", k.origine === "bdpm" ? "BDPM, à vérifier" : ""].filter(Boolean).join(" · ");
+  const maillon = (k, i) => {
+    const suivant = conds[i + 1];
+    const n = suivant ? Number(k.quantite) / Number(suivant.quantite) : null;
+    const detail = suivant && Number.isInteger(n) && n > 1 ? ` = ${nf.format(n)} × ${esc(suivant.libelle.toLowerCase())}` : "";
+    return `<a class="maillon${k.origine === "bdpm" ? " a-verifier" : ""}" href="#conditionnement/${k.id}"><b>${esc(k.libelle)}</b> ${nf.format(Number(k.quantite))} × ${esc(us)}${detail}<small>${esc(role(k))}</small></a>`;
+  };
+  const html = conds.map((k, i) => maillon(k, i)).join("")
+    + `<span class="maillon"><b>1</b> ${esc(us)}<small>unité de stock${deliv ? "" : " · délivrance"}</small></span>`
+    + `<a class="bouton petit discret" href="#conditionnement/nouveau?article_id=${etat.fiche.id}">＋ Conditionnement</a>`;
+  bloc.insertAdjacentHTML("beforeend", `<div class="chaine-unites" title="Conditionnements de l'article">${html}</div>`);
 }
 
 function passerEnLecture() {

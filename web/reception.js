@@ -97,11 +97,12 @@ async function ajouterLigneReception(form, init = {}) {
     per.title = per.readOnly ? "Lot déjà connu : sa péremption est reprise" : "";
     if (per.readOnly) per.value = l.peremption;
   });
-  // Changer d'unité convertit le prix déjà saisi.
+  // Changer de conditionnement convertit le prix déjà saisi (prix par conditionnement ↔ par unité).
   const unite = $("[name=unite]", tr), prix = $("[name=prix]", tr);
   unite.addEventListener("change", () => {
-    const coef = Number(tr.dataset.coef || 1);
-    if (prix.value) prix.value = +(unite.value === "achat" ? Number(prix.value) * coef : Number(prix.value) / coef).toFixed(4);
+    const avant = Number(tr.dataset.coef || 1), apres = contenuUnite(unite);
+    if (prix.value) prix.value = +(Number(prix.value) / avant * apres).toFixed(4);
+    tr.dataset.coef = apres;
     totalReception(form);
   });
   // Entrée dans l'emplacement (dernière case) : ligne suivante.
@@ -117,6 +118,9 @@ async function ajouterLigneReception(form, init = {}) {
   if (init.article) await preparerLigneReception(form, tr, init.unite);
   return tr;
 }
+
+/** Unités de stock dans l'unité choisie d'une ligne (1 pour l'unité de stock). */
+const contenuUnite = (select) => Number(select.selectedOptions[0] ? select.selectedOptions[0].dataset.q || 1 : 1);
 
 /** Magasin d'arrivée de la ligne (celui par défaut si la ligne n'en précise pas). */
 const magasinLigne = (form, tr) => $("input[name=ligne_magasin_id]", tr).value || form.elements.magasin_destination_id.value;
@@ -174,14 +178,24 @@ async function preparerLigneReception(form, tr, uniteVoulue, magasinFixe = false
   if (!article) { unite.innerHTML = `<option value="stock">unité</option>`; return; }
   const magasin = magasinFixe || tr.dataset.magasinChoisi ? magasinLigne(form, tr) : await placerLigneReception(form, tr);
   const etab = magasin ? (await api(`/api/e/magasin/${magasin}`)).etablissement_id : null;
-  // Unités et coefficient de l'article-site de l'établissement du magasin, sinon de l'article.
-  const [a, lots] = await Promise.all([articleDuSite(article, etab), api(`/api/e/lot?article_id=${article}&limit=500`)]);
-  const coef = Number(a.coef_achat_stock || 1), us = a.unite_stock || "unité", ua = a.unite_achat || "unité d'achat";
+  // Conditionnements de l'article : communs, ou propres au fournisseur du colis.
+  const fournisseur = form.elements.fournisseur_id.value;
+  const [a, lots, conds, tarifs] = await Promise.all([articleDuSite(article, etab), api(`/api/e/lot?article_id=${article}&limit=500`),
+    api(`/api/e/conditionnement?article_id=${article}&actif=true&limit=50`),
+    api(`/api/e/article_fournisseur?article_id=${article}&actif=true&limit=50${fournisseur ? `&fournisseur_id=${fournisseur}` : "&rang=1"}`)]);
+  // Prix : celui du fournisseur du colis, sinon du fournisseur principal (qui devient celui du colis).
+  const t = tarifs.find((x) => x.etablissement_id === etab) || tarifs.find((x) => !x.etablissement_id) || tarifs[0];
+  const four = fournisseur || (t ? String(t.fournisseur_id) : "");
+  const us = a.unite_stock || "unité";
+  const utiles = conds.filter((k) => !k.fournisseur_id || String(k.fournisseur_id) === four).sort((x, y) => Number(y.quantite) - Number(x.quantite));
+  unite.innerHTML = utiles.map((k) => `<option value="${k.id}" data-q="${k.quantite}">${esc(k.libelle)} (× ${nf.format(Number(k.quantite))})</option>`).join("")
+    + `<option value="stock" data-q="1">${esc(us)}</option>`;
+  const possible = (v) => v && [...unite.options].some((o) => o.value === String(v));
+  const defaut = [uniteVoulue, t && t.conditionnement_id, a.conditionnement_achat_id].find(possible);
+  unite.value = defaut ? String(defaut) : "stock";
+  const coef = contenuUnite(unite);
   tr.dataset.coef = coef;
-  unite.innerHTML = coef !== 1
-    ? `<option value="achat">${esc(ua)} (× ${nf.format(coef)})</option><option value="stock">${esc(us)}</option>`
-    : `<option value="stock">${esc(us)}</option>`;
-  unite.value = uniteVoulue && (coef !== 1 || uniteVoulue === "stock") ? uniteVoulue : coef !== 1 ? "achat" : "stock";
+  unite.title = unite.value === "stock" ? `Quantité et prix en ${us}` : `Quantité et prix par ${unite.selectedOptions[0].text}`;
   tr._lots = lots;
   const dl = $("datalist", tr);
   dl.id = dl.id || `rc-lots-${Math.random().toString(36).slice(2)}`;
@@ -189,16 +203,12 @@ async function preparerLigneReception(form, tr, uniteVoulue, magasinFixe = false
   dl.innerHTML = lots.map((l) => `<option value="${esc(l.lot)}">${l.peremption ? `périme le ${afficher({ genre: "date" }, l.peremption)}` : ""}</option>`).join("");
   $("[name=lot]", tr).dispatchEvent(new Event("input"));
 
-  // Prix : celui du fournisseur du colis, sinon du fournisseur principal (qui devient celui du colis).
-  const fournisseur = form.elements.fournisseur_id.value;
-  const tarifs = await api(`/api/e/article_fournisseur?article_id=${article}&actif=true&limit=50${fournisseur ? `&fournisseur_id=${fournisseur}` : "&rang=1"}`);
-  const t = tarifs.find((x) => x.etablissement_id === etab) || tarifs.find((x) => !x.etablissement_id) || tarifs[0];
   if (t && !fournisseur) {
     remplirCombo("fournisseur_id", t.fournisseur_id, t._l_fournisseur_id, form);
     etat.reception.fournisseur = t.fournisseur_id;
   }
   if (t && t.prix_unitaire_ht !== null && !prix.value) {
-    prix.value = +(Number(t.prix_unitaire_ht) * (unite.value === "achat" ? coef : 1)).toFixed(4);
+    prix.value = +(Number(t.prix_unitaire_ht) * coef).toFixed(4);
   }
   if (magasin && !$("input[name=emplacement_destination_id]", tr).value) {
     const am = (await api(`/api/e/article_magasin?article_id=${article}&magasin_id=${magasin}&limit=1`))[0];
@@ -223,11 +233,12 @@ async function enregistrerReception(form) {
   const zone = $("#rc-message");
   const lignes = lignesReception(form).map((tr) => {
     const v = (n) => { const el = $(`[name=${n}]`, tr); return el ? el.value.trim() : ""; };
-    const achat = v("unite") === "achat";
+    const cond = v("unite") !== "stock" ? Number(v("unite")) || null : null;
     return {
       article_id: Number(v("article_id")) || null,
-      [achat ? "quantite_achat" : "quantite"]: v("quantite") || null,
-      [achat ? "prix_achat" : "prix_unitaire"]: v("prix") || null,
+      conditionnement_id: cond,
+      [cond ? "nombre" : "quantite"]: v("quantite") || null,
+      [cond ? "prix_achat" : "prix_unitaire"]: v("prix") || null,
       lot: v("lot"), peremption: v("peremption"), numero_serie: v("numero_serie"),
       gtin: tr.dataset.gtin, iud: tr.dataset.iud,
       magasin_destination_id: Number(v("ligne_magasin_id")) || null,
@@ -292,16 +303,18 @@ function activerScanReception(form) {
       a = articles[Number(choix) - 1];
       if (!a) return;
     }
-    const q = lu.serie ? 1 : Number(a.quantite || 1);
+    // Code d'un conditionnement (boîte, carton) : la ligne compte des conditionnements ; sinon des unités.
+    const uniteLue = !lu.serie && a.conditionnement ? String(a.conditionnement.id) : "stock";
+    const q = 1;
     const meme = !lu.serie && $$("tbody tr", form).find((tr) => $("input[name=article_id]", tr).value === String(a.id)
-      && $("[name=lot]", tr).value.trim() === (lu.lot || "") && !$("[name=numero_serie]", tr).value && $("[name=unite]", tr).value === "stock");
+      && $("[name=lot]", tr).value.trim() === (lu.lot || "") && !$("[name=numero_serie]", tr).value && $("[name=unite]", tr).value === uniteLue);
     let tr;
     if (meme) {
       tr = meme;
       const el = $("[name=quantite]", tr);
       el.value = +(Number(el.value || 0) + q).toFixed(3);
     } else {
-      const init = { article: a.id, quantite: q, unite: "stock", lot: lu.lot, peremption: lu.peremption, serie: lu.serie, gtin: lu.gtin, iud: lu.gs1 };
+      const init = { article: a.id, quantite: q, unite: uniteLue, lot: lu.lot, peremption: lu.peremption, serie: lu.serie, gtin: lu.gtin, iud: lu.gs1 };
       const vides = $$("tbody tr", form).filter(ligneVide);
       tr = await ajouterLigneReception(form, init);
       for (const v of vides) v.remove();

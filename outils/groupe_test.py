@@ -275,7 +275,7 @@ def dm_liste():
         l.append((x, "PERF", True, "unité"))
     for t in ["5 x 5 cm", "7,5 x 7,5 cm", "10 x 10 cm"]:
         l.append((f"Compresse stérile non tissée {t}", "PANS", True, "sachet"))
-        l.append((f"Compresse non stérile {t}", "PANS", False, "paquet"))
+        l.append((f"Compresse non stérile {t}", "PANS", False, "compresse"))
     for x in ["Pansement adhésif stérile 9 x 10 cm", "Pansement adhésif stérile 9 x 15 cm", "Pansement film transparent 6 x 7 cm",
               "Pansement film transparent 10 x 12 cm", "Pansement hydrocolloïde 10 x 10 cm", "Pansement hydrocellulaire 10 x 10 cm",
               "Pansement alginate 10 x 10 cm", "Bande de crêpe 10 cm", "Sparadrap microporeux 2,5 cm", "Bande cohésive 7 cm"]:
@@ -395,7 +395,7 @@ def article_med(ref, fam, catalogue):
         if True:
             corps = {"referentiel_id": ref["id"], "nature": "medicament", "famille_id": fam["medicament"][famille]["id"],
                      **{k: v for k, v in p.items() if v is not None}, "dci": dci, "forme": forme,
-                     "voie_administration": voie, "unite_stock": unite, "unite_delivrance": unite, "liste": liste,
+                     "voie_administration": voie, "unite_stock": unite, "liste": liste,
                      "a_risque": risque, "lot_entree": "obligatoire", "peremption_entree": "obligatoire",
                      "lot_sortie": "obligatoire" if liste in ("stupefiant", "assimile_stupefiant") else "facultatif",
                      "peremption_sortie": "facultatif", "conservation": "ambiante"}
@@ -429,9 +429,41 @@ def article_dmi(ref, fam, catalogue):
 
 def article_eco(ref, fam):
     return [creer("article", {"referentiel_id": ref["id"], "nature": "economat", "famille_id": fam["economat"][f]["id"],
-                              "designation": nom, "unite_achat": "carton", "unite_stock": "unité",
-                              "coef_achat_stock": hasard.choice([1, 6, 10, 12, 20, 50])})
+                              "designation": nom, "unite_stock": "unité"})
             for nom, f in economat_liste()]
+
+
+# Conditionnements d'essai des DM et de l'économat, selon l'unité de stock : (libellé, contenu, propre au
+# fournisseur principal). Ex. : compresses en boîte de 10, en carton de 5 boîtes de 10 chez le fournisseur
+# principal, en sachet de 100 chez tous. Le premier est le conditionnement d'achat de l'article.
+CONDITIONNEMENTS = {
+    "compresse": [("Carton de 5 boîtes de 10", 50, True), ("Boîte de 10", 10, False), ("Sachet de 100", 100, False)],
+    "seringue": [("Boîte de 100", 100, False), ("Carton de 10 boîtes de 100", 1000, False)],
+    "aiguille": [("Boîte de 100", 100, False), ("Carton de 20 boîtes de 100", 2000, False)],
+    "cathéter": [("Boîte de 50", 50, False), ("Carton de 4 boîtes de 50", 200, False)],
+    "sonde": [("Boîte de 10", 10, False)],
+    "sachet": [("Boîte de 25 sachets", 25, False), ("Carton de 12 boîtes de 25", 300, True)],
+    "boîte": [("Carton de 10 boîtes", 10, False)],
+    "paire": [("Boîte de 50 paires", 50, False)],
+}
+
+
+def conditionner(a, fournisseur_id, contenu):
+    """Crée les conditionnements d'essai d'un article ; rend celui d'achat (ou None)."""
+    if contenu in ("med", "dmi"):
+        return None  # médicaments : boîte déduite de la BDPM ; DMI : à l'unité
+    if contenu.startswith("dm"):
+        liste = CONDITIONNEMENTS.get(a["unite_stock"], [("Boîte de 10", 10, False)])
+    else:
+        n = hasard.choice([6, 10, 12, 20, 50])
+        liste = [(f"Carton de {n}", n, False)]
+    achat = None
+    for libelle, n, propre in liste:
+        k = creer("conditionnement", {"article_id": a["id"], "libelle": libelle, "quantite": n,
+                                      "fournisseur_id": fournisseur_id if propre else None})
+        achat = achat or k
+    modifier("article", a["id"], {"conditionnement_achat_id": achat["id"]})
+    return achat["id"]
 
 
 def prix(a, contenu, f, tarifs):
@@ -451,10 +483,14 @@ def prix(a, contenu, f, tarifs):
                                       "rang": 1, "prix_unitaire_ht": round((plafond or 500) * hasard.uniform(0.85, 0.99), 2),
                                       "taux_tva": 5.5})
     elif contenu.startswith("dm"):
-        creer("article_fournisseur", {"article_id": a["id"], "fournisseur_id": hasard.choice(f["dm"])["id"], "rang": 1,
+        four = hasard.choice(f["dm"])["id"]
+        creer("article_fournisseur", {"article_id": a["id"], "fournisseur_id": four, "rang": 1,
+                                      "conditionnement_id": conditionner(a, four, contenu),
                                       "prix_unitaire_ht": round(hasard.uniform(0.02, 15), 4), "taux_tva": 20})
     else:
-        creer("article_fournisseur", {"article_id": a["id"], "fournisseur_id": hasard.choice(f["eco"])["id"], "rang": 1,
+        four = hasard.choice(f["eco"])["id"]
+        creer("article_fournisseur", {"article_id": a["id"], "fournisseur_id": four, "rang": 1,
+                                      "conditionnement_id": conditionner(a, four, contenu),
                                       "prix_unitaire_ht": round(hasard.uniform(0.5, 60), 4), "taux_tva": 20})
 
 

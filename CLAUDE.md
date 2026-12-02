@@ -105,6 +105,11 @@ référentiels officiels dans [README.md](README.md).
 - **Lots** : une seule péremption par lot ; en sortie, on choisit parmi les lots disponibles et la
   péremption se remplit. Traçabilité (lot, série, péremption) obligatoire ou non selon le type de produit,
   en entrée et en sortie ; obligatoire pour les DMI.
+- **Unités** : une seule unité de stock par article (stock, PUMP, cessions, registre), figée après le premier
+  mouvement. Les **conditionnements** (table `conditionnement` : contenu en unités de stock, commun ou propre
+  à un fournisseur) changent à tout moment : chaque mouvement saisi en conditionnements fige leur contenu
+  (`contenance`). Boîte des médicaments déduite de la présentation BDPM du CIP (origine « bdpm », à vérifier),
+  jamais imposée.
 - **Valorisation** : PUMP par propriétaire du stock (établissement ou PUI centrale), avec verrous
   `pg_advisory_xact_lock`. Cessions valorisées au PUMP de celui qui cède.
 - **Organisation** : entité juridique → établissement → pôle (facultatif) → service → UF ; PUI (une par
