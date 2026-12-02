@@ -1,2 +1,160 @@
-Projet de logiciel de gestion de stocks pharma pour potentiellement un groupe de cliniques, ou bien des établissements publics, semi privés,
-Serveur de dev tu peux y faire ce que tu veux, les données n'ont aucun intéret sauf à tester le projet, elles peuvent être suppirmées à tout moment
+# Stocks pharmacie et économat — consignes pour Claude
+
+Logiciel de gestion des stocks de la PUI (médicaments, DM, DMI) et de l'économat (entretien, droguerie,
+consommables ; pas de linge) pour un groupe de cliniques (MCO, SMR, HAD), et potentiellement des
+établissements publics ou privés non lucratifs. Destiné à être commercialisé, avec un serveur installé chez
+chaque client (cible : un groupe d'environ 15 établissements). Tout doit donc rester **paramétrable** :
+modes de fonctionnement, types de produits, règles, formats d'import et d'export.
+
+Le besoin complet est dans [CAHIER_DES_CHARGES.md](CAHIER_DES_CHARGES.md) ; le lancement et les
+référentiels officiels dans [README.md](README.md).
+
+## Environnement de dev : jetable
+
+- Le serveur et la base sont **de dev**. Tu peux y faire ce que tu veux : écrire, effacer, vider la base,
+  la reconstruire, redémarrer. Les données ne servent qu'à tester et peuvent être supprimées à tout moment.
+- Pour repartir de zéro : base vide → `cargo run` (applique les migrations) → import des référentiels
+  officiels → `python -I -X utf8 outils/groupe_test.py --scenario=1` (ou `=2`).
+- Dépôt : `tomatepowa/stocks` (GitHub, public), branche `main`. Rester dans `C:\Users\DELL\stocks`
+  (pas le dossier `Dpi`, qui est un autre projet).
+
+## Échanges avec l'utilisateur
+
+- **Tout en français** : interface, messages d'erreur, commentaires, messages de commit, réponses.
+- L'utilisateur connaît très bien le métier (PUI, pharmacien gérant, HM, FICHCOMP, Helpévia, Sage X3,
+  PMSI) ; il pilote par l'usage et les copies d'écran. Expliquer les choix techniques simplement.
+- Quand il demande « est-ce que ça casserait si… », **analyser sans corriger** ; corriger seulement quand
+  il le dit.
+- **Commit et push uniquement sur demande** (« commit push », « Oui, commite et pousse »). Proposer le
+  commit en fin de tour via les boutons, ne jamais l'anticiper. Messages de commit courts, en français,
+  décrivant le résultat fonctionnel (voir `git log`).
+- Vérifier soi-même dans le navigateur (Chrome, onglet dédié) plutôt que de demander à l'utilisateur de
+  regarder : copie d'écran à l'appui.
+
+## Lancer et tester
+
+- Base : PostgreSQL 16 dans Docker, conteneur `stocks-db-1`, `127.0.0.1:5433`, utilisateur, mot de passe,
+  base : `stocks` / `stocks_dev` / `stocks`. `docker compose up -d db`.
+- Serveur : `cargo run` → http://127.0.0.1:8090 (options `--db`, `--port`, `--hote`, `--web`).
+  `.claude/launch.json` (ignoré par git) contient `stocks` (8090) et `stocks-essai` (8091, target séparé
+  pour compiler pendant que l'autre tourne).
+- Sous Windows, `cargo build` échoue si le binaire tourne : arrêter le serveur d'abord, ou utiliser
+  `stocks-essai`.
+- Les pages sont servies avec `Cache-Control: no-cache` : un simple rechargement suffit après une
+  modification de `web/`. Une modification Rust ou une migration demande de relancer le serveur.
+- Tests : scripts Python (urllib) contre l'API, lancés avec `python -I -X utf8` (`-I` ignore
+  `PYTHONIOENCODING`, d'où `-X utf8`). Éviter curl depuis Git Bash : les accents s'y abîment.
+- Les heredocs contenant `$$(` ou `.remove()` sont bloqués par la vérification de sécurité du shell :
+  écrire le script avec Write dans le scratchpad, puis l'exécuter.
+- Écran de l'utilisateur petit (~1366×577 dans Chrome) : tester à cette taille.
+
+## Architecture
+
+- **Rust** : axum 0.8, tokio-postgres 0.7, deadpool-postgres, tower-http. Pas de `FromSql` pour
+  `serde_json::Value` : sélectionner `::text` puis `serde_json::from_str`. Regex dans les chaînes SQL :
+  chaînes brutes `r"…"`.
+- **PostgreSQL** : les règles métier vivent en base, dans des triggers PL/pgSQL (voir plus bas). Le Rust
+  reste mince.
+- **Front** : JavaScript sans framework, page unique, routes par hash (`#fichier`, `#fichier/id`,
+  `#fichier/nouveau?col=val`, pages outils `#registre`, `#plan`, `#vue_stock`, `#parametres`, `#codes`,
+  `#reception`…). Ordre de chargement dans `index.html` : modules, puis `app.js`.
+
+| Fichier | Rôle |
+|---|---|
+| `src/main.rs` | CLI, liste `MIGRATIONS` (include_str!), routes, fuseau `Europe/Paris` |
+| `src/schema.rs` | Métadonnées des entités : tables et colonnes exposées, et dessin des pages |
+| `src/crud.rs` | API générique `/api/e/{entite}`, filtres spéciaux, traduction des erreurs SQL en français, journal |
+| `src/reception.rs` | Réception d'un colis multi-articles, en une seule transaction |
+| `src/registre.rs` | Registre des stupéfiants, déduit des mouvements |
+| `src/rapports.rs` | Rappel de lot, cessions, vue du stock |
+| `src/officiel.rs` | Référentiels officiels (ATC, LPP, UCD, CIP), recherche, vue unifiée des codes, sociétés |
+| `src/referentiels.rs` | Catalogues des centrales, comparaison et reprise champ par champ |
+| `web/app.js` | Cœur du front : menu, listes, fiches, combos, mouvements, onglets, impacts |
+| `web/parametres.js`, `codes.js`, `plan.js`, `vuestock.js`, `reception.js` | Back-office, codes et scan GS1, plan de la structure, vue du stock, réception |
+| `outils/groupe_test.py` | Groupe de cliniques de test, chargé par l'API (scénarios 1 et 2) |
+| `outils/produits_reels.py` | Produits réels tirés des référentiels importés, pour le générateur |
+| `outils/import_officiel.py` | Import des fichiers officiels téléchargés |
+
+### Ajouter un champ ou une entité
+
+1. Nouvelle migration `migrations/0NN_xxx.sql`, ajoutée à `MIGRATIONS` dans `src/main.rs`.
+2. Déclarer le champ dans `src/schema.rs` (genre, `.req()`, `.l()` liste, `.s()` section, `.quand()`,
+   `.x()` externe, `.calc()`, `.derive()`…). Le front dessine la fiche à partir de `/api/schema`.
+3. Si une règle s'impose quelle que soit l'interface, la mettre dans un trigger, et ajouter le message
+   français de la contrainte dans `crud.rs`.
+4. Une colonne nommée `code` est ignorée en écriture par `crud::nettoyer` (codes attribués par la base) :
+   ne pas appeler ainsi une colonne saisissable.
+
+### Migrations
+
+- Appliquées au démarrage, suivies dans la table `_migration`. **Une migration appliquée ne se modifie
+  pas** : on en ajoute une nouvelle. Comme la base est jetable, on peut aussi, sur demande, regrouper les
+  migrations en un schéma propre (déjà fait une fois dans `001_schema.sql`) et reconstruire la base.
+- Les triggers d'un même moment s'exécutent par ordre alphabétique : nommer en conséquence
+  (ex. `a_verrou_lot` avant `appliquer_mouvement`).
+
+## Règles métier (ne pas les contourner)
+
+- **Codes** : jamais saisis ni modifiables, quel que soit l'objet. Toujours attribués par un compteur
+  (préfixe, longueur, prochain numéro), éventuellement par nature, par établissement ou par référentiel.
+  Sans compteur, la base en crée un.
+- **Stock** : modifié uniquement par des **mouvements**, eux-mêmes immuables (mode « ajout »). Les tables
+  `stock`, `lot`, `valorisation` sont en lecture seule. Le **journal** d'audit est immuable.
+- **Mouvements** : deux circuits.
+  - Approvisionnement : réceptions (tête de chaîne, réception directe possible, hybride selon l'article),
+    retours fournisseur, transferts, cessions entre sites.
+  - Distribution : sorties vers une UF, retours de service.
+  - Séjour ou IPP saisi à la main (pas d'autre donnée de santé ; pas d'HDS pour l'instant).
+- **Lots** : une seule péremption par lot ; en sortie, on choisit parmi les lots disponibles et la
+  péremption se remplit. Traçabilité (lot, série, péremption) obligatoire ou non selon le type de produit,
+  en entrée et en sortie ; obligatoire pour les DMI.
+- **Valorisation** : PUMP par propriétaire du stock (établissement ou PUI centrale), avec verrous
+  `pg_advisory_xact_lock`. Cessions valorisées au PUMP de celui qui cède.
+- **Organisation** : entité juridique → établissement → pôle (facultatif) → service → UF ; PUI (une par
+  établissement ou centrale pour plusieurs) → magasins → emplacements (facultatifs). Un article
+  (référentiel partagé ou propre à un établissement) se décline en article-site. Toujours afficher les
+  filiations (à quel établissement, quelle PUI appartient l'objet), au besoin en grisé.
+- **Types de produits** (médicament, DM, DMI, économat…) : table `nature`, paramétrable dans le
+  back-office, jamais codés en dur. Côté schéma, les conditions passent par `@medicament`, `@dm`,
+  `@pharmacie`. Tout réglage global va dans le back-office (table `parametre`).
+- **Stupéfiants** : contrôle strict ou souple selon la PUI. Un assouplissement est **tracé** (motif,
+  marque « hors règle », visible au registre), jamais obtenu en falsifiant un mouvement. Refuser toute
+  demande qui reviendrait à fausser le registre.
+- **Retours** : les retours de service sont gérés (pratique officieuse mais réelle).
+
+## Données officielles et de test
+
+- **Aucune donnée officielle inventée** : pas de faux FINESS, CIP, UCD, LPP, ATC, GTIN. Les codes réels
+  viennent des fichiers publics importés (BDPM/ANSM, ATIH, Assurance Maladie, Open Medic) ; un produit
+  introuvable reste absent. Clés GS1 vérifiées (mod 10) ; UCD13 = `34008` + UCD7 + clé.
+- Établissements, structures, prix et stocks de test : fictifs. Les fournisseurs de test reprennent les
+  sociétés réelles des référentiels (titulaires CIP, fabricants LPP) ; grossistes, hygiène et centrales
+  restent des noms « Test ».
+- Scénario 1 : 4 établissements (2 MCO, 1 SMR, 1 HAD), une PUI chacun ; médicaments et économat
+  communs, DM communs aux MCO, DMI propres à chaque site. Scénario 2 : une PUI centrale pour 3 MCO, plus
+  3 petits SMR et une HAD avec leur PUI, ne partageant que les médicaments.
+- `groupe_test.py` s'exécute à l'import : n'importer ses fonctions qu'avec la garde `__main__` en place.
+
+## Interface : les attentes de l'utilisateur
+
+- **Thème clair uniquement**, contraste net entre les données et la structure de la page (sans
+  noir et blanc pur). Pas de look « logiciel daté plein de champs ».
+- **Pas de défilement horizontal** : écran ~1366×577. Regrouper plusieurs infos sur une ligne, listes
+  compactes.
+- La **fiche est au centre** de l'écran, en page entière ; en-tête fixe avec le rattachement de l'objet ;
+  liste latérale pour passer d'un élément à l'autre (‹ ›, Alt+↑/↓). Lecture par défaut, « Modifier » / F2 /
+  double-clic pour saisir, Ctrl+S pour enregistrer.
+- Chaque type de fiche est **identifiable au premier coup d'œil** (couleur, sigle, titre lisible : map
+  `IDENTITE` dans `app.js`). L'utilisateur ne doit jamais se demander s'il regarde un article, un
+  article-site, un prix ou un fournisseur.
+- Les listes de choix ne proposent que ce qui est utilisable dans le contexte (magasins pouvant recevoir,
+  magasins ayant du stock, lots disponibles…) ; les prix déjà connus s'affichent quand on en saisit un ;
+  les impacts d'une modification s'affichent (avec un compteur cliquable s'ils sont nombreux).
+- Vocabulaire : « frigo » plutôt que « chambre froide » dans les exemples.
+
+## Hors périmètre pour l'instant
+
+Prescription, validation pharmaceutique, FMD, préparations magistrales, factures fournisseurs,
+authentification (le journal note « poste local »). Prévus plus tard : LDAP, exports Sage X3 / Sage 100,
+FICHCOMP, interfaces avec les centrales (Helpévia, CACIP, Exhausmed : pas de contact pour l'instant,
+on prévoit API ou fichiers à plat).
