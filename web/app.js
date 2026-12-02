@@ -647,7 +647,17 @@ const FUSIONS = {
 const CELLULE_TITRE = ["designation", "libelle", "raison_sociale", "type", "lot"];
 
 /** Contenu d'une cellule : un lien sur deux lignes (code, puis libellé), le reste en texte. */
+/** Prix fournisseur avec son unité de stock : « 0,25 € HT / compresse » (le prix du conditionnement,
+ *  « 15,00 € HT / carton de 6 boîtes de 10 », est déjà rédigé par la base). */
+function prixUnite(c, l) {
+  const v = l[c.col];
+  if (v === null || v === undefined || v === "" || c.col !== "prix_unitaire_ht" || !l.unite_stock) return null;
+  return `${nf.format(Number(v))} € HT / ${l.unite_stock}`;
+}
+
 function celluleHtml(c, l) {
+  const pu = prixUnite(c, l);
+  if (pu) return esc(pu);
   const v = afficher(c, l[c.col], l[`_l_${c.col}`]);
   if (c.genre !== "ref" || !v) return esc(v);
   const [code, lib] = decouper(v);
@@ -1634,13 +1644,15 @@ async function afficherPrixConnus() {
   try { lignes = (await apiListe(`/api/e/article_fournisseur?article_id=${article}&limit=100`)).lignes; }
   catch { zone.hidden = true; return; }
   if (form.elements.article_id.value !== article) return;  // un autre article a été choisi entre-temps
+  const unite = (await api(`/api/e/article/${article}`).catch(() => ({}))).unite_stock || "unité de stock";
+  if (form.elements.prix_unitaire_ht) form.elements.prix_unitaire_ht.placeholder = `€ HT par ${unite}`;
   const autres = lignes.filter((l) => !etat.fiche || l.id !== etat.fiche.id);
   const fournisseur = form.elements.fournisseur_id.value;
   const portee = form.elements.etablissement_id.value || "";
   const rang = Number(form.elements.rang.value || 1);
   const actif = form.elements.actif ? form.elements.actif.checked : true;
   const memePortee = (l) => String(l.etablissement_id ?? "") === portee;
-  const prix = (v) => (v === null || v === undefined ? "—" : `${nf.format(Number(v))} €`);
+  const prix = (v) => (v === null || v === undefined ? "—" : `${nf.format(Number(v))} € / ${unite}`);
   const nom = (l) => l._l_fournisseur_id || `#${l.fournisseur_id}`;
   const lieu = (l) => l._l_etablissement_id || "Tout le groupe";
 
@@ -1662,12 +1674,12 @@ async function afficherPrixConnus() {
     <div class="prix-connus-tete"><strong>Prix déjà connus pour cet article</strong>
       <span class="compte">${autres.length ? `${autres.length} prix${moinsCher ? ` · le moins cher : ${esc(nom(moinsCher))}, ${prix(moinsCher.prix_unitaire_ht)}` : ""}` : "aucun autre prix"}</span></div>
     ${alertes.map((a) => `<div class="message attention">${a}</div>`).join("")}
-    ${autres.length ? `<table><thead><tr><th>Fournisseur</th><th>Portée</th><th>Référence</th><th>Rang</th><th class="num">Prix HT</th><th class="num">TVA</th><th>Validité</th></tr></thead><tbody>
+    ${autres.length ? `<table><thead><tr><th>Fournisseur</th><th>Portée</th><th>Référence</th><th>Rang</th><th class="num">Prix HT</th><th class="num">Par conditionnement</th><th class="num">TVA</th><th>Validité</th></tr></thead><tbody>
       ${autres.sort((a, b) => a.rang - b.rang || Number(a.prix_unitaire_ht) - Number(b.prix_unitaire_ht)).map((l) => `
         <tr data-id="${l.id}" class="${l.actif ? "" : "inactif"}${memePortee(l) ? " meme-portee" : ""}">
           <td>${esc(nom(l))}</td><td>${esc(lieu(l))}</td><td>${esc(l.reference_fournisseur || "")}</td>
           <td>${l.rang === 1 ? "Principal" : l.rang}${l.actif ? "" : " (inactif)"}</td>
-          <td class="num">${prix(l.prix_unitaire_ht)}</td><td class="num">${l.taux_tva === null ? "" : `${nf.format(Number(l.taux_tva))} %`}</td>
+          <td class="num">${prix(l.prix_unitaire_ht)}</td><td class="num">${esc(l.prix_conditionnement || "")}</td><td class="num">${l.taux_tva === null ? "" : `${nf.format(Number(l.taux_tva))} %`}</td>
           <td>${[l.date_debut, l.date_fin].some((d) => d) ? `${l.date_debut ? afficher({ genre: "date" }, l.date_debut) : "…"} → ${l.date_fin ? afficher({ genre: "date" }, l.date_fin) : "…"}` : ""}</td></tr>`).join("")}
       </tbody></table>` : ""}`;
   lierLignes(zone, "article_fournisseur");
@@ -2048,7 +2060,7 @@ async function titreLisible(e, l) {
     case "article_site": return { titre: `${await article()} — ${await nom("etablissement", l.etablissement_id)}` };
     case "article_fournisseur": return {
       titre: `${await article()} chez ${await nom("fournisseur", l.fournisseur_id)}`,
-      sous: [l.prix_unitaire_ht !== null ? `${nf.format(Number(l.prix_unitaire_ht))} € HT` : "", l.rang === 1 ? "fournisseur principal" : `rang ${l.rang}`,
+      sous: [prixUnite({ col: "prix_unitaire_ht" }, l) || "", l.prix_conditionnement || "", l.rang === 1 ? "fournisseur principal" : `rang ${l.rang}`,
         l.etablissement_id ? `pour ${await nom("etablissement", l.etablissement_id)}` : "pour tout le groupe"].filter(Boolean).join(" · "),
     };
     case "article_magasin": return { titre: `${await article()} dans ${await nom("magasin", l.magasin_id)}` };
@@ -2088,6 +2100,10 @@ function valeurLecture(div) {
     return el && el.value ? { lien: `#${c.extra}/${el.value}`, texte: texte ? texte.value : `#${el.value}` } : "";
   }
   if (c.genre === "choix") { const el = form.elements[c.col]; return el && el.value ? el.selectedOptions[0].text : ""; }
+  if (etat.fiche && etat.courant.nom === "article_fournisseur" && c.col === "prix_unitaire_ht") {
+    const pu = prixUnite(c, { ...etat.fiche, prix_unitaire_ht: form.elements.prix_unitaire_ht && form.elements.prix_unitaire_ht.value });
+    if (pu) return pu;
+  }
   if (c.col === "code" || c.calcule || c.genre === "horodatage") { const el = $("input", div); return el ? el.value : ""; }
   const el = form.elements[c.col];
   if (!el || el.value === "") return "";
@@ -2147,8 +2163,11 @@ async function dessinerChaineUnites(form) {
     const detail = suivant && Number.isInteger(n) && n > 1 ? ` = ${nf.format(n)} × ${esc(suivant.libelle.toLowerCase())}` : "";
     return `<a class="maillon${k.origine === "bdpm" ? " a-verifier" : ""}" href="#conditionnement/${k.id}"><b>${esc(k.libelle)}</b> ${nf.format(Number(k.quantite))} × ${esc(us)}${detail}<small>${esc(role(k))}</small></a>`;
   };
-  const html = conds.map((k, i) => maillon(k, i)).join("")
-    + `<span class="maillon"><b>1</b> ${esc(us)}<small>unité de stock${deliv ? "" : " · délivrance"}</small></span>`
+  // L'unité de stock d'abord, à part : c'est elle qui compte le stock, le PUMP, les cessions et le registre.
+  const html = `<span class="maillon unite-stock" title="Le stock, le PUMP, les cessions et le registre se comptent dans cette unité ; elle ne change plus après le premier mouvement">`
+      + `${esc(us)}<small>unité de stock${deliv ? "" : " · délivrance"}</small></span>`
+    + `<span class="chaine-sep">${conds.length ? "Conditionnements" : "Aucun conditionnement"}</span>`
+    + conds.map((k, i) => maillon(k, i)).join("")
     + `<a class="bouton petit discret" href="#conditionnement/nouveau?article_id=${etat.fiche.id}">＋ Conditionnement</a>`;
   bloc.insertAdjacentHTML("beforeend", `<div class="chaine-unites" title="Conditionnements de l'article">${html}</div>`);
 }

@@ -188,8 +188,9 @@ async function preparerLigneReception(form, tr, uniteVoulue, magasinFixe = false
   const four = fournisseur || (t ? String(t.fournisseur_id) : "");
   const us = a.unite_stock || "unité";
   const utiles = conds.filter((k) => !k.fournisseur_id || String(k.fournisseur_id) === four).sort((x, y) => Number(y.quantite) - Number(x.quantite));
-  unite.innerHTML = utiles.map((k) => `<option value="${k.id}" data-q="${k.quantite}">${esc(k.libelle)} (× ${nf.format(Number(k.quantite))})</option>`).join("")
-    + `<option value="stock" data-q="1">${esc(us)}</option>`;
+  // Unité de stock à part, en tête ; puis les conditionnements.
+  unite.innerHTML = `<optgroup label="Unité de stock"><option value="stock" data-q="1">${esc(us)}</option></optgroup>`
+    + (utiles.length ? `<optgroup label="Conditionnements">${utiles.map((k) => `<option value="${k.id}" data-q="${k.quantite}">${esc(k.libelle)} (× ${nf.format(Number(k.quantite))} ${esc(us)})</option>`).join("")}</optgroup>` : "");
   const possible = (v) => v && [...unite.options].some((o) => o.value === String(v));
   const defaut = [uniteVoulue, t && t.conditionnement_id, a.conditionnement_achat_id].find(possible);
   unite.value = defaut ? String(defaut) : "stock";

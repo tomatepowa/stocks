@@ -527,7 +527,8 @@ pub static ENTITES: &[Entite] = &[
             c("actif", "Actif", Booleen).s("Rattachement"),
             c("conditionnement_id", "Conditionnement vendu", Ref("conditionnement")).s("Prix").aide("Ce que livre ce fournisseur (commun, ou propre à ce fournisseur). Proposé en réception quand le colis vient de lui."),
             c("prix_unitaire_ht", "Prix unitaire HT", Decimal).l().s("Prix").aide("Par unité de stock, pour comparer les fournisseurs quel que soit leur conditionnement."),
-            c("prix_conditionnement", "Prix du conditionnement HT", Decimal).calc().s("Prix").derive("(select round(t.prix_unitaire_ht * k.quantite, 4) from conditionnement k where k.id = t.conditionnement_id)"),
+            c("unite_stock", "Unité de stock", Texte).calc().s("Prix").derive("(select a.unite_stock from article a where a.id = t.article_id)"),
+            c("prix_conditionnement", "Prix du conditionnement HT", Texte).l().calc().s("Prix").derive("(select replace(to_char(round(t.prix_unitaire_ht * k.quantite, 2), 'FM999999990.00'), '.', ',') || ' € HT / ' || lower(k.libelle) from conditionnement k where k.id = t.conditionnement_id)").aide("Prix unitaire × contenu du conditionnement vendu."),
             c("revente", "Prix de revente", Texte).l().calc().s("Prix").derive("(select nullif(concat_ws(' · ', \
                 case when u.listes ~ 'M' and u.prix_ht is not null then 'MCO ' || replace(to_char(u.prix_ht, 'FM999999990.00'), '.', ',') || ' €' end, \
                 case when u.listes ~ 'S' and u.prix_ht is not null then 'SMR ' || replace(to_char(u.prix_ht, 'FM999999990.00'), '.', ',') || ' €' end, \
