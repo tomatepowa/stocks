@@ -443,14 +443,36 @@ def prix(a, contenu, f):
                                       "prix_unitaire_ht": round(hasard.uniform(0.5, 60), 4), "taux_tva": 20})
 
 
+def societes_officielles():
+    """Noms réels des référentiels officiels, s'ils sont importés : titulaires d'AMM (CIP) et
+    fabricants de la LPP (DMI : codes en sus ; DM : codes du titre 1, pas l'optique ni l'audition du
+    titre 2). Rien d'importé : listes vides."""
+    try:
+        with urllib.request.urlopen(f"{BASE}/officiel/societes?limite=3000") as r:
+            l = json.loads(r.read().decode())
+    except Exception:
+        return [], [], []
+    # Noms tronqués par la LPP (libellés limités à 80 caractères) : écartés.
+    l = [x for x in l if len(x["nom"]) >= 3 and not x["nom"].endswith(".")]
+    labos = [x["nom"] for x in l if "cip" in x["sources"] and x["commercialisees"]][:10]
+    dmi = [x["nom"] for x in l if "lpp" in x["sources"] and x["en_sus"] and x["nom"] not in labos][:5]
+    dm = [x["nom"] for x in sorted(l, key=lambda x: -x["codes_lpp"])
+          if "lpp" in x["sources"] and not x["en_sus"] and "1" in x.get("titres_lpp", []) and x["nom"] not in labos][:5]
+    return labos, dm, dmi
+
+
 def charger(config):
     t0 = time.time()
 
+    # Laboratoires et fabricants : vrais noms des référentiels officiels s'ils sont importés (titulaires
+    # d'AMM, fabricants LPP), sinon noms d'essai. Grossistes, hygiène, centrales : pas de source officielle.
+    vrais_labos, vrais_dm, vrais_dmi = societes_officielles()
+    noms = lambda vrais, essai, n: (vrais + [f"{essai} {i}" for i in range(1, n + 1)])[:n]
     fourn = {
-        "labos": [creer("fournisseur", {"raison_sociale": f"Laboratoire Test {i}", "type": "laboratoire"}) for i in range(1, 11)],
+        "labos": [creer("fournisseur", {"raison_sociale": nom, "type": "laboratoire"}) for nom in noms(vrais_labos, "Laboratoire Test", 10)],
         "grossistes": [creer("fournisseur", {"raison_sociale": f"Grossiste-répartiteur Test {i}", "type": "grossiste"}) for i in (1, 2)],
-        "dm": [creer("fournisseur", {"raison_sociale": f"Fournisseur DM Test {i}", "type": "fournisseur"}) for i in range(1, 6)],
-        "dmi": [creer("fournisseur", {"raison_sociale": f"Fabricant implants Test {i}", "type": "fournisseur"}) for i in range(1, 6)],
+        "dm": [creer("fournisseur", {"raison_sociale": nom, "type": "fournisseur"}) for nom in noms(vrais_dm, "Fournisseur DM Test", 5)],
+        "dmi": [creer("fournisseur", {"raison_sociale": nom, "type": "fournisseur"}) for nom in noms(vrais_dmi, "Fabricant implants Test", 5)],
         "eco": [creer("fournisseur", {"raison_sociale": f"Fournisseur hygiène Test {i}", "type": "fournisseur"}) for i in range(1, 4)],
     }
     for i in (1, 2):
@@ -581,6 +603,7 @@ def charger(config):
         print(f"  {k:28} {v:6}")
 
 
-if SCENARIO not in SCENARIOS:
-    raise SystemExit(f"Scénario inconnu : {SCENARIO} (choix : {', '.join(SCENARIOS)})")
-charger(SCENARIOS[SCENARIO])
+if __name__ == "__main__":
+    if SCENARIO not in SCENARIOS:
+        raise SystemExit(f"Scénario inconnu : {SCENARIO} (choix : {', '.join(SCENARIOS)})")
+    charger(SCENARIOS[SCENARIO])

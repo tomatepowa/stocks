@@ -219,3 +219,59 @@ pub async fn unifies(
         .get(0);
     Ok(json_brut(t, StatusCode::OK))
 }
+
+/// `GET /api/officiel/societes[?q=…][&limite=…]` : sociétés nommées par les référentiels officiels,
+/// titulaires d'AMM (présentations CIP de la BDPM) et fabricants de la LPP (nom en fin de libellé,
+/// quand le début est exactement le libellé d'un code générique), regroupées par nom normalisé, avec
+/// leur poids (présentations commercialisées, codes LPP, dont en sus) et la fiche fournisseur qui
+/// porte déjà ce nom, s'il y en a une.
+pub async fn societes(
+    State(etat): State<Arc<Etat>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Response, Erreur> {
+    let q = texte(&params, "q");
+    let limite: i64 = params.get("limite").and_then(|v| v.parse().ok()).unwrap_or(300).clamp(1, 3000);
+    let c = etat.pool.get().await?;
+    let t: String = c
+        .query_one(
+            r"with lpp as (
+                select btrim(regexp_replace(l.libelle, '^.*,', '')) as nom, l.en_sus, l.libelle, split_part(l.chemin, '.', 1) as titre
+                  from ref_lpp l
+                 where l.libelle like '%,%'
+                   and exists (select 1 from ref_lpp g where g.libelle = regexp_replace(l.libelle, ',[^,]*$', ''))
+            ),
+            tout as (
+                select btrim(titulaire) as nom, 'cip' as source,
+                       (commercialise ilike 'D%claration de commercialisation')::int as actif, 0 as sus,
+                       coalesce(specialite, presentation) as exemple, null::text as titre
+                  from ref_cip where btrim(coalesce(titulaire, '')) <> ''
+                union all
+                select nom, 'lpp', 0, en_sus::int, libelle, nullif(titre, '') from lpp where length(nom) >= 2
+            ),
+            g as (
+                select upper(regexp_replace(sans_accent(nom), '[^a-z0-9]', '', 'g')) as cle,
+                       mode() within group (order by nom) as nom,
+                       array_agg(distinct source) as sources,
+                       count(*) filter (where source = 'cip') as presentations,
+                       sum(actif) as commercialisees,
+                       count(*) filter (where source = 'lpp') as codes_lpp,
+                       sum(sus) as en_sus,
+                       coalesce(array_agg(distinct titre) filter (where titre is not null), '{}') as titres_lpp,
+                       (array_agg(exemple order by actif desc, sus desc))[1:2] as exemples
+                  from tout group by 1
+            )
+            select coalesce(json_agg(x), '[]')::text from (
+                select g.*, (select f.id from fournisseur f
+                              where upper(regexp_replace(sans_accent(f.raison_sociale), '[^a-z0-9]', '', 'g')) = g.cle
+                              limit 1) as fournisseur_id
+                  from g
+                 where g.cle <> '' and ($1::text is null or g.nom ilike '%' || $1 || '%')
+                 order by g.en_sus desc, g.commercialisees desc, g.codes_lpp desc, g.nom
+                 limit $2
+            ) x",
+            &[&q, &limite],
+        )
+        .await?
+        .get(0);
+    Ok(json_brut(t, StatusCode::OK))
+}

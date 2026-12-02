@@ -4,6 +4,29 @@
 
 // ------------------------------------------------------------------ Fiche article : référentiels officiels
 
+/** Libellé officiel (souvent en capitales) rendu lisible : minuscules, première lettre en capitale. */
+const libelleCourt = (s) => { const t = String(s || "").trim().toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
+
+// Une bulle trop basse pour l'écran s'ouvre vers le haut.
+for (const ev of ["mouseover", "focusin"]) {
+  document.addEventListener(ev, (e) => {
+    const zone = e.target.closest && e.target.closest(".infobulle");
+    if (!zone) return;
+    const b = zone.querySelector(".bulle");
+    zone.classList.remove("vers-haut");
+    requestAnimationFrame(() => {
+      const r = b.getBoundingClientRect();
+      if (r.bottom > innerHeight - 8 && zone.getBoundingClientRect().top > r.height + 16) zone.classList.add("vers-haut");
+    });
+  });
+}
+
+/** Code avec une bulle au survol (ou au focus clavier) : la hiérarchie, un niveau par ligne, décalé. */
+function bulle(contenu, titre, niveaux) {
+  return `<span class="infobulle" tabindex="0">${contenu}<span class="bulle" role="tooltip"><strong>${esc(titre)}</strong>
+    ${niveaux.map(([code, lib], i) => `<span class="bulle-niveau" style="--decalage: ${i}"><b>${esc(code)}</b> ${esc(lib)}</span>`).join("")}</span></span>`;
+}
+
 /** Carte « Référentiels officiels » en tête de la carte des codes de l'article. */
 async function decorerArticleOfficiel(form, article) {
   const carte = $('.champ[data-col="gtin"]', form)?.closest(".carte");
@@ -21,15 +44,19 @@ async function decorerArticleOfficiel(form, article) {
   const info = (t) => `<span class="badge petit">${esc(t)}</span>`;
   const sansImport = (src) => !(d.imports || {})[src];
   if (article.code_atc) {
-    lignes.push(d.atc && d.atc.length
-      ? `<div><b>ATC</b> ${d.atc.map((n) => `<span class="atc-niveau" title="Niveau ${n.niveau}"><b>${esc(n.code)}</b> ${esc(n.libelle.toLowerCase())}</span>`).join(" › ")}</div>`
+    // Le niveau le plus fin ; les niveaux supérieurs dans une bulle au survol du code.
+    const n = d.atc && d.atc[d.atc.length - 1];
+    lignes.push(n
+      ? `<div><b>ATC</b> ${bulle(`<b class="code-officiel">${esc(n.code)}</b>`, "Classification ATC",
+          d.atc.map((x) => [x.code, libelleCourt(x.libelle)]))} ${esc(libelleCourt(n.libelle))}</div>`
       : `<div><b>ATC</b> ${esc(article.code_atc)} ${sansImport("ref_atc") ? info("classification non importée") : alerte("classe inconnue")}</div>`);
   }
   if (article.lpp) {
     const l = d.lpp && d.lpp.ligne;
-    lignes.push(l ? `<div><b>LPP</b> ${esc(l.code)} · ${esc(l.libelle)} · tarif ${eur(l.tarif)}${l.en_sus ? " " + info("en sus") : ""}
-        ${l.date_fin && l.date_fin < dateReference() ? alerte(`fin de prise en charge le ${date(l.date_fin)}`) : ""}
-        ${d.lpp.arbo ? `<div class="discret">${d.lpp.arbo.map((x) => esc(x.libelle.toLowerCase())).join(" › ")}</div>` : ""}</div>`
+    lignes.push(l ? `<div><b>LPP</b> ${bulle(`<b class="code-officiel">${esc(l.code)}</b>`, "Arborescence de la LPP",
+          [...(d.lpp.arbo || []).map((x) => [x.chemin, libelleCourt(x.libelle.replace(/^TITRE \d+ : /, ""))]), [l.code, libelleCourt(l.libelle)]])}
+        ${esc(l.libelle)} · ${eur(l.tarif)}${l.en_sus ? " " + info("en sus") : ""}
+        ${l.date_fin && l.date_fin < dateReference() ? alerte(`fin de prise en charge le ${date(l.date_fin)}`) : ""}</div>`
       : `<div><b>LPP</b> ${esc(article.lpp)} ${sansImport("ref_lpp") ? info("nomenclature non importée") : alerte("code inconnu de la nomenclature")}</div>`);
   }
   if (article.ucd7 || article.ucd13) {
@@ -247,4 +274,67 @@ function activerScan(form) {
     form.dispatchEvent(new Event("input"));
     entree.value = "";
   });
+}
+
+// ------------------------------------------------------------------ Sociétés des référentiels officiels
+
+/** Titulaires d'AMM (CIP) et fabricants (LPP) : on coche, on crée les fiches fournisseurs (nom seul :
+ *  les référentiels ne donnent ni adresse ni SIRET, à compléter ensuite). */
+async function pageSocietes() {
+  const v = (etat.societes ??= { q: "", masquer: true });
+  $("#page").innerHTML = `
+    <div class="tete-liste"><h1>Sociétés des référentiels officiels</h1>
+      <span class="compte">Titulaires d'AMM (BDPM) et fabricants de la LPP, à reprendre comme fournisseurs</span></div>
+    <div class="ligne-champs">
+      <label class="filtre"><span>Nom</span><input type="search" id="soc-q" value="${esc(v.q)}" placeholder="Stryker, Biogaran…"></label>
+      <label class="case"><input type="checkbox" id="soc-masquer" ${v.masquer ? "checked" : ""}> Masquer celles déjà fournisseurs</label>
+      <span class="espace"></span>
+      <button type="button" class="principal" id="soc-creer" disabled>Créer les fiches cochées</button>
+    </div>
+    <p class="texte-aide">Classées par poids : codes LPP en sus, présentations commercialisées, codes LPP. Seul le nom est repris
+      (les noms de la LPP sont parfois tronqués à 80 caractères : vérifiez-les) ; adresse, SIRET et contacts sont à compléter sur la fiche.</p>
+    <p id="soc-message"></p><div id="soc-liste"></div>`;
+  let lignes = [], jeton = 0;
+  const dessiner = async () => {
+    const mien = ++jeton;
+    const l = await api(`/api/officiel/societes?limite=400${v.q.trim() ? `&q=${encodeURIComponent(v.q.trim())}` : ""}`);
+    if (mien !== jeton) return;
+    lignes = v.masquer ? l.filter((x) => !x.fournisseur_id) : l;
+    const types = etat.entites.fournisseur.champs.find((c) => c.col === "type").extra;
+    const typeDefaut = (x) => (x.sources.includes("cip") ? "laboratoire" : "fournisseur");
+    $("#soc-liste").innerHTML = lignes.length ? `<div class="tableau"><table><thead><tr><th></th><th>Société</th><th>Source</th>
+        <th class="num">Présentations commercialisées</th><th class="num">Codes LPP</th><th class="num">dont en sus</th><th>Exemples</th><th>Créer comme</th></tr></thead><tbody>
+      ${lignes.map((x, i) => `<tr><td>${x.fournisseur_id ? `<a href="#fournisseur/${x.fournisseur_id}">fiche</a>` : `<input type="checkbox" data-i="${i}" aria-label="Choisir ${esc(x.nom)}">`}</td>
+        <td><b>${esc(x.nom)}</b></td><td class="court">${x.sources.map((s) => `<span class="plan-puce">${s === "cip" ? "CIP (BDPM)" : "LPP"}</span>`).join("")}</td>
+        <td class="num">${x.commercialisees || ""}</td><td class="num">${x.codes_lpp || ""}</td><td class="num">${x.en_sus || ""}</td>
+        <td><span class="discret">${esc((x.exemples || []).map(libelleCourt).join(" · "))}</span></td>
+        <td>${x.fournisseur_id ? `<span class="discret">déjà fournisseur</span>`
+          : `<select data-type="${i}">${types.map(([k, lib]) => `<option value="${k}" ${k === typeDefaut(x) ? "selected" : ""}>${esc(lib)}</option>`).join("")}</select>`}</td></tr>`).join("")}
+      </tbody></table></div>` : `<p class="vide">Aucune société${v.q ? " pour cette recherche" : ""}${v.masquer ? " qui ne soit déjà fournisseur" : ""}.</p>`;
+    const majBouton = () => {
+      const n = $$("#soc-liste input[data-i]:checked").length;
+      $("#soc-creer").disabled = !n;
+      $("#soc-creer").textContent = n ? `Créer ${n} fiche${n > 1 ? "s" : ""}` : "Créer les fiches cochées";
+    };
+    for (const c of $$("#soc-liste input[data-i]")) c.addEventListener("change", majBouton);
+    majBouton();
+  };
+  $("#soc-q").addEventListener("input", (ev) => { v.q = ev.target.value; dessiner(); });
+  $("#soc-masquer").addEventListener("change", (ev) => { v.masquer = ev.target.checked; dessiner(); });
+  $("#soc-creer").addEventListener("click", async () => {
+    const choisies = $$("#soc-liste input[data-i]:checked").map((c) => Number(c.dataset.i));
+    const faites = [], erreurs = [];
+    for (const i of choisies) {
+      const x = lignes[i];
+      try {
+        await api("/api/e/fournisseur", { method: "POST", body: JSON.stringify({ raison_sociale: x.nom, type: $(`[data-type="${i}"]`).value, actif: true }) });
+        faites.push(x.nom);
+      } catch (err) { erreurs.push(`${x.nom} : ${err.message}`); }
+    }
+    oublierEtiquettes("fournisseur");
+    $("#soc-message").innerHTML = (faites.length ? `<span class="message ok">${faites.length} fiche${faites.length > 1 ? "s" : ""} créée${faites.length > 1 ? "s" : ""} : ${esc(faites.join(", "))}.</span> ` : "")
+      + (erreurs.length ? `<span class="message erreur">${esc(erreurs.join(" ; "))}</span>` : "");
+    dessiner();
+  });
+  dessiner();
 }

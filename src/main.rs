@@ -126,6 +126,7 @@ async fn main() -> Result<()> {
         )
         .route("/api/officiel/article/{id}", get(officiel::article))
         .route("/api/officiel/recherche", get(officiel::rechercher))
+        .route("/api/officiel/societes", get(officiel::societes))
         .route("/api/codes/trouver", get(officiel::trouver))
         .route("/api/codes_unifies", get(officiel::unifies))
         .route("/api/catalogue", get(referentiels::rechercher))

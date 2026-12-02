@@ -138,6 +138,7 @@ async function pageParametres() {
       ${carte("#magasin_partage", "Magasins partagés", partages.length, "Stock d'un autre établissement gardé dans un magasin")}
       ${carte("#import", "Import de catalogues", "", "Charger le fichier d'une centrale")}
       ${carte("#codes", "Vue unifiée des codes", "", "Un même GTIN, CIP ou UCD dans plusieurs référentiels")}
+      ${carte("#societes", "Sociétés des référentiels", "", "Titulaires d'AMM et fabricants LPP à reprendre comme fournisseurs")}
     </div>
     <h2 class="sous-titre-page">Référentiels officiels</h2>
     <div id="bo-officiel"></div>

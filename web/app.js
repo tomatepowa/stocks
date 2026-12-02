@@ -246,6 +246,7 @@ function dessinerMenu() {
     groupes.get(e.groupe).push(e);
   }
   if (groupes.has("Paramètres")) groupes.get("Paramètres").unshift({ nom: "parametres", pluriel: "Back-office" });
+  if (groupes.has("Achats")) groupes.get("Achats").push({ nom: "societes", pluriel: "Sociétés des référentiels" });
   groupes.set("Outils", [{ nom: "vue_stock", pluriel: "Vue du stock" }, { nom: "plan", pluriel: "Plan de la structure" }, { nom: "registre", pluriel: "Registre des stupéfiants" }, { nom: "rappel", pluriel: "Rappel de lot" }, { nom: "codes", pluriel: "Vue unifiée des codes" },
     { nom: "cessions", pluriel: "Cessions entre établissements" }, { nom: "admin_pui", pluriel: "Administration de la PUI" },
     { nom: "import", pluriel: "Import de catalogues" }]);
@@ -299,7 +300,8 @@ function router() {
   document.body.classList.toggle("mode-fiche", !!id && !!etat.entites[nom]);
   const outils = { import: () => pageImport(), admin_pui: () => pageAdminPui(), registre: () => pageRegistre(),
     rappel: () => pageRappel(), cessions: () => pageCessions(), plan: () => pagePlan(),
-    vue_stock: () => pageVueStock(), parametres: () => pageParametres(), codes: () => pageCodes() };
+    vue_stock: () => pageVueStock(), parametres: () => pageParametres(), codes: () => pageCodes(),
+    societes: () => pageSocietes() };
   if (outils[nom]) {
     marquerMenu(nom);
     etat.fiche = null;

@@ -543,6 +543,20 @@ table.bo-types tbody tr:hover td { background: none; }
 .scan-message { font-size: 12.5px; }
 .scan-message.ok { color: var(--ok); }
 .scan-message.erreur { color: var(--alerte); }
+/* Code officiel avec bulle : la hiérarchie (ATC, arborescence LPP) au survol ou au focus. */
+.infobulle { position: relative; cursor: help; border-bottom: 1px dotted var(--accent); outline: none; }
+.code-officiel { font-family: var(--mono); font-size: 12px; color: var(--accent-fonce); }
+.infobulle .bulle { display: none; position: absolute; left: 0; top: calc(100% + 6px); z-index: 60; width: max-content; max-width: min(520px, 80vw);
+  background: #fff; border: 1px solid var(--trait-fort); border-radius: var(--rayon); box-shadow: var(--ombre); padding: 8px 10px;
+  font-size: 12.5px; font-weight: 400; color: var(--fg); white-space: normal; line-height: 1.35; }
+.infobulle:hover .bulle, .infobulle:focus .bulle, .infobulle:focus-within .bulle { display: block; }
+.infobulle.vers-haut .bulle { top: auto; bottom: calc(100% + 6px); }
+.bulle strong { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--fg-pale); margin-bottom: 4px; }
+.bulle-niveau { display: block; padding: 2px 0 2px calc(var(--decalage) * 12px); border-left: 2px solid transparent; }
+.bulle-niveau:last-child { font-weight: 600; color: var(--accent-fonce); }
+.bulle-niveau b { font-family: var(--mono); font-size: 11.5px; color: var(--fg-doux); margin-right: 4px; }
+.officiel { overflow: visible; }
+#soc-liste select { min-width: 150px; }
 .cartes-resume { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0; }
 .carte-chiffre { background: var(--fond); border: 1px solid #e6e1d8; border-radius: 12px; padding: 8px 14px; min-width: 170px; }
 .carte-chiffre strong { display: block; font-size: 20px; color: var(--fg); }
