@@ -134,6 +134,9 @@ pub async fn rechercher(
                          order by r.code limit 25",
         _ => return Err(Erreur(StatusCode::BAD_REQUEST, "Type de référentiel : cip, ucd, lpp ou atc".into())),
     };
+    // 25 propositions par défaut (listes de choix) ; jusqu'à 500 pour les outils.
+    let limite: i64 = params.get("limite").and_then(|v| v.parse().ok()).unwrap_or(25).clamp(1, 500);
+    let sql = sql.replace("limit 25", &format!("limit {limite}"));
     let c = etat.pool.get().await?;
     let t: String = c
         // Les mots cherchés, normalisés une seule fois (pas à chaque ligne du référentiel).

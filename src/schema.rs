@@ -485,6 +485,12 @@ pub static ENTITES: &[Entite] = &[
             c("actif", "Actif", Booleen).s("Rattachement"),
             c("quantite_par_colis", "Quantité par colis", Decimal).s("Prix"),
             c("prix_unitaire_ht", "Prix unitaire HT", Decimal).l().s("Prix"),
+            c("revente", "Prix de revente", Texte).l().calc().s("Prix").derive("(select nullif(concat_ws(' · ', \
+                case when u.listes ~ 'M' and u.prix_ht is not null then 'MCO ' || replace(to_char(u.prix_ht, 'FM999999990.00'), '.', ',') || ' €' end, \
+                case when u.listes ~ 'S' and u.prix_ht is not null then 'SMR ' || replace(to_char(u.prix_ht, 'FM999999990.00'), '.', ',') || ' €' end, \
+                case when u.listes ~ 'R' and u.prix_ht is not null then 'Rétrocession ' || replace(to_char(u.prix_ht, 'FM999999990.00'), '.', ',') || ' €' end, \
+                case when l.tarif is not null then 'LPP ' || replace(to_char(l.tarif, 'FM999999990.00'), '.', ',') || ' €' || case when l.en_sus then ' en sus' else '' end end), '') \
+                from article a left join ref_ucd u on u.ucd7 = coalesce(a.ucd7, substr(a.ucd13, 6, 7)) left join ref_lpp l on l.code = a.lpp where a.id = t.article_id)").aide("Tarifs officiels de l'article (référentiels importés) : en sus MCO et SMR et rétrocession par UCD (Assurance Maladie), tarif LPP par unité. Vide si l'article n'a ni UCD ni LPP tarifés."),
             c("taux_tva", "TVA (%)", Decimal).s("Prix"),
             c("date_debut", "Prix valable du", Date).s("Prix"),
             c("date_fin", "au", Date).s("Prix"),
@@ -570,6 +576,7 @@ pub static ENTITES: &[Entite] = &[
         etiquette: "to_char(t.le, 'DD/MM/YYYY HH24:MI') || ' · ' || t.type || ' · ' \
                     || (select a.code from article a where a.id = t.article_id) || ' × ' || trim(to_char(t.quantite, 'FM999999990.###'))",
         champs: &[
+            c("circuit", "Circuit", Choix(&[("approvisionnement", "Approvisionnement"), ("distribution", "Distribution"), ("interne", "Interne et ajustements")])).calc().s("Mouvement").derive("case when t.type in ('reception', 'retour_fournisseur') then 'approvisionnement' when t.type in ('sortie', 'retour_service') then 'distribution' else 'interne' end").aide("Approvisionnement : réceptions et retours au fournisseur. Distribution : sorties vers les UF et retours des services. Interne : transferts, déplacements, destructions, inventaires."),
             c("type", "Type", Choix(&[("reception", "Réception fournisseur"), ("transfert", "Transfert entre magasins"), ("deplacement", "Déplacement d'emplacement"), ("sortie", "Sortie vers une UF"), ("retour_service", "Retour d'une UF"), ("retour_fournisseur", "Retour au fournisseur"), ("destruction", "Destruction"), ("inventaire_plus", "Inventaire : écart en plus"), ("inventaire_moins", "Inventaire : écart en moins")])).req().l().badge("*").s("Mouvement"),
             c("article_id", "Article", Ref("article")).req().l().p(1).s("Mouvement"),
             c("quantite", "Quantité (unité de stock)", Decimal).l().s("Mouvement").aide("Ou bien la quantité en unité d'achat : elle est convertie."),

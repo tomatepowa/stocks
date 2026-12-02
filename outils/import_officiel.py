@@ -260,7 +260,17 @@ def cip(d):
     if fr:
         for r in lire_xlsx(fr)[1:]:
             if len(r) >= 3 and re.fullmatch(r"\d{13}", r[1] or ""):
-                base[r[1]] = {"cip13": r[1], "cip7": r[0] or None, "presentation": r[2], "specialite": r[2]}
+                base[r[1]] = {"cip13": r[1], "cip7": r[0] or None, "presentation": r[2], "specialite": r[2], "libelle_atih": r[2]}
+        # UCD de chaque présentation : même libellé ATIH, ou le plus long libellé d'UCD qui le commence
+        # (le libellé du CIP y ajoute parfois le conditionnement).
+        fu = un(d, "*ref_ucd_*.xlsx")
+        ucd_par_libelle = {" ".join(r[2].split()): r[0] for r in (lire_xlsx(fu)[1:] if fu else []) if len(r) >= 3}
+        for l in base.values():
+            lib = " ".join((l["libelle_atih"] or "").split())
+            for n in range(len(lib), 8, -1):
+                if (n == len(lib) or lib[n] == " ") and lib[:n] in ucd_par_libelle:
+                    l["ucd7"] = ucd_par_libelle[lib[:n]]
+                    break
     fs, fp = un(d, "CIS_bdpm.txt"), un(d, "CIS_CIP_bdpm.txt")
     if fs and fp:
         texte = lambda f: (lambda b: b.decode("utf-8") if est_utf8(b) else b.decode("cp1252"))(open(f, "rb").read())

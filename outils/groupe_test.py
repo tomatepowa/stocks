@@ -1,4 +1,6 @@
-"""Charge par l'API un groupe de cliniques de test complet (noms fictifs, aucun code officiel).
+"""Charge par l'API un groupe de cliniques de test complet. Établissements fictifs ; produits réels
+tirés des référentiels officiels importés (outils/import_officiel.py) : présentations de la BDPM
+(CIP, UCD, ATC, titulaire) et codes LPP des DMI chez leurs vrais fabricants. Prix et stocks d'essai.
 
 Scénarios (--scenario=N) :
   1. Quatre établissements, chacun avec sa PUI : 2 MCO de 200 lits, 1 SMR de 60 lits, 1 HAD de 200 places.
@@ -20,12 +22,17 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))  # python -I n'ajoute pas le dossier du script
+import produits_reels  # noqa: E402
 
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
 SCENARIO = next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--scenario=")), "1")
 BASE = (ARGS[0] if ARGS else "http://127.0.0.1:8090").rstrip("/") + "/api"
 hasard = random.Random(42)
 compte = {}
+produits_reels.BASE = BASE
 
 
 def appeler(chemin, corps):
@@ -184,20 +191,20 @@ MEDICAMENTS = [
     ("Lidocaïne", [("1 % 20 mL", "Solution injectable", "Locale", "flacon"), ("2 % 20 mL", "Solution injectable", "Locale", "flacon")], "ANESTH", "liste_II", False, {}),
     ("Ropivacaïne", [("2 mg/mL 100 mL", "Solution pour perfusion", "Périnerveuse", "poche"), ("7,5 mg/mL 20 mL", "Solution injectable", "Périnerveuse", "ampoule")], "ANESTH", "liste_II", False, {}),
     ("Éphédrine", [("30 mg/10 mL", "Solution injectable en seringue", "IV", "seringue")], "ANESTH", "liste_I", False, {}),
-    ("Noradrénaline", [("8 mg/4 mL", "Solution à diluer", "IV", "ampoule")], "CARDIO", "liste_I", True, {}),
-    ("Adrénaline", [("1 mg/1 mL", "Solution injectable", "IV", "ampoule")], "CARDIO", "liste_I", True, {}),
+    ("Noradrénaline", [("8 mg/4 mL", "Solution à diluer", "IV", "ampoule")], "CARDIO", "liste_I", True, {"_marques": ["NORADRENALINE", "NOREPINEPHRINE"]}),
+    ("Adrénaline", [("1 mg/1 mL", "Solution injectable", "IV", "ampoule")], "CARDIO", "liste_I", True, {"_marques": ["ADRENALINE", "EPINEPHRINE"]}),
     ("Amiodarone", [("200 mg", "Comprimé", "Orale", "comprimé"), ("150 mg/3 mL", "Solution injectable", "IV", "ampoule")], "CARDIO", "liste_I", False, {}),
     ("Bisoprolol", [("2,5 mg", "Comprimé", "Orale", "comprimé"), ("5 mg", "Comprimé", "Orale", "comprimé")], "CARDIO", "liste_I", False, {}),
     ("Furosémide", [("40 mg", "Comprimé", "Orale", "comprimé"), ("20 mg/2 mL", "Solution injectable", "IV", "ampoule")], "CARDIO", "liste_I", False, {}),
     ("Ramipril", [("5 mg", "Gélule", "Orale", "gélule")], "CARDIO", "liste_I", False, {}),
     ("Nicardipine", [("10 mg/10 mL", "Solution injectable", "IV", "ampoule")], "CARDIO", "liste_I", False, {}),
-    ("Héparine sodique", [("25 000 UI/5 mL", "Solution injectable", "IV", "flacon")], "ANTICOAG", "liste_I", True, {}),
-    ("Énoxaparine", [("4 000 UI/0,4 mL", "Solution injectable en seringue", "SC", "seringue"), ("6 000 UI/0,6 mL", "Solution injectable en seringue", "SC", "seringue")], "ANTICOAG", "liste_I", True, {}),
+    ("Héparine sodique", [("25 000 UI/5 mL", "Solution injectable", "IV", "flacon")], "ANTICOAG", "liste_I", True, {"_marques": ["HEPARINE SODIQUE"]}),
+    ("Énoxaparine", [("4 000 UI/0,4 mL", "Solution injectable en seringue", "SC", "seringue"), ("6 000 UI/0,6 mL", "Solution injectable en seringue", "SC", "seringue")], "ANTICOAG", "liste_I", True, {"_marques": ["ENOXAPARINE", "LOVENOX", "INHIXA"]}),
     ("Apixaban", [("2,5 mg", "Comprimé", "Orale", "comprimé"), ("5 mg", "Comprimé", "Orale", "comprimé")], "ANTICOAG", "liste_I", True, {}),
     ("Warfarine", [("5 mg", "Comprimé", "Orale", "comprimé")], "ANTICOAG", "liste_I", True, {}),
     ("Acide tranexamique", [("1 g/10 mL", "Solution injectable", "IV", "ampoule")], "ANTICOAG", "liste_I", False, {}),
     ("Amoxicilline", [("1 g", "Comprimé", "Orale", "comprimé"), ("1 g", "Poudre pour solution injectable", "IV", "flacon")], "ANTIINF", "liste_I", False, {}),
-    ("Amoxicilline/acide clavulanique", [("1 g/125 mg", "Comprimé", "Orale", "comprimé"), ("1 g/200 mg", "Poudre pour solution injectable", "IV", "flacon")], "ANTIINF", "liste_I", False, {}),
+    ("Amoxicilline/acide clavulanique", [("1 g/125 mg", "Comprimé", "Orale", "comprimé"), ("1 g/200 mg", "Poudre pour solution injectable", "IV", "flacon")], "ANTIINF", "liste_I", False, {"_atc": "amoxicilline et inhibiteur d'enzyme"}),
     ("Céfazoline", [("2 g", "Poudre pour solution injectable", "IV", "flacon")], "ANTIINF", "liste_I", False, {}),
     ("Ceftriaxone", [("1 g", "Poudre pour solution injectable", "IV", "flacon")], "ANTIINF", "liste_I", False, {}),
     ("Gentamicine", [("80 mg/2 mL", "Solution injectable", "IV", "ampoule")], "ANTIINF", "liste_I", True, {}),
@@ -205,11 +212,11 @@ MEDICAMENTS = [
     ("Métronidazole", [("500 mg/100 mL", "Solution pour perfusion", "IV", "poche")], "ANTIINF", "liste_I", False, {}),
     ("Ciprofloxacine", [("500 mg", "Comprimé", "Orale", "comprimé")], "ANTIINF", "liste_I", False, {}),
     ("Fluconazole", [("200 mg", "Gélule", "Orale", "gélule")], "ANTIINF", "liste_I", False, {}),
-    ("Insuline asparte", [("100 UI/mL", "Solution injectable en stylo", "SC", "stylo")], "ENDOC", "liste_II", True, {"conservation": "refrigere"}),
-    ("Insuline glargine", [("100 UI/mL", "Solution injectable en stylo", "SC", "stylo")], "ENDOC", "liste_II", True, {"conservation": "refrigere"}),
-    ("Insuline humaine", [("100 UI/mL", "Solution injectable", "IV/SC", "flacon")], "ENDOC", "liste_II", True, {"conservation": "refrigere"}),
+    ("Insuline asparte", [("100 UI/mL", "Solution injectable en stylo", "SC", "stylo")], "ENDOC", "liste_II", True, {"conservation": "refrigere", "_marques": ["NOVORAPID", "FIASP", "TRUVELOG", "INSULINE ASPARTE"]}),
+    ("Insuline glargine", [("100 UI/mL", "Solution injectable en stylo", "SC", "stylo")], "ENDOC", "liste_II", True, {"conservation": "refrigere", "_marques": ["LANTUS", "ABASAGLAR", "TOUJEO", "SEMGLEE"]}),
+    ("Insuline humaine", [("100 UI/mL", "Solution injectable", "IV/SC", "flacon")], "ENDOC", "liste_II", True, {"conservation": "refrigere", "_marques": ["ACTRAPID", "UMULINE", "INSUMAN"]}),
     ("Metformine", [("1000 mg", "Comprimé", "Orale", "comprimé")], "ENDOC", "liste_I", False, {}),
-    ("Lévothyroxine", [("75 µg", "Comprimé", "Orale", "comprimé")], "ENDOC", "liste_I", False, {}),
+    ("Lévothyroxine", [("75 µg", "Comprimé", "Orale", "comprimé")], "ENDOC", "liste_I", False, {"_marques": ["LEVOTHYROX", "LEVOTHYROXINE", "L-THYROXINE"]}),
     ("Dexaméthasone", [("4 mg/1 mL", "Solution injectable", "IV", "ampoule")], "CORTICO", "liste_I", False, {}),
     ("Méthylprednisolone", [("40 mg", "Poudre pour solution injectable", "IV", "flacon")], "CORTICO", "liste_I", False, {}),
     ("Prednisolone", [("20 mg", "Comprimé orodispersible", "Orale", "comprimé")], "CORTICO", "liste_I", False, {}),
@@ -217,23 +224,23 @@ MEDICAMENTS = [
     ("Ésoméprazole", [("40 mg", "Poudre pour solution injectable", "IV", "flacon")], "GASTRO", "liste_II", False, {}),
     ("Ondansétron", [("4 mg/2 mL", "Solution injectable", "IV", "ampoule")], "GASTRO", "liste_I", False, {}),
     ("Métoclopramide", [("10 mg/2 mL", "Solution injectable", "IV", "ampoule")], "GASTRO", "liste_II", False, {}),
-    ("Macrogol", [("10 g", "Poudre pour solution buvable", "Orale", "sachet")], "GASTRO", "aucune", False, {}),
-    ("Lactulose", [("10 g/15 mL", "Solution buvable", "Orale", "sachet")], "GASTRO", "aucune", False, {}),
+    ("Macrogol", [("10 g", "Poudre pour solution buvable", "Orale", "sachet")], "GASTRO", "aucune", False, {"_marques": ["MACROGOL", "FORLAX", "MOVICOL", "TRANSIPEG"]}),
+    ("Lactulose", [("10 g/15 mL", "Solution buvable", "Orale", "sachet")], "GASTRO", "aucune", False, {"_marques": ["LACTULOSE", "DUPHALAC"]}),
     ("Chlorure de potassium", [("10 % 10 mL", "Solution à diluer", "IV", "ampoule"), ("600 mg", "Gélule LP", "Orale", "gélule")], "SOLUTES", "aucune", True, {}),
     ("Chlorure de sodium", [("0,9 % 100 mL", "Solution pour perfusion", "IV", "poche"), ("0,9 % 500 mL", "Solution pour perfusion", "IV", "poche"), ("0,9 % 1000 mL", "Solution pour perfusion", "IV", "poche"), ("20 % 10 mL", "Solution à diluer", "IV", "ampoule")], "SOLUTES", "aucune", False, {}),
     ("Glucose", [("5 % 500 mL", "Solution pour perfusion", "IV", "poche"), ("30 % 10 mL", "Solution injectable", "IV", "ampoule")], "SOLUTES", "aucune", False, {}),
-    ("Ringer lactate", [("500 mL", "Solution pour perfusion", "IV", "poche")], "SOLUTES", "aucune", False, {}),
+    ("Ringer lactate", [("500 mL", "Solution pour perfusion", "IV", "poche")], "SOLUTES", "aucune", False, {"_marques": ["RINGER LACTATE"]}),
     ("Sulfate de magnésium", [("15 % 10 mL", "Solution injectable", "IV", "ampoule")], "SOLUTES", "aucune", True, {}),
-    ("Albumine humaine", [("20 % 100 mL", "Solution pour perfusion", "IV", "flacon"), ("4 % 500 mL", "Solution pour perfusion", "IV", "flacon")], "MDS", "aucune", False, {"derive_sang": True}),
-    ("Immunoglobulines humaines", [("10 g/100 mL", "Solution pour perfusion", "IV", "flacon")], "MDS", "aucune", False, {"derive_sang": True, "conservation": "refrigere", "prescription_restreinte": "reserve_hospitaliere"}),
-    ("Fibrinogène humain", [("1,5 g", "Poudre pour solution injectable", "IV", "flacon")], "MDS", "aucune", False, {"derive_sang": True, "prescription_restreinte": "reserve_hospitaliere"}),
-    ("Complexe prothrombinique humain", [("500 UI", "Poudre pour solution injectable", "IV", "flacon")], "MDS", "aucune", False, {"derive_sang": True, "prescription_restreinte": "reserve_hospitaliere"}),
+    ("Albumine humaine", [("20 % 100 mL", "Solution pour perfusion", "IV", "flacon"), ("4 % 500 mL", "Solution pour perfusion", "IV", "flacon")], "MDS", "aucune", False, {"derive_sang": True, "_marques": ["ALBUNORM", "VIALEBEX", "ALBUREX", "ALBUTEIN", "FLEXBUMIN"]}),
+    ("Immunoglobulines humaines", [("10 g/100 mL", "Solution pour perfusion", "IV", "flacon")], "MDS", "aucune", False, {"derive_sang": True, "conservation": "refrigere", "prescription_restreinte": "reserve_hospitaliere", "_marques": ["PRIVIGEN", "OCTAGAM", "GAMMAGARD", "CLAIRYG", "TEGELINE", "PANZYGA", "IQYMUNE"], "_atc": "immunoglobulines humaines normales, pour administration intravasculaire"}),
+    ("Fibrinogène humain", [("1,5 g", "Poudre pour solution injectable", "IV", "flacon")], "MDS", "aucune", False, {"derive_sang": True, "prescription_restreinte": "reserve_hospitaliere", "_marques": ["CLOTTAFACT", "FIBRYGA", "RIASTAP"]}),
+    ("Complexe prothrombinique humain", [("500 UI", "Poudre pour solution injectable", "IV", "flacon")], "MDS", "aucune", False, {"derive_sang": True, "prescription_restreinte": "reserve_hospitaliere", "_marques": ["OCTAPLEX", "KANOKAD", "CONFIDEX"]}),
     ("Haloperidol", [("5 mg/1 mL", "Solution injectable", "IM", "ampoule")], "NEURO", "liste_I", False, {}),
     ("Oxazépam", [("10 mg", "Comprimé", "Orale", "comprimé")], "NEURO", "liste_I", False, {}),
     ("Zopiclone", [("7,5 mg", "Comprimé", "Orale", "comprimé")], "NEURO", "liste_I", False, {}),
     ("Lévétiracétam", [("500 mg", "Comprimé", "Orale", "comprimé")], "NEURO", "liste_I", False, {}),
-    ("Salbutamol", [("5 mg/2,5 mL", "Solution pour inhalation", "Inhalée", "récipient unidose")], "RESPI", "liste_II", False, {}),
-    ("Ipratropium", [("0,5 mg/2 mL", "Solution pour inhalation", "Inhalée", "récipient unidose")], "RESPI", "liste_II", False, {}),
+    ("Salbutamol", [("5 mg/2,5 mL", "Solution pour inhalation", "Inhalée", "récipient unidose")], "RESPI", "liste_II", False, {"_marques": ["SALBUTAMOL", "VENTOLINE"]}),
+    ("Ipratropium", [("0,5 mg/2 mL", "Solution pour inhalation", "Inhalée", "récipient unidose")], "RESPI", "liste_II", False, {"_marques": ["IPRATROPIUM", "ATROVENT"]}),
     ("Méthotrexate", [("25 mg/1 mL", "Solution injectable", "SC", "seringue")], "CYTO", "liste_I", True, {"cytotoxique": True}),
     ("Bléomycine", [("15 000 UI", "Poudre pour solution injectable", "IV", "flacon")], "CYTO", "liste_I", True, {"cytotoxique": True, "conservation": "refrigere", "prescription_restreinte": "reserve_hospitaliere"}),
 ]
@@ -248,7 +255,7 @@ FAMILLES = {
            ("SONDES", "Sondes et drainage"), ("PROT", "Gants et protection"), ("SUTURE", "Suture et instruments à usage unique"),
            ("BLOC", "Consommables de bloc")],
     "dmi": [("HANCHE", "Prothèses de hanche"), ("GENOU", "Prothèses de genou"), ("OSTEO", "Ostéosynthèse"),
-            ("CARDIO", "Implants cardiovasculaires"), ("VISC", "Implants viscéraux"), ("URO", "Implants urologiques")],
+            ("CARDIO", "Stimulation cardiaque"), ("VASC", "Endoprothèses vasculaires"), ("LIGAM", "Ligaments et tendons")],
     "economat": [("SOLS", "Entretien des sols"), ("SURF", "Nettoyage et désinfection des surfaces"), ("DECHETS", "Sacs et déchets"),
                  ("PAPIER", "Papier et essuyage"), ("MAINS", "Hygiène des mains"), ("DROG", "Droguerie et petit matériel")],
 }
@@ -303,36 +310,15 @@ def dm_liste():
     return l[:100]
 
 
-def dmi_liste():
-    l = []
-    for t in range(1, 11):
-        l.append((f"Tige fémorale cimentée taille {t}", "HANCHE"))
-    for d in range(44, 62, 2):
-        l.append((f"Cotyle sans ciment diamètre {d}", "HANCHE"))
-    for d in ["28", "32", "36"]:
-        for c in ["court", "moyen", "long"]:
-            l.append((f"Tête fémorale céramique {d} mm col {c}", "HANCHE"))
-    for d in ["28", "32", "36"]:
-        l.append((f"Insert polyéthylène {d} mm", "HANCHE"))
-    for t in range(1, 9):
-        l.append((f"Composant fémoral de genou taille {t}", "GENOU"))
-        l.append((f"Embase tibiale taille {t}", "GENOU"))
-    for e in ["9", "11", "13"]:
-        l.append((f"Insert tibial polyéthylène épaisseur {e} mm", "GENOU"))
-    for lg in range(10, 62, 5):
-        l.append((f"Vis corticale 3,5 mm longueur {lg} mm", "OSTEO"))
-    for t in range(4, 13):
-        l.append((f"Plaque verrouillée radius distal {t} trous", "OSTEO"))
-    for d in ["2,5", "3,0", "3,5", "4,0"]:
-        for lg in ["12", "18", "24"]:
-            l.append((f"Stent coronaire actif {d} x {lg} mm", "CARDIO"))
-    for x in ["Stimulateur cardiaque double chambre", "Sonde de stimulation auriculaire", "Sonde de stimulation ventriculaire"]:
-        l.append((x, "CARDIO"))
-    for t in ["10 x 15 cm", "15 x 15 cm", "30 x 30 cm"]:
-        l.append((f"Prothèse pariétale {t}", "VISC"))
-    for x in ["Sonde double J CH6", "Sonde double J CH7", "Bandelette sous-urétrale", "Implant de neuromodulation sacrée"]:
-        l.append((x, "URO"))
-    return l[:100]
+# DMI : mots cherchés dans la LPP et nombre de codes (chez autant de fabricants) par famille.
+DMI_LPP = {
+    "HANCHE": [("hanche tige cimentee", 3), ("hanche cotyle", 3), ("hanche tete ceramique", 3), ("hanche insert", 2)],
+    "GENOU": [("genou implant femoral", 3), ("genou embase", 3), ("genou insert tibial", 2)],
+    "OSTEO": [("osteosynthese vis", 3), ("osteosynthese plaque", 3)],
+    "CARDIO": [("stimulateur cardiaque double chambre", 2), ("sondes stimulation", 2)],
+    "VASC": [("endoprothese aortique", 2)],
+    "LIGAM": [("ligament artificiel", 2), ("implant tendineux", 1)],
+}
 
 
 def economat_liste():
@@ -382,13 +368,33 @@ def modifier(entite, ident, corps):
         raise SystemExit(f"{entite}/{ident} {corps} : {e.read().decode('utf-8')}")
 
 
-def article_med(ref, fam):
-    """Médicaments d'un référentiel (une centaine, à partir des DCI et de leurs présentations)."""
-    out = []
+def catalogue_med():
+    """Présentations réelles (BDPM) des DCI de la liste, une seule fois pour tout le groupe ; une DCI
+    introuvable dans les référentiels importés est écartée (rien d'inventé)."""
+    deja, labos, out, manquants = set(), set(), [], []
     for dci, variantes, famille, liste, risque, options in MEDICAMENTS:
+        opts = dict(options)
+        marques, libelle_atc = opts.pop("_marques", None), opts.pop("_atc", None)
         for dosage, forme, voie, unite in variantes:
+            p = produits_reels.medicament(dci, dosage, forme, marques, labos, deja, libelle_atc)
+            if not p:
+                manquants.append(f"{dci} {dosage} {forme.lower()}")
+                continue
+            if p["laboratoire_titulaire"]:
+                labos.add(p["laboratoire_titulaire"].upper())
+            out.append((dci, forme, voie, unite, famille, liste, risque, opts, p))
+    if manquants:
+        print(f"  {len(manquants)} présentations sans équivalent dans la BDPM importée : {', '.join(manquants)}")
+    return out
+
+
+def article_med(ref, fam, catalogue):
+    """Médicaments d'un référentiel : les présentations réelles du catalogue."""
+    out = []
+    for dci, forme, voie, unite, famille, liste, risque, options, p in catalogue:
+        if True:
             corps = {"referentiel_id": ref["id"], "nature": "medicament", "famille_id": fam["medicament"][famille]["id"],
-                     "designation": f"{dci} {dosage} {forme.lower()}", "dci": dci, "dosage": dosage, "forme": forme,
+                     **{k: v for k, v in p.items() if v is not None}, "dci": dci, "forme": forme,
                      "voie_administration": voie, "unite_stock": unite, "unite_delivrance": unite, "liste": liste,
                      "a_risque": risque, "lot_entree": "obligatoire", "peremption_entree": "obligatoire",
                      "lot_sortie": "obligatoire" if liste in ("stupefiant", "assimile_stupefiant") else "facultatif",
@@ -403,19 +409,22 @@ def article_med(ref, fam):
 def article_dm(ref, fam, liste):
     return [creer("article", {"referentiel_id": ref["id"], "nature": "dm", "famille_id": fam["dm"][f]["id"],
                               "designation": nom, "sterile": sterile, "usage_unique": True, "unite_stock": unite,
+                              **({"lpp": l["code"]} if (l := produits_reels.lpp_generique(nom)) else {}),
                               "classe_dm": "IIa" if f in ("INJ", "PERF", "SONDES") else ("Is" if sterile else "I"),
                               "lot_entree": "obligatoire" if sterile else "facultatif",
                               "peremption_entree": "obligatoire" if sterile else "sans_objet"})
             for nom, f, sterile, unite in liste]
 
 
-def article_dmi(ref, fam):
+def article_dmi(ref, fam, catalogue):
+    """DMI d'un référentiel : codes LPP réels en sus, désignés par leur libellé LPP."""
     return [creer("article", {"referentiel_id": ref["id"], "nature": "dmi", "famille_id": fam["dmi"][f]["id"],
-                              "designation": nom, "sterile": True, "usage_unique": True,
-                              "classe_dm": "III" if f in ("CARDIO", "HANCHE", "GENOU") else "IIb",
+                              "designation": r["libelle"], "lpp": r["code"], "laboratoire_titulaire": fab,
+                              "sterile": True, "usage_unique": True,
+                              "classe_dm": "III" if f in ("CARDIO", "HANCHE", "GENOU", "VASC") else "IIb",
                               "unite_stock": "unité", "lot_entree": "obligatoire", "lot_sortie": "obligatoire",
                               "serie_entree": "obligatoire", "serie_sortie": "obligatoire", "peremption_entree": "obligatoire"})
-            for nom, f in dmi_liste()]
+            for f, r, fab in catalogue]
 
 
 def article_eco(ref, fam):
@@ -425,22 +434,33 @@ def article_eco(ref, fam):
             for nom, f in economat_liste()]
 
 
-def prix(a, contenu, f):
-    """Prix fournisseurs d'un article, pour tout le groupe."""
+def prix(a, contenu, f, tarifs):
+    """Prix fournisseurs d'essai d'un article, pour tout le groupe ; sous le tarif de responsabilité
+    quand le produit est pris en charge en sus."""
+    plafond = tarifs.get(a.get("ucd7") or a.get("lpp"))
     if contenu == "med":
-        creer("article_fournisseur", {"article_id": a["id"], "fournisseur_id": hasard.choice(f["labos"])["id"], "rang": 1,
-                                      "prix_unitaire_ht": round(hasard.uniform(0.05, 40), 4), "taux_tva": 2.1})
+        labo = f["par_nom"].get((a.get("laboratoire_titulaire") or "").upper()) or hasard.choice(f["labos"])
+        p1 = round(plafond * hasard.uniform(0.85, 0.99), 2) if plafond else round(hasard.uniform(0.05, 40), 4)
+        creer("article_fournisseur", {"article_id": a["id"], "fournisseur_id": labo["id"], "rang": 1,
+                                      "prix_unitaire_ht": p1, "taux_tva": 2.1})
+        # Le grossiste revend un peu plus cher que le laboratoire.
         creer("article_fournisseur", {"article_id": a["id"], "fournisseur_id": hasard.choice(f["grossistes"])["id"], "rang": 2,
-                                      "prix_unitaire_ht": round(hasard.uniform(0.05, 45), 4), "taux_tva": 2.1})
+                                      "prix_unitaire_ht": round(p1 * hasard.uniform(1.0, 1.08), 4), "taux_tva": 2.1})
+    elif contenu == "dmi":  # avant les DM : "dmi" commence aussi par "dm"
+        creer("article_fournisseur", {"article_id": a["id"], "fournisseur_id": f["par_nom"][a["laboratoire_titulaire"].upper()]["id"],
+                                      "rang": 1, "prix_unitaire_ht": round((plafond or 500) * hasard.uniform(0.85, 0.99), 2),
+                                      "taux_tva": 5.5})
     elif contenu.startswith("dm"):
         creer("article_fournisseur", {"article_id": a["id"], "fournisseur_id": hasard.choice(f["dm"])["id"], "rang": 1,
                                       "prix_unitaire_ht": round(hasard.uniform(0.02, 15), 4), "taux_tva": 20})
-    elif contenu == "dmi":
-        creer("article_fournisseur", {"article_id": a["id"], "fournisseur_id": hasard.choice(f["dmi"])["id"], "rang": 1,
-                                      "prix_unitaire_ht": round(hasard.uniform(80, 4500), 2), "taux_tva": 5.5})
     else:
         creer("article_fournisseur", {"article_id": a["id"], "fournisseur_id": hasard.choice(f["eco"])["id"], "rang": 1,
                                       "prix_unitaire_ht": round(hasard.uniform(0.5, 60), 4), "taux_tva": 20})
+
+
+def ucd_en_sus(ucd7):
+    l = [r for r in produits_reels.cherche("ucd", ucd7, 5) if r["ucd7"] == ucd7]
+    return float(l[0]["prix_ht"]) if l and l[0].get("prix_ht") and "M" in (l[0].get("listes") or "") else None
 
 
 def societes_officielles():
@@ -464,17 +484,29 @@ def societes_officielles():
 def charger(config):
     t0 = time.time()
 
-    # Laboratoires et fabricants : vrais noms des référentiels officiels s'ils sont importés (titulaires
-    # d'AMM, fabricants LPP), sinon noms d'essai. Grossistes, hygiène, centrales : pas de source officielle.
-    vrais_labos, vrais_dm, vrais_dmi = societes_officielles()
-    noms = lambda vrais, essai, n: (vrais + [f"{essai} {i}" for i in range(1, n + 1)])[:n]
+    # Produits réels des référentiels officiels importés : présentations BDPM, DMI de la LPP.
+    print("Choix des produits réels dans les référentiels importés…")
+    cat_med = catalogue_med()
+    cat_dmi = produits_reels.dmi(DMI_LPP)
+    tarifs = {**{p["ucd7"]: t for *_, p in cat_med if p.get("ucd7") and (t := ucd_en_sus(p["ucd7"]))},
+              **{r["code"]: r["tarif"] for _, r, _ in cat_dmi}}
+    if not cat_med:
+        raise SystemExit("Aucun médicament : importez d'abord les référentiels officiels (outils/import_officiel.py).")
+
+    # Fournisseurs : titulaires d'AMM et fabricants de ces produits ; fabricants de DM de la LPP (titre 1).
+    # Grossistes, hygiène, centrales : pas de source officielle, noms d'essai.
+    _, vrais_dm, _ = societes_officielles()
+    titulaires = sorted({p["laboratoire_titulaire"] for *_, p in cat_med if p["laboratoire_titulaire"]})
+    fabricants = sorted({fab for *_, fab in cat_dmi})
     fourn = {
-        "labos": [creer("fournisseur", {"raison_sociale": nom, "type": "laboratoire"}) for nom in noms(vrais_labos, "Laboratoire Test", 10)],
+        "labos": [creer("fournisseur", {"raison_sociale": nom, "type": "laboratoire"}) for nom in titulaires],
         "grossistes": [creer("fournisseur", {"raison_sociale": f"Grossiste-répartiteur Test {i}", "type": "grossiste"}) for i in (1, 2)],
-        "dm": [creer("fournisseur", {"raison_sociale": nom, "type": "fournisseur"}) for nom in noms(vrais_dm, "Fournisseur DM Test", 5)],
-        "dmi": [creer("fournisseur", {"raison_sociale": nom, "type": "fournisseur"}) for nom in noms(vrais_dmi, "Fabricant implants Test", 5)],
+        "dm": [creer("fournisseur", {"raison_sociale": nom, "type": "fournisseur"})
+               for nom in (vrais_dm + [f"Fournisseur DM Test {i}" for i in range(1, 6)])[:5]],
+        "dmi": [creer("fournisseur", {"raison_sociale": nom, "type": "fournisseur"}) for nom in fabricants],
         "eco": [creer("fournisseur", {"raison_sociale": f"Fournisseur hygiène Test {i}", "type": "fournisseur"}) for i in range(1, 4)],
     }
+    fourn["par_nom"] = {x["raison_sociale"].upper(): x for k in ("labos", "dmi") for x in fourn[k]}
     for i in (1, 2):
         creer("fournisseur", {"raison_sociale": f"Centrale d'achat Test {i}", "type": "centrale"})
 
@@ -490,7 +522,7 @@ def charger(config):
         ref = refs[code] = creer("referentiel", {"abrege": code, "libelle": libelle,
                                                  "pui_gestionnaire_id": puis[gestionnaire]["id"] if gestionnaire else None})
         if contenu == "med":
-            lot = article_med(ref, fam)
+            lot = article_med(ref, fam, cat_med)
         elif contenu == "dm":
             lot = article_dm(ref, fam, dm_liste())
         elif contenu == "dm_courant":
@@ -498,12 +530,12 @@ def charger(config):
         elif contenu == "dm_local":
             lot = article_dm(ref, fam, DM_LOCAUX)
         elif contenu == "dmi":
-            lot = article_dmi(ref, fam)
+            lot = article_dmi(ref, fam, cat_dmi)
         else:
             lot = article_eco(ref, fam)
         articles[code] = lot
         for a in lot:
-            prix(a, contenu, fourn)
+            prix(a, contenu, fourn, tarifs)
 
     sieges = {}  # PUI -> magasins du siège, par rôle (sources des dépôts des autres sites)
 

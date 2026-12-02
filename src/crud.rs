@@ -204,7 +204,8 @@ pub async fn lister(
         let textes: Vec<String> = e
             .champs
             .iter()
-            .filter(|c| matches!(c.genre, Genre::Texte))
+            // Les champs déduits n'existent pas dans la table : ils ne servent pas à la recherche.
+            .filter(|c| matches!(c.genre, Genre::Texte) && c.derive.is_empty())
             .map(|c| format!("t.{}", c.col))
             .collect();
         vals.push(q.trim().to_string());

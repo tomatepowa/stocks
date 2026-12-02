@@ -1,0 +1,253 @@
+// Réception d'un colis : un fournisseur, un bon de livraison, un magasin d'arrivée et autant de lignes
+// (article, quantité, lot, péremption, prix, emplacement) que de références dans le colis.
+// Tout est enregistré d'un coup (POST /api/reception) : si une ligne est refusée, rien n'est reçu.
+"use strict";
+
+async function pageReception() {
+  etat.modifie = false;
+  const r = (etat.reception ??= { magasin: "", fournisseur: "" });
+  $("#page").innerHTML = `
+    <div class="tete-liste"><h1>Réception d'un colis</h1>
+      <span class="compte">Plusieurs références d'un même bon de livraison, enregistrées ensemble</span></div>
+    <form id="rc-form" class="rc" novalidate autocomplete="off">
+      <div class="ligne-champs rc-tete">
+        <label class="filtre"><span>Magasin d'arrivée *</span>${await comboHtml("magasin_destination_id", "magasin", r.magasin, { placeholder: "PUI, économat…" })}</label>
+        <label class="filtre"><span>Fournisseur</span>${await comboHtml("fournisseur_id", "fournisseur", r.fournisseur, { placeholder: "Proposé par le premier article" })}</label>
+        <label class="filtre"><span>Bon de livraison</span><input type="text" name="document" placeholder="N° du BL"></label>
+      </div>
+      <div class="tableau"><table class="rc-lignes"><thead><tr><th>Article</th><th>Quantité</th><th>Lot</th><th>Péremption</th>
+        <th>N° de série</th><th>Prix HT</th><th>Emplacement</th><th class="num">Montant HT</th><th></th></tr></thead>
+        <tbody></tbody>
+        <tfoot><tr><td colspan="7"><button type="button" id="rc-ajouter">+ Ajouter une ligne</button>
+          <span class="discret">Entrée dans la dernière case ajoute aussi une ligne.</span></td>
+          <td class="num" id="rc-total"></td><td></td></tr></tfoot></table></div>
+      <div class="actions"><button type="submit" class="principal" id="rc-enregistrer">Réceptionner le colis</button>
+        <button type="button" id="rc-vider">Vider</button><span id="rc-message"></span></div>
+    </form>
+    <div id="rc-resultat"></div>`;
+  const form = $("#rc-form");
+  const corps = $("tbody", form);
+  for (const div of $$(".rc-tete .combo", form)) {
+    activerCombo(div, () => ({ actif: "true" }), (id) => {
+      r[div.dataset.col === "magasin_destination_id" ? "magasin" : "fournisseur"] = id;
+      // Un emplacement n'a de sens que dans son magasin.
+      if (div.dataset.col === "magasin_destination_id") for (const tr of $$("tr", corps)) remplirCombo("emplacement_destination_id", "", "", tr);
+    });
+  }
+  form.addEventListener("input", () => { etat.modifie = lignesReception(form).length > 0; totalReception(form); });
+  $("#rc-ajouter").addEventListener("click", () => ajouterLigneReception(form).then((tr) => $(".combo-texte", tr).focus()));
+  $("#rc-vider").addEventListener("click", () => {
+    if (lignesReception(form).length && !confirm("Effacer toutes les lignes du colis ?")) return;
+    corps.innerHTML = ""; etat.modifie = false; ajouterLigneReception(form); totalReception(form);
+  });
+  form.addEventListener("submit", (ev) => { ev.preventDefault(); enregistrerReception(form); });
+  activerScanReception(form);
+  await ajouterLigneReception(form);
+  $(".scan-barre input").focus();
+}
+
+/** Ligne vide ? (ni article ni quantité) */
+const ligneVide = (tr) => !$("input[name=article_id]", tr).value && !$("[name=quantite]", tr).value;
+const lignesReception = (form) => $$("tbody tr", form).filter((tr) => !ligneVide(tr));
+
+/** Ajoute une ligne au colis ; `init` : { article, libelle, quantite, unite, lot, peremption, serie, gtin, iud }. */
+async function ajouterLigneReception(form, init = {}) {
+  const tr = document.createElement("tr");
+  tr.innerHTML = `
+    <td class="rc-article">${await comboHtml("article_id", "article", init.article, { placeholder: "Article…" })}</td>
+    <td class="rc-qte"><input type="number" name="quantite" placeholder="Qté" min="0" step="any" value="${esc(init.quantite ?? "")}">
+      <select name="unite" title="Unité de la quantité et du prix"><option value="stock">unité</option></select></td>
+    <td><input type="text" name="lot" placeholder="Lot" value="${esc(init.lot || "")}"><datalist></datalist></td>
+    <td><input type="date" name="peremption" title="Péremption" value="${esc(init.peremption || "")}"></td>
+    <td><input type="text" name="numero_serie" placeholder="N° de série" value="${esc(init.serie || "")}"></td>
+    <td><input type="number" name="prix" min="0" step="any" placeholder="Prix HT €"></td>
+    <td class="rc-emplacement">${await comboHtml("emplacement_destination_id", "emplacement", "", { placeholder: "Emplacement…" })}</td>
+    <td class="num rc-montant"></td>
+    <td><button type="button" class="discret icone" title="Retirer cette ligne">✕</button></td>`;
+  tr.dataset.gtin = init.gtin || "";
+  tr.dataset.iud = init.iud || "";
+  $("tbody", form).appendChild(tr);
+  const magasin = () => form.elements.magasin_destination_id.value;
+  activerCombo($(".rc-article .combo", tr), () => (magasin() ? { actif: "true", _utilisable_magasin: magasin() } : { actif: "true" }),
+    () => { tr.dataset.gtin = ""; tr.dataset.iud = ""; preparerLigneReception(form, tr); });
+  activerCombo($(".rc-emplacement .combo", tr), () => (magasin() ? { magasin_id: magasin(), actif: "true" } : { actif: "true" }));
+  $("button", tr.lastElementChild).addEventListener("click", () => {
+    tr.remove();
+    if (!$$("tbody tr", form).length) ajouterLigneReception(form);
+    form.dispatchEvent(new Event("input"));
+  });
+  // Lot connu de l'article : sa péremption est reprise.
+  const lot = $("[name=lot]", tr), per = $("[name=peremption]", tr);
+  lot.addEventListener("input", () => {
+    const memes = (tr._lots || []).filter((l) => l.lot === lot.value.trim());
+    const l = memes.length === 1 ? memes[0] : null;
+    per.readOnly = !!(l && l.peremption);
+    per.title = per.readOnly ? "Lot déjà connu : sa péremption est reprise" : "";
+    if (per.readOnly) per.value = l.peremption;
+  });
+  // Changer d'unité convertit le prix déjà saisi.
+  const unite = $("[name=unite]", tr), prix = $("[name=prix]", tr);
+  unite.addEventListener("change", () => {
+    const coef = Number(tr.dataset.coef || 1);
+    if (prix.value) prix.value = +(unite.value === "achat" ? Number(prix.value) * coef : Number(prix.value) / coef).toFixed(4);
+    totalReception(form);
+  });
+  // Entrée dans l'emplacement (dernière case) : ligne suivante.
+  $(".rc-emplacement .combo-texte", tr).addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && $(".rc-emplacement .combo-liste", tr).hidden) {
+      ev.preventDefault();
+      ajouterLigneReception(form).then((n) => $(".combo-texte", n).focus());
+    }
+  });
+  for (const el of $$("input:not([type=hidden])", tr)) {
+    el.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !el.classList.contains("combo-texte")) ev.preventDefault(); });
+  }
+  if (init.article) await preparerLigneReception(form, tr, init.unite);
+  return tr;
+}
+
+/** Article choisi : unités, lots connus, prix du fournisseur et emplacement habituel dans le magasin. */
+async function preparerLigneReception(form, tr, uniteVoulue) {
+  const article = $("input[name=article_id]", tr).value;
+  const unite = $("[name=unite]", tr), prix = $("[name=prix]", tr);
+  tr._lots = [];
+  if (!article) { unite.innerHTML = `<option value="stock">unité</option>`; return; }
+  const magasin = form.elements.magasin_destination_id.value;
+  const [a, lots] = await Promise.all([api(`/api/e/article/${article}`), api(`/api/e/lot?article_id=${article}&limit=500`)]);
+  const coef = Number(a.coef_achat_stock || 1), us = a.unite_stock || "unité", ua = a.unite_achat || "unité d'achat";
+  tr.dataset.coef = coef;
+  unite.innerHTML = coef !== 1
+    ? `<option value="achat">${esc(ua)} (× ${nf.format(coef)})</option><option value="stock">${esc(us)}</option>`
+    : `<option value="stock">${esc(us)}</option>`;
+  unite.value = uniteVoulue && (coef !== 1 || uniteVoulue === "stock") ? uniteVoulue : coef !== 1 ? "achat" : "stock";
+  tr._lots = lots;
+  const dl = $("datalist", tr);
+  dl.id = dl.id || `rc-lots-${Math.random().toString(36).slice(2)}`;
+  $("[name=lot]", tr).setAttribute("list", dl.id);
+  dl.innerHTML = lots.map((l) => `<option value="${esc(l.lot)}">${l.peremption ? `périme le ${afficher({ genre: "date" }, l.peremption)}` : ""}</option>`).join("");
+  $("[name=lot]", tr).dispatchEvent(new Event("input"));
+
+  // Prix : celui du fournisseur du colis, sinon du fournisseur principal (qui devient celui du colis).
+  const fournisseur = form.elements.fournisseur_id.value;
+  const etab = magasin ? (await api(`/api/e/magasin/${magasin}`)).etablissement_id : null;
+  const tarifs = await api(`/api/e/article_fournisseur?article_id=${article}&actif=true&limit=50${fournisseur ? `&fournisseur_id=${fournisseur}` : "&rang=1"}`);
+  const t = tarifs.find((x) => x.etablissement_id === etab) || tarifs.find((x) => !x.etablissement_id) || tarifs[0];
+  if (t && !fournisseur) {
+    remplirCombo("fournisseur_id", t.fournisseur_id, t._l_fournisseur_id, form);
+    etat.reception.fournisseur = t.fournisseur_id;
+  }
+  if (t && t.prix_unitaire_ht !== null && !prix.value) {
+    prix.value = +(Number(t.prix_unitaire_ht) * (unite.value === "achat" ? coef : 1)).toFixed(4);
+  }
+  if (magasin && !$("input[name=emplacement_destination_id]", tr).value) {
+    const am = (await api(`/api/e/article_magasin?article_id=${article}&magasin_id=${magasin}&limit=1`))[0];
+    if (am && am.emplacement_principal_id) remplirCombo("emplacement_destination_id", am.emplacement_principal_id, await etiquette("emplacement", am.emplacement_principal_id), tr);
+  }
+  totalReception(form);
+}
+
+function totalReception(form) {
+  let total = 0, n = 0;
+  for (const tr of $$("tbody tr", form)) {
+    const q = Number($("[name=quantite]", tr).value || 0), p = Number($("[name=prix]", tr).value || 0);
+    $(".rc-montant", tr).textContent = q && p ? `${nf.format(+(q * p).toFixed(2))} €` : "";
+    total += q * p;
+    if (!ligneVide(tr)) n++;
+  }
+  $("#rc-total").innerHTML = n ? `<strong>${nf.format(+total.toFixed(2))} €</strong><br><span class="discret">${n} ligne${n > 1 ? "s" : ""}</span>` : "";
+  $("#rc-enregistrer").textContent = n > 1 ? `Réceptionner les ${n} lignes` : "Réceptionner le colis";
+}
+
+async function enregistrerReception(form) {
+  const zone = $("#rc-message");
+  const lignes = lignesReception(form).map((tr) => {
+    const v = (n) => { const el = $(`[name=${n}]`, tr); return el ? el.value.trim() : ""; };
+    const achat = v("unite") === "achat";
+    return {
+      article_id: Number(v("article_id")) || null,
+      [achat ? "quantite_achat" : "quantite"]: v("quantite") || null,
+      [achat ? "prix_achat" : "prix_unitaire"]: v("prix") || null,
+      lot: v("lot"), peremption: v("peremption"), numero_serie: v("numero_serie"),
+      gtin: tr.dataset.gtin, iud: tr.dataset.iud,
+      emplacement_destination_id: Number(v("emplacement_destination_id")) || null,
+    };
+  });
+  for (const tr of $$("tbody tr", form)) tr.classList.remove("rc-erreur");
+  if (!lignes.length) { zone.innerHTML = `<span class="message erreur">Le colis ne contient aucune ligne.</span>`; return; }
+  const corps = {
+    magasin_destination_id: Number(form.elements.magasin_destination_id.value) || null,
+    fournisseur_id: Number(form.elements.fournisseur_id.value) || null,
+    document: form.elements.document.value,
+    lignes,
+  };
+  zone.innerHTML = `<span class="discret">Enregistrement…</span>`;
+  try {
+    const faits = await api("/api/reception", { method: "POST", body: JSON.stringify(corps) });
+    const total = faits.reduce((s, m) => s + Number(m.quantite) * Number(m.prix_unitaire || 0), 0);
+    $("#rc-resultat").innerHTML = `<div class="prix-connus"><div class="prix-connus-tete"><strong>Colis réceptionné${corps.document ? ` : BL ${esc(corps.document)}` : ""}</strong>
+      <span class="compte">${faits.length} mouvement${faits.length > 1 ? "s" : ""}, ${nf.format(+total.toFixed(2))} € HT</span></div>
+      <table><thead><tr><th>Mouvement</th><th>Article</th><th>Lot</th><th>Péremption</th><th class="num">Quantité</th><th class="num">Prix unitaire HT</th></tr></thead><tbody>
+      ${faits.map((m) => `<tr><td><a href="#mouvement/${m.id}">n° ${m.id}</a></td><td>${esc(m._article)}</td><td>${esc(m.lot || "")}</td>
+        <td>${m.peremption ? afficher({ genre: "date" }, m.peremption) : ""}</td><td class="num">${nf.format(Number(m.quantite))}</td>
+        <td class="num">${m.prix_unitaire !== null ? nf.format(Number(m.prix_unitaire)) : ""}</td></tr>`).join("")}</tbody></table></div>`;
+    zone.innerHTML = "";
+    // Colis suivant : même magasin et même fournisseur, nouveau BL.
+    $("tbody", form).innerHTML = "";
+    form.elements.document.value = "";
+    etat.modifie = false;
+    await ajouterLigneReception(form);
+    totalReception(form);
+    $(".scan-barre input").focus();
+  } catch (err) {
+    // « Ligne 3 (…) : … » : la ligne en cause est signalée.
+    const n = Number((/^Ligne (\d+)/.exec(err.message) || [])[1]);
+    if (n) { const tr = lignesReception(form)[n - 1]; if (tr) { tr.classList.add("rc-erreur"); tr.scrollIntoView({ block: "center" }); } }
+    zone.innerHTML = `<span class="message erreur">${esc(err.message)}</span>`;
+  }
+}
+
+/** Scan dans le colis : un code déjà lu (même article, même lot) ajoute sa quantité à la ligne ;
+ *  sinon une nouvelle ligne (ou la ligne vide en bas). */
+function activerScanReception(form) {
+  form.insertAdjacentHTML("beforebegin", `<div class="scan-barre"><label for="rc-scan">Scanner</label>
+    <input type="text" id="rc-scan" placeholder="Code-barres, EAN, CIP ou DataMatrix — Entrée ; chaque boîte scannée s'ajoute au colis" autocomplete="off">
+    <span class="scan-message"></span></div>`);
+  const entree = $("#rc-scan"), msg = $(".scan-message", entree.parentElement);
+  const dire = (t, genre = "") => { msg.className = `scan-message ${genre}`; msg.textContent = t; };
+  entree.addEventListener("keydown", async (ev) => {
+    if (ev.key !== "Enter") return;
+    ev.preventDefault();
+    dire("");
+    const lu = lireCodeScanne(entree.value);
+    if (!lu.code) return;
+    const magasin = form.elements.magasin_destination_id.value;
+    let articles = await api(`/api/codes/trouver?code=${encodeURIComponent(lu.code)}${magasin ? `&magasin_id=${magasin}` : ""}`);
+    if (!articles.length && magasin) articles = await api(`/api/codes/trouver?code=${encodeURIComponent(lu.code)}`);
+    if (!articles.length) { dire(`Code ${lu.code} : aucun article ne le porte. Ajoutez-le sur la fiche article (onglet Codes-barres).`, "erreur"); entree.select(); return; }
+    let a = articles[0];
+    if (articles.length > 1) {
+      const choix = prompt(`Ce code est porté par plusieurs articles :\n${articles.map((x, i) => `${i + 1}. ${x.etiquette} (${x.referentiel})`).join("\n")}\nNuméro de l'article :`, "1");
+      a = articles[Number(choix) - 1];
+      if (!a) return;
+    }
+    const q = lu.serie ? 1 : Number(a.quantite || 1);
+    const meme = !lu.serie && $$("tbody tr", form).find((tr) => $("input[name=article_id]", tr).value === String(a.id)
+      && $("[name=lot]", tr).value.trim() === (lu.lot || "") && !$("[name=numero_serie]", tr).value && $("[name=unite]", tr).value === "stock");
+    let tr;
+    if (meme) {
+      tr = meme;
+      const el = $("[name=quantite]", tr);
+      el.value = +(Number(el.value || 0) + q).toFixed(3);
+    } else {
+      const init = { article: a.id, quantite: q, unite: "stock", lot: lu.lot, peremption: lu.peremption, serie: lu.serie, gtin: lu.gtin, iud: lu.gs1 };
+      const vides = $$("tbody tr", form).filter(ligneVide);
+      tr = await ajouterLigneReception(form, init);
+      for (const v of vides) v.remove();
+      if (lu.peremption) $("[name=peremption]", tr).value = lu.peremption;
+    }
+    tr.classList.remove("rc-flash"); void tr.offsetWidth; tr.classList.add("rc-flash");
+    dire(`${a.code} – ${a.designation}${lu.lot ? ` · lot ${lu.lot}` : ""}${lu.peremption ? ` · périme le ${afficher({ genre: "date" }, lu.peremption)}` : ""}${meme ? ` · ${$("[name=quantite]", tr).value} au total` : ""}`, "ok");
+    form.dispatchEvent(new Event("input"));
+    entree.value = "";
+  });
+}

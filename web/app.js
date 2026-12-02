@@ -247,6 +247,7 @@ function dessinerMenu() {
   }
   if (groupes.has("Paramètres")) groupes.get("Paramètres").unshift({ nom: "parametres", pluriel: "Back-office" });
   if (groupes.has("Achats")) groupes.get("Achats").push({ nom: "societes", pluriel: "Sociétés des référentiels" });
+  if (groupes.has("Stock")) groupes.get("Stock").unshift({ nom: "reception", pluriel: "Réception d'un colis" });
   groupes.set("Outils", [{ nom: "vue_stock", pluriel: "Vue du stock" }, { nom: "plan", pluriel: "Plan de la structure" }, { nom: "registre", pluriel: "Registre des stupéfiants" }, { nom: "rappel", pluriel: "Rappel de lot" }, { nom: "codes", pluriel: "Vue unifiée des codes" },
     { nom: "cessions", pluriel: "Cessions entre établissements" }, { nom: "admin_pui", pluriel: "Administration de la PUI" },
     { nom: "import", pluriel: "Import de catalogues" }]);
@@ -301,7 +302,7 @@ function router() {
   const outils = { import: () => pageImport(), admin_pui: () => pageAdminPui(), registre: () => pageRegistre(),
     rappel: () => pageRappel(), cessions: () => pageCessions(), plan: () => pagePlan(),
     vue_stock: () => pageVueStock(), parametres: () => pageParametres(), codes: () => pageCodes(),
-    societes: () => pageSocietes() };
+    societes: () => pageSocietes(), reception: () => pageReception() };
   if (outils[nom]) {
     marquerMenu(nom);
     etat.fiche = null;
@@ -335,7 +336,7 @@ const optionsFiltre = (c) => (c.genre === "booleen" ? [["true", "Oui"], ["false"
 async function filtresHtml(e, m) {
   // Les filtres les plus utiles d'abord : colonnes, rattachements, pastilles, actif.
   const principal = (c) => c.liste || (c.genre === "ref" && c.requis) || c.badge || c.col === "actif";
-  const champs = [...filtrables(e).filter(principal), ...filtrables(e).filter((c) => !principal(c))];
+  const champs = [...filtrables(e).filter(principal), ...filtrables(e).filter((c) => !principal(c))].filter((c) => c.col !== "circuit");
   let html = "";
   for (const c of champs) {
     const actif = m.filtres[c.col] !== undefined;
@@ -357,12 +358,12 @@ async function dessinerPucesFiltres() {
   let html = "";
   for (const [col, v] of Object.entries(m.filtres)) {
     const c = e.champs.find((x) => x.col === col);
-    if (!c) continue;
+    if (!c || col === "circuit") continue;  // le circuit a ses onglets
     const lib = c.genre === "ref" ? await etiquette(c.extra, v) : afficher(c, c.genre === "booleen" ? v === "true" : v) || (v === "false" ? "Non" : v);
     html += `<span class="puce-filtre"><span>${esc(c.libelle)} :</span> ${esc(lib)}<button type="button" data-retirer="${col}" title="Retirer ce filtre">✕</button></span>`;
   }
   $("#puces-filtres").innerHTML = html;
-  const n = Object.keys(m.filtres).length;
+  const n = Object.keys(m.filtres).filter((k) => k !== "circuit").length;
   $("#bouton-filtres").textContent = n ? `Filtres (${n})` : "Filtres";
   $("#bouton-filtres").classList.toggle("actif", n > 0);
   for (const b of $$("[data-retirer]")) {
@@ -370,8 +371,20 @@ async function dessinerPucesFiltres() {
   }
 }
 
+/** Onglets des circuits (mouvements) : approvisionnement, distribution, interne, tous. */
+function ongletsCircuit(e, m) {
+  const c = e.champs.find((x) => x.col === "circuit" && x.genre === "choix");
+  if (!c) return "";
+  const onglets = [...c.extra, ["", "Tous"]];
+  return `<nav class="onglets-circuit" aria-label="${esc(c.libelle)}">${onglets.map(([k, lib]) =>
+    `<button type="button" data-circuit="${k}" class="${(m.filtres.circuit || "") === k ? "actif" : ""}">${esc(lib)}</button>`).join("")}
+    <span class="discret">${esc(c.aide)}</span></nav>`;
+}
+
 async function pageListe() {
   const e = etat.courant, m = memo(e);
+  // Les mouvements s'ouvrent sur le circuit d'approvisionnement.
+  if (!m.vu && e.champs.some((x) => x.col === "circuit")) { m.vu = true; m.filtres.circuit ??= "approvisionnement"; }
   etat.fiche = null;
   $("#page").innerHTML = `
     <div class="bandeau-type" style="--teinte: ${teinte(e)}">${pastille(e)}<div><strong>${esc(e.pluriel)}</strong>
@@ -382,11 +395,19 @@ async function pageListe() {
       <button type="button" id="bouton-filtres" class="filtres-bouton">Filtres</button>
       <span class="compte" id="compte"></span>
       <span class="espace"></span>
+      ${e.nom === "mouvement" ? `<a class="bouton" href="#reception" title="Plusieurs références d'un même bon de livraison">Réception d'un colis</a>` : ""}
       ${e.mode === "lecture" ? `<span class="compte">Calculé par la base</span>` : `<button type="button" class="principal" id="nouveau">Nouveau</button>`}
     </div>
+    ${ongletsCircuit(e, m)}
     <div class="puces-filtres" id="puces-filtres"></div>
     <div class="panneau-filtres" id="panneau-filtres"${m.panneau ? "" : " hidden"}>${await filtresHtml(e, m)}</div>
     <div id="liste"></div>`;
+  for (const b of $$("[data-circuit]")) {
+    b.addEventListener("click", () => {
+      if (b.dataset.circuit) m.filtres.circuit = b.dataset.circuit; else delete m.filtres.circuit;
+      pageListe();
+    });
+  }
 
   let minuterie;
   $("#recherche").addEventListener("input", (ev) => {
@@ -406,7 +427,14 @@ async function pageListe() {
     activerCombo(div, () => ({}), (valeur) => appliquerFiltre(col, valeur, div));
   }
   if ($("#nouveau")) $("#nouveau").addEventListener("click", () => {
-    const p = new URLSearchParams(m.filtres).toString();
+    const f = { ...m.filtres };
+    // Un circuit n'est pas un champ saisi : il propose le type de mouvement le plus courant.
+    if (f.circuit) {
+      if (!f.type) f.type = { approvisionnement: "reception", distribution: "sortie" }[f.circuit];
+      delete f.circuit;
+      if (!f.type) delete f.type;
+    }
+    const p = new URLSearchParams(f).toString();
     location.hash = `#${e.nom}/nouveau${p ? "?" + p : ""}`;
   });
   $("#recherche").focus();
@@ -1107,7 +1135,7 @@ async function champHtml(c, v, nouveau) {
     return `<div class="champ case" data-col="${c.col}"><label><input type="checkbox" name="${c.col}" ${v ? "checked" : ""}> ${esc(c.libelle)}${info}</label></div>`;
   }
   let input;
-  if (c.derive) {
+  if (c.derive && c.genre === "ref") {
     // Lien déduit (ex. établissement d'un emplacement) : en grisé, cliquable, jamais saisi.
     const lib = v ? await etiquette(c.extra, v) : "";
     return `<div class="champ derive" data-col="${c.col}"><label>${esc(c.libelle)}${info}</label>

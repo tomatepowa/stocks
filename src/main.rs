@@ -6,6 +6,7 @@
 mod crud;
 mod officiel;
 mod rapports;
+mod reception;
 mod referentiels;
 mod registre;
 mod schema;
@@ -62,6 +63,8 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("005_reception_directe", include_str!("../migrations/005_reception_directe.sql")),
     ("006_types_et_parametres", include_str!("../migrations/006_types_et_parametres.sql")),
     ("007_codes_et_referentiels_officiels", include_str!("../migrations/007_codes_et_referentiels_officiels.sql")),
+    ("008_cip_ucd", include_str!("../migrations/008_cip_ucd.sql")),
+    ("009_verrou_lot", include_str!("../migrations/009_verrou_lot.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {
@@ -114,6 +117,7 @@ async fn main() -> Result<()> {
         .route("/api/etablissement/{id}/referencer", post(crud::referencer))
         .route("/api/article/{id}/sources", get(referentiels::sources))
         .route("/api/article/{id}/reprendre", post(referentiels::reprendre))
+        .route("/api/reception", post(reception::recevoir))
         .route("/api/registre", get(registre::registre))
         .route("/api/rappel", get(rapports::rappel))
         .route("/api/cessions", get(rapports::cessions))
