@@ -1,5 +1,5 @@
 //! Réception d'un colis : plusieurs articles d'un même fournisseur, un même bon de livraison, reçus
-//! dans un même magasin. Toutes les lignes passent ensemble ou aucune (une seule transaction) :
+//! dans un magasin par défaut ou, ligne par ligne, dans un autre (frigo, économat…). Toutes les lignes passent ensemble ou aucune (une seule transaction) :
 //! un colis n'est jamais à moitié saisi.
 
 use std::sync::Arc;
@@ -19,7 +19,7 @@ const EN_TETE: &[&str] = &["magasin_destination_id", "fournisseur_id", "document
 /// Champs propres à une ligne du colis.
 const LIGNE: &[&str] = &[
     "article_id", "quantite", "quantite_achat", "lot", "gtin", "iud", "numero_serie", "peremption",
-    "prix_unitaire", "prix_achat", "emplacement_destination_id", "proprietaire_destination_id",
+    "prix_unitaire", "prix_achat", "magasin_destination_id", "emplacement_destination_id", "proprietaire_destination_id",
 ];
 
 /// Une chaîne vide devient nulle, les autres sont rognées.
@@ -45,9 +45,6 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
             commun.insert((*k).to_string(), v);
         }
     }
-    if !commun.contains_key("magasin_destination_id") {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "Champ obligatoire : Magasin d'arrivée".into()));
-    }
     let lignes = corps.get("lignes").and_then(Value::as_array).cloned().unwrap_or_default();
     if lignes.is_empty() {
         return Err(Erreur(StatusCode::BAD_REQUEST, "Le colis ne contient aucune ligne".into()));
@@ -72,6 +69,9 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
         if !m.contains_key("article_id") {
             return Err(Erreur(StatusCode::BAD_REQUEST, format!("Ligne {n} : article obligatoire")));
         }
+        if !m.contains_key("magasin_destination_id") {
+            return Err(Erreur(StatusCode::BAD_REQUEST, format!("Ligne {n} : magasin d'arrivée obligatoire")));
+        }
         if !m.contains_key("quantite") && !m.contains_key("quantite_achat") {
             return Err(Erreur(StatusCode::BAD_REQUEST, format!("Ligne {n} : quantité obligatoire")));
         }
@@ -79,7 +79,8 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
         let sql = format!(
             "insert into mouvement as t ({cols}) select {rcols} from json_populate_record(null::mouvement, $1::text::json) r
              returning (row_to_json(t)::jsonb || jsonb_build_object('_article',
-                 (select a.code || ' – ' || a.designation from article a where a.id = t.article_id)))::text",
+                 (select a.code || ' – ' || a.designation from article a where a.id = t.article_id),
+                 '_magasin', (select m.code || coalesce(' – ' || m.libelle, '') from magasin m where m.id = t.magasin_destination_id)))::text",
             cols = cols.join(", "),
             rcols = cols.iter().map(|c| format!("r.{c}")).collect::<Vec<_>>().join(", "),
         );

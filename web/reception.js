@@ -1,5 +1,6 @@
-// Réception d'un colis : un fournisseur, un bon de livraison, un magasin d'arrivée et autant de lignes
-// (article, quantité, lot, péremption, prix, emplacement) que de références dans le colis.
+// Réception d'un colis : un fournisseur, un bon de livraison, un magasin par défaut et autant de lignes
+// (article, quantité, lot, péremption, prix, magasin, emplacement) que de références dans le colis.
+// Chaque ligne peut arriver dans un autre magasin que celui par défaut (produits frigo, économat…).
 // Tout est enregistré d'un coup (POST /api/reception) : si une ligne est refusée, rien n'est reçu.
 "use strict";
 
@@ -11,12 +12,12 @@ async function pageReception() {
       <span class="compte">Plusieurs références d'un même bon de livraison, enregistrées ensemble</span></div>
     <form id="rc-form" class="rc" novalidate autocomplete="off">
       <div class="ligne-champs rc-tete">
-        <label class="filtre"><span>Magasin d'arrivée *</span>${await comboHtml("magasin_destination_id", "magasin", r.magasin, { placeholder: "PUI, économat…" })}</label>
+        <label class="filtre"><span title="Magasin proposé pour chaque ligne ; une ligne peut arriver ailleurs (frigo…)">Magasin par défaut *</span>${await comboHtml("magasin_destination_id", "magasin", r.magasin, { placeholder: "PUI, économat…" })}</label>
         <label class="filtre"><span>Fournisseur</span>${await comboHtml("fournisseur_id", "fournisseur", r.fournisseur, { placeholder: "Proposé par le premier article" })}</label>
         <label class="filtre"><span>Bon de livraison</span><input type="text" name="document" placeholder="N° du BL"></label>
       </div>
       <div class="tableau"><table class="rc-lignes"><thead><tr><th>Article</th><th>Quantité</th><th>Lot</th><th>Péremption</th>
-        <th>N° de série</th><th>Prix HT</th><th>Emplacement</th><th class="num">Montant HT</th><th></th></tr></thead>
+        <th>N° de série</th><th>Prix HT</th><th>Magasin · emplacement</th><th class="num">Montant HT</th><th></th></tr></thead>
         <tbody></tbody>
         <tfoot><tr><td colspan="7"><button type="button" id="rc-ajouter">+ Ajouter une ligne</button>
           <span class="discret">Entrée dans la dernière case ajoute aussi une ligne.</span></td>
@@ -30,8 +31,10 @@ async function pageReception() {
   for (const div of $$(".rc-tete .combo", form)) {
     activerCombo(div, () => ({ actif: "true" }), (id) => {
       r[div.dataset.col === "magasin_destination_id" ? "magasin" : "fournisseur"] = id;
-      // Un emplacement n'a de sens que dans son magasin.
-      if (div.dataset.col === "magasin_destination_id") for (const tr of $$("tr", corps)) remplirCombo("emplacement_destination_id", "", "", tr);
+      // Les lignes dont le magasin n'a pas été choisi à part suivent le magasin par défaut.
+      if (div.dataset.col === "magasin_destination_id") {
+        for (const tr of $$("tr", corps)) if (!tr.dataset.magasinChoisi) placerLigneReception(form, tr);
+      }
     });
   }
   form.addEventListener("input", () => { etat.modifie = lignesReception(form).length > 0; totalReception(form); });
@@ -61,16 +64,25 @@ async function ajouterLigneReception(form, init = {}) {
     <td><input type="date" name="peremption" title="Péremption" value="${esc(init.peremption || "")}"></td>
     <td><input type="text" name="numero_serie" placeholder="N° de série" value="${esc(init.serie || "")}"></td>
     <td><input type="number" name="prix" min="0" step="any" placeholder="Prix HT €"></td>
-    <td class="rc-emplacement">${await comboHtml("emplacement_destination_id", "emplacement", "", { placeholder: "Emplacement…" })}</td>
+    <td class="rc-emplacement"><div class="rc-magasin">${await comboHtml("ligne_magasin_id", "magasin", form.elements.magasin_destination_id.value, { placeholder: "Magasin…" })}</div>
+      ${await comboHtml("emplacement_destination_id", "emplacement", "", { placeholder: "Emplacement…" })}</td>
     <td class="num rc-montant"></td>
     <td><button type="button" class="discret icone" title="Retirer cette ligne">✕</button></td>`;
   tr.dataset.gtin = init.gtin || "";
   tr.dataset.iud = init.iud || "";
   $("tbody", form).appendChild(tr);
   const magasin = () => form.elements.magasin_destination_id.value;
+  const article = () => $("input[name=article_id]", tr).value;
   activerCombo($(".rc-article .combo", tr), () => (magasin() ? { actif: "true", _utilisable_magasin: magasin() } : { actif: "true" }),
     () => { tr.dataset.gtin = ""; tr.dataset.iud = ""; preparerLigneReception(form, tr); });
-  activerCombo($(".rc-emplacement .combo", tr), () => (magasin() ? { magasin_id: magasin(), actif: "true" } : { actif: "true" }));
+  // Magasin de la ligne : seuls ceux qui peuvent recevoir l'article sont proposés.
+  activerCombo($(".rc-magasin .combo", tr), () => (article() ? { actif: "true", _reception: article() } : { actif: "true" }), async (id) => {
+    if (!id) await placerLigneReception(form, tr);
+    tr.dataset.magasinChoisi = $("input[name=ligne_magasin_id]", tr).value !== magasin() ? "1" : "";
+    remplirCombo("emplacement_destination_id", "", "", tr);
+    preparerLigneReception(form, tr, $("[name=unite]", tr).value, true);
+  });
+  activerCombo($(".rc-emplacement > .combo", tr), () => (magasinLigne(form, tr) ? { magasin_id: magasinLigne(form, tr), actif: "true" } : { actif: "true" }));
   $("button", tr.lastElementChild).addEventListener("click", () => {
     tr.remove();
     if (!$$("tbody tr", form).length) ajouterLigneReception(form);
@@ -93,8 +105,8 @@ async function ajouterLigneReception(form, init = {}) {
     totalReception(form);
   });
   // Entrée dans l'emplacement (dernière case) : ligne suivante.
-  $(".rc-emplacement .combo-texte", tr).addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter" && $(".rc-emplacement .combo-liste", tr).hidden) {
+  $(".rc-emplacement > .combo .combo-texte", tr).addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && $(".rc-emplacement > .combo .combo-liste", tr).hidden) {
       ev.preventDefault();
       ajouterLigneReception(form).then((n) => $(".combo-texte", n).focus());
     }
@@ -106,13 +118,61 @@ async function ajouterLigneReception(form, init = {}) {
   return tr;
 }
 
-/** Article choisi : unités, lots connus, prix du fournisseur et emplacement habituel dans le magasin. */
-async function preparerLigneReception(form, tr, uniteVoulue) {
+/** Magasin d'arrivée de la ligne (celui par défaut si la ligne n'en précise pas). */
+const magasinLigne = (form, tr) => $("input[name=ligne_magasin_id]", tr).value || form.elements.magasin_destination_id.value;
+
+/** Signale une ligne qui n'arrive pas dans le magasin par défaut. */
+function marquerMagasinLigne(form, tr) {
+  const id = $("input[name=ligne_magasin_id]", tr).value, defaut = form.elements.magasin_destination_id.value;
+  const autre = !!id && id !== defaut;
+  $(".rc-magasin", tr).classList.toggle("rc-autre", autre);
+  $(".rc-magasin", tr).title = autre ? "Cette ligne n'arrive pas dans le magasin par défaut" : "";
+}
+
+/** Choisit le magasin d'arrivée d'une ligne dont le magasin n'a pas été fixé à la main, parmi les
+ *  magasins du même établissement qui peuvent recevoir l'article :
+ *  1. un magasin où l'article est géré (fiche article-magasin), le magasin par défaut en premier ;
+ *  2. un magasin dédié : coffre pour un stupéfiant, magasin dont le rôle porte le nom de la nature
+ *     de l'article (réserve des DMI pour un DMI), frigo pour un produit réfrigéré ou congelé ;
+ *  3. le magasin par défaut s'il peut le recevoir ; sinon le seul possible (économat…) ;
+ *  sinon le magasin par défaut, et l'enregistrement dira pourquoi il refuse. */
+async function placerLigneReception(form, tr) {
+  const defaut = form.elements.magasin_destination_id.value;
+  const article = $("input[name=article_id]", tr).value;
+  let choix = defaut;
+  if (article && defaut) {
+    const etab = (await api(`/api/e/magasin/${defaut}`)).etablissement_id;
+    const [a, possibles, geres] = await Promise.all([
+      api(`/api/e/article/${article}`),
+      api(`/api/e/magasin?actif=true&_reception=${article}&etablissement_id=${etab}&limit=100`),
+      api(`/api/e/article_magasin?article_id=${article}&actif=true&limit=200`),
+    ]);
+    const ids = possibles.map((m) => String(m.id));
+    const gere = geres.map((g) => String(g.magasin_id)).filter((id) => ids.includes(id));
+    const stup = ["stupefiant", "assimile_stupefiant"].includes(a.liste);
+    const froid = ["refrigere", "congele"].includes(a.conservation);
+    const dedies = possibles.filter((m) => stup ? m.securise_stupefiants : m.role === a.nature || (froid && m.role === "froid"))
+      .map((m) => String(m.id));
+    choix = (gere.includes(defaut) && defaut) || gere[0]
+      || (dedies.includes(defaut) && defaut) || dedies[0]
+      || (ids.includes(defaut) && defaut) || (ids.length === 1 && ids[0]) || defaut;
+  }
+  const avant = $("input[name=ligne_magasin_id]", tr).value;
+  remplirCombo("ligne_magasin_id", choix, await etiquette("magasin", choix), tr);
+  marquerMagasinLigne(form, tr);
+  if (avant !== choix) remplirCombo("emplacement_destination_id", "", "", tr);
+  return choix;
+}
+
+/** Article choisi : unités, lots connus, prix du fournisseur, magasin d'arrivée et emplacement habituel.
+ *  `magasinFixe` : le magasin vient d'être choisi à la main, il n'est pas recalculé. */
+async function preparerLigneReception(form, tr, uniteVoulue, magasinFixe = false) {
   const article = $("input[name=article_id]", tr).value;
   const unite = $("[name=unite]", tr), prix = $("[name=prix]", tr);
   tr._lots = [];
+  if (magasinFixe) marquerMagasinLigne(form, tr);
   if (!article) { unite.innerHTML = `<option value="stock">unité</option>`; return; }
-  const magasin = form.elements.magasin_destination_id.value;
+  const magasin = magasinFixe || tr.dataset.magasinChoisi ? magasinLigne(form, tr) : await placerLigneReception(form, tr);
   const [a, lots] = await Promise.all([api(`/api/e/article/${article}`), api(`/api/e/lot?article_id=${article}&limit=500`)]);
   const coef = Number(a.coef_achat_stock || 1), us = a.unite_stock || "unité", ua = a.unite_achat || "unité d'achat";
   tr.dataset.coef = coef;
@@ -169,6 +229,7 @@ async function enregistrerReception(form) {
       [achat ? "prix_achat" : "prix_unitaire"]: v("prix") || null,
       lot: v("lot"), peremption: v("peremption"), numero_serie: v("numero_serie"),
       gtin: tr.dataset.gtin, iud: tr.dataset.iud,
+      magasin_destination_id: Number(v("ligne_magasin_id")) || null,
       emplacement_destination_id: Number(v("emplacement_destination_id")) || null,
     };
   });
@@ -186,8 +247,8 @@ async function enregistrerReception(form) {
     const total = faits.reduce((s, m) => s + Number(m.quantite) * Number(m.prix_unitaire || 0), 0);
     $("#rc-resultat").innerHTML = `<div class="prix-connus"><div class="prix-connus-tete"><strong>Colis réceptionné${corps.document ? ` : BL ${esc(corps.document)}` : ""}</strong>
       <span class="compte">${faits.length} mouvement${faits.length > 1 ? "s" : ""}, ${nf.format(+total.toFixed(2))} € HT</span></div>
-      <table><thead><tr><th>Mouvement</th><th>Article</th><th>Lot</th><th>Péremption</th><th class="num">Quantité</th><th class="num">Prix unitaire HT</th></tr></thead><tbody>
-      ${faits.map((m) => `<tr><td><a href="#mouvement/${m.id}">n° ${m.id}</a></td><td>${esc(m._article)}</td><td>${esc(m.lot || "")}</td>
+      <table><thead><tr><th>Mouvement</th><th>Article</th><th>Magasin</th><th>Lot</th><th>Péremption</th><th class="num">Quantité</th><th class="num">Prix unitaire HT</th></tr></thead><tbody>
+      ${faits.map((m) => `<tr><td><a href="#mouvement/${m.id}">n° ${m.id}</a></td><td>${esc(m._article)}</td><td>${esc(m._magasin || "")}</td><td>${esc(m.lot || "")}</td>
         <td>${m.peremption ? afficher({ genre: "date" }, m.peremption) : ""}</td><td class="num">${nf.format(Number(m.quantite))}</td>
         <td class="num">${m.prix_unitaire !== null ? nf.format(Number(m.prix_unitaire)) : ""}</td></tr>`).join("")}</tbody></table></div>`;
     zone.innerHTML = "";

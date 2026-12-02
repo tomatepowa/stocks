@@ -649,7 +649,9 @@ table.registre td.ecart { color: var(--alerte); font-weight: 700; }
 .rc-lignes td { vertical-align: middle; padding: 4px 6px; }
 .rc-lignes input:not([type=hidden]), .rc-lignes select { width: 100%; min-width: 0; }
 .rc-lignes .rc-article { min-width: 200px; width: 28%; }
-.rc-lignes .rc-emplacement { min-width: 120px; }
+.rc-lignes .rc-emplacement { min-width: 150px; }
+.rc-lignes .rc-magasin { margin-bottom: 3px; }
+.rc-lignes .rc-magasin.rc-autre .combo-texte { border-color: var(--accent); background: var(--accent-fond); font-weight: 600; }
 .rc-lignes .rc-qte { min-width: 110px; }
 .rc-lignes .rc-qte input { width: 70px; margin-bottom: 3px; }
 .rc-lignes input[name=lot], .rc-lignes input[name=numero_serie] { min-width: 70px; }
@@ -661,6 +663,7 @@ table.registre td.ecart { color: var(--alerte); font-weight: 700; }
 @keyframes rc-flash { from { background: #dff0d8; } to { background: transparent; } }
 .rc .actions { margin-top: 12px; }
 #rc-resultat { margin-top: 16px; }
+#rc-resultat td { white-space: normal; }
 /* Zone étroite (petit écran, menu ouvert) : chaque ligne devient une carte, sans défilement horizontal. */
 .rc { container-type: inline-size; }
 @container (max-width: 1000px) {
