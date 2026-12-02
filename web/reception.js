@@ -151,7 +151,7 @@ async function placerLigneReception(form, tr) {
     const gere = geres.map((g) => String(g.magasin_id)).filter((id) => ids.includes(id));
     const stup = ["stupefiant", "assimile_stupefiant"].includes(a.liste);
     const froid = ["refrigere", "congele"].includes(a.conservation);
-    const dedies = possibles.filter((m) => stup ? m.securise_stupefiants : m.role === a.nature || (froid && m.role === "froid"))
+    const dedies = possibles.filter((m) => stup ? m.securise_stupefiants : (a.nature && roleMagasin(m.role)?.nature === a.nature) || (froid && roleMagasin(m.role)?.refrigere))
       .map((m) => String(m.id));
     choix = (gere.includes(defaut) && defaut) || gere[0]
       || (dedies.includes(defaut) && defaut) || dedies[0]

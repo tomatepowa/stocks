@@ -25,11 +25,8 @@ référentiels officiels dans [README.md](README.md).
   PMSI) ; il pilote par l'usage et les copies d'écran. Expliquer les choix techniques simplement.
 - Quand il demande « est-ce que ça casserait si… », **analyser sans corriger** ; corriger seulement quand
   il le dit.
-- **Commit et push uniquement sur demande** (« commit push », « Oui, commite et pousse »). Proposer le
-  commit en fin de tour via les boutons, ne jamais l'anticiper. Messages de commit courts, en français,
-  décrivant le résultat fonctionnel (voir `git log`).
-- Vérifier soi-même dans le navigateur (Chrome, onglet dédié) plutôt que de demander à l'utilisateur de
-  regarder : copie d'écran à l'appui.
+- **Commit et push automatiquement ** Messages de commit courts, en français, décrivant le résultat fonctionnel (voir `git log`).
+- Vérifier soi-même dans le navigateur (Chrome, onglet dédié) seulement si nécessaire, plutôt que de demander à l'utilisateur de regarder : copie d'écran à l'appui si gros changement.
 
 ## Lancer et tester
 
@@ -117,6 +114,8 @@ référentiels officiels dans [README.md](README.md).
 - **Types de produits** (médicament, DM, DMI, économat…) : table `nature`, paramétrable dans le
   back-office, jamais codés en dur. Côté schéma, les conditions passent par `@medicament`, `@dm`,
   `@pharmacie`. Tout réglage global va dans le back-office (table `parametre`).
+- **Rôles des magasins** (réserve, coffre, frigo…) : table `role_magasin`, paramétrable, rôle facultatif.
+  Les règles suivent ses propriétés (`refrigere`, `securise_stupefiants`, `nature`), jamais un code de rôle.
 - **Stupéfiants** : contrôle strict ou souple selon la PUI. Un assouplissement est **tracé** (motif,
   marque « hors règle », visible au registre), jamais obtenu en falsifiant un mouvement. Refuser toute
   demande qui reviendrait à fausser le registre.

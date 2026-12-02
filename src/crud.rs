@@ -47,7 +47,10 @@ impl From<tokio_postgres::Error> for Erreur {
             let noms: Vec<String> = cles.split(", ").filter(|c| !c.is_empty()).map(libelle).collect();
             (StatusCode::CONFLICT, format!("Une fiche existe déjà avec la même valeur : {}", noms.join(", ")))
         } else if *code == SqlState::FOREIGN_KEY_VIOLATION {
-            let msg = if db.message().contains("still referenced") || db.message().contains("toujours référencée") {
+            let detail = db.detail().unwrap_or("");
+            let msg = if detail.contains("still referenced") || detail.contains("toujours référencée")
+                || db.message().starts_with("update or delete") || db.message().contains("UPDATE ou DELETE")
+            {
                 "D'autres fiches sont liées à celle-ci : décochez plutôt « Actif »"
             } else {
                 "La fiche liée choisie n'existe pas"
@@ -61,8 +64,7 @@ impl From<tokio_postgres::Error> for Erreur {
                 "dmi_tracabilite" => "Un DMI doit avoir le lot ou le n° de série obligatoire, à la réception et à la sortie".to_string(),
                 "liste_medicament" => "Seul un médicament peut relever des listes I et II ou des stupéfiants".to_string(),
                 "mds_tracabilite" => "Un médicament dérivé du sang doit avoir le lot obligatoire à la réception et à la sortie".to_string(),
-                "coffre_securise" => "Un coffre des stupéfiants est toujours sécurisé".to_string(),
-                "magasin_role" => "Ce rôle ne correspond pas au type du magasin".to_string(),
+                "role_magasin_type" => "Cochez au moins un type de magasin pour ce rôle".to_string(),
                 "magasin_source_soi" => "Un magasin ne s'approvisionne pas lui-même".to_string(),
                 "magasin_pui_economat" => "Un magasin d'économat ne dépend pas d'une PUI".to_string(),
                 "magasin_pui_obligatoire" => "Un magasin de PUI doit être rattaché à une PUI".to_string(),
@@ -109,6 +111,10 @@ pub async fn schema_json(State(etat): State<Arc<Etat>>) -> Result<Json<Value>, E
         .query_one("select coalesce(json_agg(n order by n.ordre, n.libelle), '[]')::text from nature n", &[])
         .await?
         .get(0));
+    let roles = lire(c
+        .query_one("select coalesce(json_agg(r order by r.ordre, r.libelle), '[]')::text from role_magasin r", &[])
+        .await?
+        .get(0));
     let parametres = lire(c
         .query_one("select coalesce(json_object_agg(cle, valeur), '{}')::text from parametre", &[])
         .await?
@@ -117,15 +123,25 @@ pub async fn schema_json(State(etat): State<Arc<Etat>>) -> Result<Json<Value>, E
         .as_array()
         .map(|v| v.iter().filter(|n| n["actif"] == json!(true)).map(|n| json!([n["code"], n["libelle"]])).collect())
         .unwrap_or_default();
+    // Tous les rôles (un inactif doit rester lisible sur les magasins qui le portent).
+    let choix_roles: Vec<Value> = roles
+        .as_array()
+        .map(|v| v.iter().map(|r| json!([r["code"], r["libelle"]])).collect())
+        .unwrap_or_default();
     let mut d = schema::description();
     for e in d["entites"].as_array_mut().into_iter().flatten() {
+        let magasin = e["nom"] == "magasin";
         for champ in e["champs"].as_array_mut().into_iter().flatten() {
             if champ["col"] == "nature" && champ["genre"] == "choix" {
                 champ["extra"] = json!(choix);
             }
+            if magasin && champ["col"] == "role" {
+                champ["extra"] = json!(choix_roles);
+            }
         }
     }
     d["natures"] = natures;
+    d["roles_magasin"] = roles;
     d["parametres"] = parametres;
     Ok(Json(d))
 }

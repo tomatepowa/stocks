@@ -11,6 +11,23 @@ function natureCorrespond(valeurs, code) {
     || (v === "@pharmacie" && n.circuit === "pharmacie") || v === code);
 }
 
+/** Rôle de magasin (réglé au back-office) d'après son code ; undefined si aucun. */
+const roleMagasin = (code) => (code ? (etat.roles || []).find((r) => r.code === code) : undefined);
+
+/** Fiche magasin : la liste des rôles ne propose que ceux qui conviennent au type choisi (et actifs),
+ *  en gardant le rôle déjà porté. */
+function filtrerRoles(form) {
+  const type = form.elements.type, role = form.elements.role;
+  if (!type || !role || role.tagName !== "SELECT") return;
+  const champ = { pui: "pour_pui", service: "pour_service", economat: "pour_economat" }[type.value];
+  for (const o of role.options) {
+    if (!o.value) continue;
+    const r = roleMagasin(o.value);
+    o.hidden = o.disabled = !(r && (!champ || r[champ]) && (r.actif || o.defaultSelected));
+  }
+  if (role.selectedOptions[0]?.disabled) role.value = "";
+}
+
 const parametre = (cle, defaut = "") => ((etat.parametres || {})[cle] ?? defaut);
 
 // ------------------------------------------------------------------ Date de référence des péremptions
@@ -56,6 +73,7 @@ async function rechargerSchema() {
   const s = await api("/api/schema");
   for (const e of s.entites) etat.entites[e.nom] = e;
   etat.natures = s.natures;
+  etat.roles = s.roles_magasin;
   etat.parametres = s.parametres;
   const nom = $(".barre .sous-titre");
   if (nom) nom.textContent = parametre("nom_installation", "pharmacie et économat");
@@ -90,6 +108,17 @@ async function pageParametres() {
     api("/api/e/famille?limit=2000"), api("/api/e/source_externe?limit=500"), api("/api/e/magasin?limit=2000"),
     api("/api/e/magasin_partage?limit=500")]);
   const natures = etat.natures;
+  const roles = etat.roles || [];
+  const parRole = magasins.reduce((m, x) => m.set(x.role, (m.get(x.role) || 0) + 1), new Map());
+  const champRole = (col) => etat.entites.role_magasin.champs.find((c) => c.col === col);
+  const COLS_ROLE = ["pour_pui", "pour_service", "pour_economat", "refrigere", "securise_stupefiants", "nature", "ordre", "actif"];
+  const TITRES_ROLE = { pour_pui: "PUI", pour_service: "Service", pour_economat: "Économat", securise_stupefiants: "Sécurisé stupéfiants", nature: "Type rangé en priorité", ordre: "Ordre" };
+  const celluleRole = (r, col) => {
+    const attr = `data-role="${r.id}" data-col="${col}"`;
+    if (champRole(col).genre === "booleen") return `<label class="interrupteur"><input type="checkbox" ${attr} ${r[col] ? "checked" : ""}><span>${r[col] ? "Oui" : "Non"}</span></label>`;
+    if (col === "nature") return `<select ${attr}><option value="">—</option>${natures.map((n) => `<option value="${esc(n.code)}" ${r.nature === n.code ? "selected" : ""}>${esc(n.libelle)}</option>`).join("")}</select>`;
+    return `<input ${attr} type="number" class="court" value="${esc(r[col] ?? "")}">`;
+  };
   const champ = (col) => etat.entites.nature.champs.find((c) => c.col === col);
   const cellule = (n, col) => {
     const c = champ(col);
@@ -123,6 +152,20 @@ async function pageParametres() {
       </tbody></table></div>
     <p id="bo-message" class="bo-message"></p>
 
+    <h2 class="sous-titre-page">Rôles des magasins <span class="compte">${roles.length}</span>
+      <a class="bouton petit" href="#role_magasin/nouveau">Nouveau rôle</a></h2>
+    <p class="texte-aide">Le rôle d'un magasin est facultatif. Il dit à quels types de magasin il s'applique, et porte les comportements :
+      frigo (proposé aux articles réfrigérés, alertes de conservation), sécurisé d'office pour les stupéfiants, type de produit rangé en priorité à la réception.</p>
+    <div class="tableau"><table class="bo-roles"><thead><tr><th>Rôle</th>
+      ${COLS_ROLE.map((col) => `<th title="${esc(champRole(col).aide || "")}">${esc(TITRES_ROLE[col] || champRole(col).libelle)}</th>`).join("")}
+      <th class="num">Magasins</th></tr></thead>
+      <tbody>${roles.map((r) => `<tr${r.actif ? "" : ` class="inactif"`}><th><a href="#role_magasin/${r.id}">${esc(r.libelle)}</a><span class="th-sous">${esc(r.code)}</span></th>
+        ${COLS_ROLE.map((col) => `<td>${celluleRole(r, col)}</td>`).join("")}
+        <td class="num">${parRole.get(r.code) || 0}</td></tr>`).join("")}
+        ${parRole.get(null) ? `<tr><th><span class="discret">Sans rôle</span></th><td colspan="${COLS_ROLE.length}"></td><td class="num">${parRole.get(null)}</td></tr>` : ""}
+      </tbody></table></div>
+    <p id="bo-message-roles" class="bo-message"></p>
+
     <h2 class="sous-titre-page">Paramètres généraux</h2>
     <div class="bo-params">${groupesParam.map(([g, ps]) => `<section class="panneau-admin"><h3>${esc(g)}</h3>${ps.map(champParam).join("")}</section>`).join("")}</div>
 
@@ -144,7 +187,7 @@ async function pageParametres() {
     <div id="bo-officiel"></div>
     <details class="bo-fixe"><summary>Ce qui n'est pas paramétrable, et pourquoi</summary>
       <p>Ces listes portent des règles de la base ; les changer demanderait de changer les règles :</p>
-      <ul><li><b>Types de magasins</b> (PUI, armoire de service, économat) et leurs <b>rôles</b> (réserve, coffre, frigo…) : circuit, sécurisation des stupéfiants, alertes de conservation.</li>
+      <ul><li><b>Types de magasins</b> (PUI, armoire de service, économat) : circuit de réception et d'approvisionnement, PUI responsable.</li>
         <li><b>Types de mouvements</b> (réception, transfert, sortie…) : chacun a ses champs obligatoires et son effet sur le stock et le PUMP.</li>
         <li><b>Classements</b> (listes I et II, stupéfiants, assimilés) : réglementaires, ils déclenchent coffre, sortie nominative et registre.</li>
         <li><b>Niveaux de traçabilité</b> (obligatoire, facultatif, sans objet).</li></ul></details>`;
@@ -171,6 +214,25 @@ async function pageParametres() {
       } catch (err) {
         if (el.type === "checkbox") el.checked = !el.checked; else el.value = n[el.dataset.col] ?? "";
         message(`${n.libelle} : ${err.message}`, "erreur");
+      }
+    });
+  }
+  const messageRoles = (texte, genre) => { $("#bo-message-roles").innerHTML = texte ? `<span class="message ${genre}">${esc(texte)}</span>` : ""; };
+  for (const el of $$("[data-role]")) {
+    el.addEventListener("change", async () => {
+      const r = roles.find((x) => String(x.id) === el.dataset.role);
+      const col = el.dataset.col;
+      const v = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : (el.value || null);
+      try {
+        await api(`/api/e/role_magasin/${r.id}`, { method: "PUT", body: JSON.stringify({ [col]: v }) });
+        r[col] = v;
+        majInterrupteur(el);
+        if (col === "actif") el.closest("tr").classList.toggle("inactif", !v);
+        messageRoles(`${r.libelle} : « ${champRole(col).libelle} » enregistré.`, "ok");
+        await rechargerSchema();
+      } catch (err) {
+        if (el.type === "checkbox") el.checked = !el.checked; else el.value = r[col] ?? "";
+        messageRoles(`${r.libelle} : ${err.message}`, "erreur");
       }
     });
   }

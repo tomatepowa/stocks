@@ -211,6 +211,7 @@ async function demarrer() {
     const schema = await api("/api/schema");
     for (const e of schema.entites) { etat.entites[e.nom] = e; etat.ordre.push(e.nom); }
     etat.natures = schema.natures;
+    etat.roles = schema.roles_magasin;
     etat.parametres = schema.parametres;
     $(".barre .sous-titre").textContent = parametre("nom_installation", "pharmacie et économat");
     $("#etat-serveur").textContent = "connecté";
@@ -1472,6 +1473,7 @@ function appliquerConditions() {
     const visible = pilote && (c.quand.col === "nature" ? natureCorrespond(c.quand.valeurs, pilote.value) : c.quand.valeurs.includes(pilote.value));
     $(`.champ[data-col="${c.col}"]`, form).hidden = !visible;
   }
+  if (etat.courant.nom === "magasin") filtrerRoles(form);
   for (const carte of $$(".carte", form)) carte.hidden = $$(".champ", carte).every((d) => d.hidden);
   for (const theme of $$(".theme", form)) theme.hidden = $$(".carte", theme).every((d) => d.hidden);
 }
@@ -1714,7 +1716,7 @@ async function alerteConservation(form, article, destination) {
   if (!article || !destination || parametre("alerte_conservation", "oui") !== "oui") return;
   const [a, m] = await Promise.all([api(`/api/e/article/${article}`), api(`/api/e/magasin/${destination}`)]);
   if (m.type !== "pui") return;
-  const froid = m.role === "froid";
+  const froid = !!roleMagasin(m.role)?.refrigere;
   const garde = { refrigere: "au réfrigérateur (entre +2 et +8 °C)", congele: "congelé" }[a.conservation];
   if (garde && !froid) el.textContent = `Cet article se conserve ${garde} : ${m.code} n'est pas un frigo.`;
   else if (!garde && froid) el.textContent = `Cet article se conserve à température ambiante : vous le rangez dans un frigo (${m.code}).`;
@@ -2095,7 +2097,7 @@ async function afficherStructure(vue) {
 
   const ici = new Set(magasins.map((m) => m.id));
   const enfants = (m) => magasins.filter((x) => x.magasin_source_id === m.id);
-  const magasinHtml = (m) => `<li>${lien("magasin", m, ` <span class="badge">${esc(libelleChoix("magasin", "role", m.role))}</span>`
+  const magasinHtml = (m) => `<li>${lien("magasin", m, m.role ? ` <span class="badge">${esc(libelleChoix("magasin", "role", m.role))}</span>` : ""
     + (m.securise_stupefiants ? ` <span class="badge alerte">Sécurisé stupéfiants</span>` : "")
     + (m.magasin_source_id && !ici.has(m.magasin_source_id) ? ` <span class="discret">approvisionné par ${esc(m._l_magasin_source_id)}</span>` : ""))}
     ${enfants(m).length ? `<ul>${enfants(m).map(magasinHtml).join("")}</ul>` : ""}</li>`;
@@ -2141,10 +2143,10 @@ async function pageAdminPui() {
           <a class="bouton" href="#pui/${pui.id}">Fiche complète</a><span id="admin-message"></span></div></section>
     </div>
     <h2 class="sous-titre-page">Magasins de la PUI <span class="compte">${magasins.length}</span></h2>
-    <p class="texte-aide">Cochez les lieux fermés à clé où les stupéfiants peuvent être stockés. Un coffre l'est toujours.</p>
+    <p class="texte-aide">Cochez les lieux fermés à clé où les stupéfiants peuvent être stockés. Un magasin dont le rôle est sécurisé d'office (coffre) l'est toujours.</p>
     <div class="tableau"><table><thead><tr><th>Établissement</th><th>Magasin</th><th>Rôle</th><th>Sécurisé pour les stupéfiants</th></tr></thead><tbody>
       ${magasins.map((m) => `<tr><td>${esc(m._l_etablissement_id)}</td><td><a href="#magasin/${m.id}">${esc(m._etiquette)}</a></td><td>${esc(role(m.role))}</td>
-        <td><label class="interrupteur"><input type="checkbox" data-securise="${m.id}" ${m.securise_stupefiants ? "checked" : ""} ${m.role === "coffre_stupefiants" ? "disabled" : ""}>
+        <td><label class="interrupteur"><input type="checkbox" data-securise="${m.id}" ${m.securise_stupefiants ? "checked" : ""} ${roleMagasin(m.role)?.securise_stupefiants ? "disabled" : ""}>
         <span>${m.securise_stupefiants ? "Oui" : "Non"}</span></label></td></tr>`).join("")}
     </tbody></table></div>
     <h2 class="sous-titre-page">Mouvements hors règle à régulariser <span class="compte">${hors.length}</span></h2>

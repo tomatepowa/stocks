@@ -173,7 +173,7 @@ async function planEtablissement(zone) {
     const partage = partages.filter((x) => x.magasin_id === m.id);
     return boite("magasin", `<span class="code">${esc(m.code)}</span> ${esc(m.libelle)}`, {
       lien: `#magasin/${m.id}`, classe: `mini type-${m.type}`,
-      puces: puce(esc(choixLibelle("magasin", "role", m.role))) + (m.securise_stupefiants ? puce("sécurisé stupéfiants", "alerte") : ""),
+      puces: (m.role ? puce(esc(choixLibelle("magasin", "role", m.role))) : "") + (m.securise_stupefiants ? puce("sécurisé stupéfiants", "alerte") : ""),
       sous: [m.magasin_source_id ? `← approvisionné par <a href="#magasin/${m.magasin_source_id}">${esc(decouper(m._l_magasin_source_id)[0])}</a>` : "",
         m.uf_id ? `→ dessert <a href="#uf/${m.uf_id}">${esc(m._l_uf_id)}</a>` : "",
         partage.length ? `partagé avec ${partage.map((x) => esc(decouper(x._l_etablissement_id)[0])).join(", ")}` : ""].filter(Boolean).join("<br>"),
@@ -233,7 +233,7 @@ async function planCircuit(zone) {
   const couleurEtab = (id) => `hsl(${(etabs.indexOf(id) * 67 + 200) % 360} 45% 40%)`;
   const noeud = (id, contenu, lien, style = "") => `<a class="plan-noeud" data-noeud="${id}" href="${lien}" style="${style}">${contenu}</a>`;
   const magNoeud = (m) => noeud(`m${m.id}`, `<span class="code">${esc(m.code)}</span>
-    <span class="plan-noeud-libelle" title="${esc(m.libelle)}">${esc(m.type === "service" ? m.libelle.replace(/^Armoire\s+/i, "") : choixLibelle("magasin", "role", m.role))}</span>
+    <span class="plan-noeud-libelle" title="${esc(m.libelle)}">${esc(m.type === "service" || !m.role ? m.libelle.replace(/^Armoire\s+/i, "") : choixLibelle("magasin", "role", m.role))}</span>
     ${m.securise_stupefiants ? `<span class="plan-cadenas" title="Sécurisé pour les stupéfiants">stup.</span>` : ""}
     ${m.reception_directe && m.magasin_source_id ? `<span class="plan-direct" title="Reçoit aussi directement des fournisseurs">+ fournisseurs</span>` : ""}
     ${m.uf_id ? `<span class="plan-vers-uf" title="${esc(m._l_uf_id)}">→ ${esc(decouper(m._l_uf_id)[0] || m._l_uf_id)}</span>` : ""}`,
