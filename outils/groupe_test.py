@@ -26,6 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))  # python -I n'ajoute pas le dossier du script
 import produits_reels  # noqa: E402
+import seuils_test  # noqa: E402
 
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
 SCENARIO = next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--scenario=")), "1")
@@ -656,7 +657,7 @@ def charger(config):
             magasin("Arsenal du bloc opératoire", "service", "arsenal", [f"Arsenal, rayon {n}" for n in range(1, 9)],
                     e["ufs"]["Salles d'opération"], local["reserve"])
 
-        for nature, (mini, maxi) in {"medicament": (10, 40), "dm": (20, 100), "dmi": (1, 3), "economat": (5, 30)}.items():
+        for nature in ("medicament", "dm", "dmi", "economat"):
             if nature in e["refs"]:
                 n = appeler(f"/etablissement/{etab['id']}/referencer",
                             {"nature": nature})["crees"]
@@ -675,6 +676,8 @@ def charger(config):
                             creer("risque_service", {"article_id": a["id"], "service_id": e["services"][s]["id"],
                                                      "motif": "Électrolyte concentré" if prefixe.startswith("Chlorure")
                                                      else "Médicament à haut risque"})
+
+    compte["article_magasin"] = seuils_test.charger(BASE)
 
     print(f"Scénario {SCENARIO} chargé en {time.time() - t0:.0f} s :")
     for k, v in sorted(compte.items()):

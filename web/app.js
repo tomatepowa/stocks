@@ -369,6 +369,7 @@ async function demarrer() {
 const OUTILS = {
   parametres: ["Back-office", "⚙", "Types de produits, réglages globaux, compteurs."],
   societes: ["Sociétés des référentiels", "◎", "Titulaires CIP et fabricants LPP, à reprendre comme fournisseurs."],
+  achats: ["Préparer des commandes", "＋", "Articles à commander et catalogues, une commande par fournisseur."],
   reception: ["Réception d'un colis", "▤", "Plusieurs références d'un même bon de livraison, en une fois."],
   vue_stock: ["Vue du stock", "▦", "Stock par établissement, magasin et lot, valorisé, péremptions."],
   plan: ["Plan de la structure", "⌗", "Établissements, PUI, magasins et circuits, d'un coup d'œil."],
@@ -382,7 +383,7 @@ const OUTILS = {
 const entreeOutil = (nom) => ({ nom, pluriel: OUTILS[nom][0], outil: true });
 // Fichiers sans entrée de menu : ils se gèrent depuis la fiche de leur parent (ex. : les sites qui utilisent
 // un référentiel, sur la fiche du référentiel).
-const HORS_MENU = new Set(["etablissement_referentiel"]);
+const HORS_MENU = new Set(["etablissement_referentiel", "commande_ligne"]);
 
 function groupesMenu() {
   const groupes = new Map();
@@ -397,7 +398,11 @@ function groupesMenu() {
     if (i > 0) l.unshift(...l.splice(i, 1));
   }
   if (groupes.has("Stock")) groupes.get("Stock").splice(1, 0, entreeOutil("reception"));
-  if (groupes.has("Achats")) groupes.get("Achats").push(entreeOutil("societes"));
+  if (groupes.has("Achats")) {
+    const l = groupes.get("Achats");
+    l.unshift(entreeOutil("achats"), ...l.splice(l.findIndex((e) => e.nom === "commande"), 1), entreeOutil("reception"));
+    l.push(entreeOutil("societes"));
+  }
   groupes.set("Outils", ["vue_stock", "plan", "registre", "rappel", "codes", "cessions", "admin_pui", "import"].map(entreeOutil));
   if (groupes.has("Paramètres")) {
     const p = groupes.get("Paramètres");
@@ -583,7 +588,10 @@ function router() {
   const outils = { import: () => pageImport(), admin_pui: () => pageAdminPui(), registre: () => pageRegistre(),
     rappel: () => pageRappel(), cessions: () => pageCessions(), plan: () => pagePlan(),
     vue_stock: () => pageVueStock(), parametres: () => pageParametres(), codes: () => pageCodes(),
-    societes: () => pageSocietes(), reception: () => pageReception() };
+    societes: () => pageSocietes(), reception: () => pageReception(),
+    achats: () => pageAchats(), bon_commande: () => pageBonCommande() };
+  // Une commande se prépare depuis les catalogues, pas sur une fiche vide.
+  if (nom === "commande" && id === "nouveau") { location.replace(`#achats${requete ? `?${requete}` : ""}`); return; }
   if (!nom) { marquerMenu(null); pageAccueil(); return; }
   if (outils[nom]) {
     marquerMenu(nom);
@@ -757,6 +765,7 @@ const FUSIONS = {
   article: { referentiel_id: ["famille_id"], code: ["ucd13"], designation: ["dci"], nature: ["liste"] },
   article_fournisseur: { fournisseur_id: ["reference_fournisseur", "etablissement_id"] },
   article_magasin: { magasin_id: ["etablissement_id", "emplacement_principal_id"] },
+  commande: { fournisseur_id: ["montant"], magasin_id: ["etablissement_id"], validee_le: ["livraison_prevue"] },
   etablissement: { raison_sociale: ["commune"], entite_juridique_id: ["finess_geographique"] },
   pui: { libelle: ["pharmacien_gerant"], controle_stupefiants: ["cadre"] },
   emplacement: { magasin_id: ["etablissement_id"] },
@@ -1105,6 +1114,7 @@ async function pageFiche(id, valeursInitiales = {}) {
       <div id="message"></div>
     </div>
     <div id="impacts" class="impacts" hidden></div>
+    ${e.nom === "commande" ? `<div id="bloc-commande" class="prix-connus"></div>` : ""}
     ${e.nom === "article_fournisseur" ? `<div id="prix-connus" class="prix-connus" hidden></div>` : ""}
     <form id="formulaire" class="sections feuille" novalidate style="--teinte: ${teinte(e)}">${themes}</form>
     <div id="lies" class="lies"></div>`;
@@ -1167,6 +1177,7 @@ async function pageFiche(id, valeursInitiales = {}) {
       if (t.sous) { $("#sous-titre").textContent = t.sous; $("#sous-titre").hidden = false; }
     });
   }
+  if (e.nom === "commande") dessinerCommande(ligne.id);
   await dessinerRattachement();
   if (!nouveau && e.nom === "article") {
     $("#sources").addEventListener("click", () => ouvrirSources(null));
@@ -2157,6 +2168,8 @@ const IDENTITE = {
   article_code_externe: ["#00838f", "CODE", "Code d'un article chez une centrale ou une autre source."],
   conditionnement: ["#558b2f", "COND", "Conditionnement d'un article (boîte, carton…) et son contenu en unités de stock, commun ou propre à un fournisseur."],
   code_barre: ["#00796b", "CB", "Code-barres d'un article : GTIN ou EAN d'un conditionnement, IUD-ID d'un dispositif."],
+  commande: ["#ef6c00", "CDE", "Commande à un fournisseur : en préparation, attendue, reçue en partie ou terminée."],
+  commande_ligne: ["#f57c00", "LIGN", "Article commandé : quantité, reçu et reste à livrer."],
   fournisseur: ["#e65100", "FOUR", "Laboratoire, grossiste, fournisseur ou centrale d'achat."],
   article_fournisseur: ["#b26a00", "PRIX", "Prix d'achat d'un article chez un fournisseur, pour le groupe ou un établissement."],
   source_externe: ["#8e24aa", "SRC", "Centrale ou référentiel dont on importe les fiches produit."],
@@ -2730,6 +2743,7 @@ async function chargerLies(ligne) {
   const liens = [];
   for (const nom of etat.ordre) {
     for (const c of etat.entites[nom].champs) {
+      if (e.nom === "commande" && nom === "commande_ligne") continue;  // déjà en tête de la fiche
       if (c.genre === "ref" && c.extra === e.nom) liens.push({ autre: etat.entites[nom], col: c.col });
     }
   }

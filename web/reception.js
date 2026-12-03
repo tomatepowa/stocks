@@ -2,6 +2,8 @@
 // (article, quantité, lot, péremption, prix, magasin, emplacement) que de références dans le colis.
 // Chaque ligne peut arriver dans un autre magasin que celui par défaut (produits frigo, économat…).
 // Tout est enregistré d'un coup (POST /api/reception) : si une ligne est refusée, rien n'est reçu.
+// Une commande attendue remplit le colis (#reception/ID, un clic, ou le premier scan) : il reste à confirmer les
+// quantités. Une ligne sans quantité n'est pas reçue et reste à livrer.
 "use strict";
 
 async function pageReception() {
@@ -16,6 +18,7 @@ async function pageReception() {
         <label class="filtre"><span>Fournisseur</span>${await comboHtml("fournisseur_id", "fournisseur", r.fournisseur, { placeholder: "Proposé par le premier article" })}</label>
         <label class="filtre"><span>Bon de livraison</span><input type="text" name="document" placeholder="N° du BL"></label>
       </div>
+      <div id="rc-commandes" class="rc-commandes" hidden></div>
       <div class="tableau"><table class="rc-lignes"><thead><tr><th>Article</th><th>Quantité</th><th>Lot</th><th>Péremption</th>
         <th>N° de série</th><th>Prix HT</th><th>Magasin · emplacement</th><th class="num">Montant HT</th><th></th></tr></thead>
         <tbody></tbody>
@@ -34,30 +37,144 @@ async function pageReception() {
       // Les lignes dont le magasin n'a pas été choisi à part suivent le magasin par défaut.
       if (div.dataset.col === "magasin_destination_id") {
         for (const tr of $$("tr", corps)) if (!tr.dataset.magasinChoisi) placerLigneReception(form, tr);
+      } else {
+        // Colis d'un autre fournisseur : ses commandes n'ont plus rien à y faire.
+        for (const tr of $$("tr", corps)) if (tr._cde && String(tr._cde.fournisseur_id) !== String(id)) tr.remove();
+        if (!$$("tr", corps).length) ajouterLigneReception(form);
+        totalReception(form);
+        dessinerAttendues(form);
       }
     });
   }
   form.addEventListener("input", () => { etat.modifie = lignesReception(form).length > 0; totalReception(form); });
+  form.addEventListener("change", () => totalReception(form));
   $("#rc-ajouter").addEventListener("click", () => ajouterLigneReception(form).then((tr) => $(".combo-texte", tr).focus()));
   $("#rc-vider").addEventListener("click", () => {
     if (lignesReception(form).length && !confirm("Effacer toutes les lignes du colis ?")) return;
-    corps.innerHTML = ""; etat.modifie = false; ajouterLigneReception(form); totalReception(form);
+    corps.innerHTML = ""; etat.modifie = false; ajouterLigneReception(form); totalReception(form); dessinerAttendues(form);
   });
   form.addEventListener("submit", (ev) => { ev.preventDefault(); enregistrerReception(form); });
   activerScanReception(form);
-  await ajouterLigneReception(form);
+  form._attendues = await api("/api/commandes/attendues");
+  const voulue = location.hash.split("?")[0].split("/")[1];
+  const commande = voulue && form._attendues.find((c) => String(c.id) === voulue);
+  if (commande) await chargerCommande(form, commande); else await ajouterLigneReception(form);
+  dessinerAttendues(form);
   $(".scan-barre input").focus();
 }
 
-/** Ligne vide ? (ni article ni quantité) */
-const ligneVide = (tr) => !$("input[name=article_id]", tr).value && !$("[name=quantite]", tr).value;
+// ------------------------------------------------------------------ Commandes attendues
+
+const commandesChargees = (form) => new Set($$("tbody tr", form).filter((tr) => tr._cde).map((tr) => tr._cde.id));
+
+/** Commandes qui peuvent rejoindre ce colis : du même fournisseur et pour le même établissement. */
+function commandesPossibles(form) {
+  const f = form.elements.fournisseur_id.value, deja = $$("tbody tr", form).find((tr) => tr._cde);
+  return (form._attendues || []).filter((c) => (!f || String(c.fournisseur_id) === f) && (!deja || deja._cde.etablissement_id === c.etablissement_id));
+}
+
+function dessinerAttendues(form) {
+  const zone = $("#rc-commandes", form), possibles = commandesPossibles(form), chargees = commandesChargees(form);
+  zone.hidden = !possibles.length;
+  zone.innerHTML = `<span>Commandes attendues</span>${possibles.slice(0, 12).map((c) => {
+    const n = c.lignes.filter((l) => Number(l.reste) > 0).length, dans = chargees.has(c.id);
+    return `<button type="button" class="petit${dans ? " actif" : ""}" data-commande="${c.id}" title="${dans ? "Retirer du colis" : "Ajouter au colis"} · ${esc(c.magasin)}">
+      ${dans ? "✓ " : ""}<b>${esc(c.code)}</b> ${form.elements.fournisseur_id.value ? "" : esc(c.fournisseur.raison_sociale)} · ${pluriel(n, "article")}${c.livraison_prevue ? ` · ${dateFr(c.livraison_prevue)}` : ""}</button>`;
+  }).join("")}${possibles.length > 12 ? `<span class="discret">et ${possibles.length - 12} autres : choisissez le fournisseur</span>` : ""}
+    ${chargees.size ? `<span class="espace"></span><button type="button" class="petit" id="rc-tout" title="Quantités commandées reprises sur les lignes encore vides ; corrigez ensuite les écarts">Tout est conforme</button>` : ""}`;
+  for (const b of $$("[data-commande]", zone)) {
+    b.addEventListener("click", async () => {
+      const c = form._attendues.find((x) => String(x.id) === b.dataset.commande);
+      if (!chargees.has(c.id)) await chargerCommande(form, c);
+      else {
+        for (const tr of $$("tbody tr", form)) if (tr._cde && tr._cde.id === c.id) tr.remove();
+        if (!$$("tbody tr", form).length) await ajouterLigneReception(form);
+        form.dispatchEvent(new Event("input"));
+      }
+      dessinerAttendues(form);
+    });
+  }
+  if ($("#rc-tout", zone)) $("#rc-tout", zone).addEventListener("click", () => {
+    for (const tr of $$("tbody tr", form)) if (tr._cde && !$("[name=quantite]", tr).value) toutRecu(form, tr);
+    form.dispatchEvent(new Event("input"));
+    const manque = $(".rc-manque", form);
+    if (manque) { manque.focus(); manque.scrollIntoView({ block: "center" }); }
+  });
+}
+
+/** Met dans le colis ce qui reste à livrer d'une commande. */
+async function chargerCommande(form, c) {
+  const premiere = !commandesChargees(form).size;
+  if (String(form.elements.fournisseur_id.value) !== String(c.fournisseur_id)) {
+    remplirCombo("fournisseur_id", c.fournisseur_id, await etiquette("fournisseur", c.fournisseur_id), form);
+    etat.reception.fournisseur = c.fournisseur_id;
+  }
+  if (premiere && String(form.elements.magasin_destination_id.value) !== String(c.magasin_id)) {
+    remplirCombo("magasin_destination_id", c.magasin_id, c.magasin, form);
+    etat.reception.magasin = c.magasin_id;
+  }
+  for (const tr of $$("tbody tr", form).filter((t) => ligneVide(t) && !t._cde)) tr.remove();
+  for (const l of c.lignes.filter((x) => Number(x.reste) > 0)) await ajouterLigneReception(form, { cde: c, ligne: l });
+  totalReception(form);
+}
+
+const uniteLigne = (tr) => contenuUnite($("[name=unite]", tr));
+/** Déjà compté dans le colis pour une ligne de commande, en unités de stock. */
+const compteLigne = (form, id) => $$("tbody tr", form).filter((tr) => tr._ligne && tr._ligne.id === id)
+  .reduce((n, tr) => n + Number($("[name=quantite]", tr).value || 0) * uniteLigne(tr), 0);
+
+/** Reprend sur la ligne du colis ce qui manque encore à la ligne de commande. */
+function toutRecu(form, tr) {
+  if (tr._ligne.serie === "obligatoire") return;  // un n° de série par unité : à scanner une à une
+  const q = $("[name=quantite]", tr), manque = Number(tr._ligne.reste) - compteLigne(form, tr._ligne.id);
+  if (manque > 0) q.value = +(Number(q.value || 0) + manque / uniteLigne(tr)).toFixed(3);
+}
+
+/** Sous chaque article commandé : ce qui est attendu, compté, en trop ; et ce qui manque pour enregistrer. */
+function suivreAttendus(form) {
+  const vues = new Set();
+  for (const tr of $$("tbody tr", form)) {
+    const l = tr._ligne;
+    if (!l) continue;
+    const q = Number($("[name=quantite]", tr).value || 0), coef = uniteLigne(tr), compte = compteLigne(form, l.id), reste = Number(l.reste);
+    const suite = vues.has(l.id);
+    vues.add(l.id);
+    const n = (x) => nf.format(+(x / coef).toFixed(2));
+    const etatLigne = compte > reste + 1e-6 ? "trop" : compte >= reste - 1e-6 ? "complet" : compte > 0 ? "partiel" : "";
+    $(".rc-etat", tr).className = `rc-etat ${etatLigne}`;
+    $(".rc-etat", tr).textContent = suite ? "autre lot" : { trop: `${n(compte - reste)} de trop (attendu ${n(reste)})`, complet: `✓ ${n(reste)} attendu${reste / coef > 1 ? "s" : ""}`,
+      partiel: `${n(compte)} sur ${n(reste)} attendus` }[etatLigne] || `${n(reste)} attendu${reste / coef > 1 ? "s" : ""}`;
+    $(".rc-recu", tr).hidden = suite || compte >= reste - 1e-6 || l.serie === "obligatoire";
+    $(".rc-lot", tr).hidden = !q;
+    for (const [champ, col] of [["lot", "lot"], ["peremption", "peremption"], ["serie", "numero_serie"]]) {
+      const el = $(`[name=${col}]`, tr);
+      el.classList.toggle("rc-manque", q > 0 && l[champ] === "obligatoire" && !el.value);
+    }
+    const prix = $("[name=prix]", tr), prevu = l.prix_unitaire === null ? null : l.prix_unitaire * coef;
+    const ecart = prevu !== null && prix.value !== "" && Math.abs(Number(prix.value) - prevu) > 0.001;
+    prix.classList.toggle("rc-ecart", ecart);
+    prix.title = ecart ? `Commandé à ${euros(prevu)}` : "";
+  }
+}
+
+/** Ligne vide ? Ni article ni quantité ; ou article commandé pas (encore) reçu. */
+const ligneVide = (tr) => !$("[name=quantite]", tr).value && (!!tr._cde || !$("input[name=article_id]", tr).value);
 const lignesReception = (form) => $$("tbody tr", form).filter((tr) => !ligneVide(tr));
 
-/** Ajoute une ligne au colis ; `init` : { article, libelle, quantite, unite, lot, peremption, serie, gtin, iud }. */
+/** Ajoute une ligne au colis ; `init` : { article, libelle, quantite, unite, lot, peremption, serie, gtin, iud } ;
+ *  `cde` et `ligne` : commande et ligne de commande servies ; `apres` : ligne du colis à suivre. */
 async function ajouterLigneReception(form, init = {}) {
-  const tr = document.createElement("tr");
+  const tr = document.createElement("tr"), l = init.ligne;
+  if (l) {
+    init = { unite: l.conditionnement_id || "stock", ...init, article: l.article_id };
+    tr._cde = init.cde;
+    tr._ligne = l;
+  }
   tr.innerHTML = `
-    <td class="rc-article">${await comboHtml("article_id", "article", init.article, { placeholder: "Article…" })}</td>
+    <td class="rc-article">${l ? `<input type="hidden" name="article_id" value="${l.article_id}"><b class="cell-code">${esc(l.code)}</b> ${esc(l.designation)}
+      <div class="rc-attendu"><span class="rc-etat"></span><button type="button" class="petit rc-recu" title="Reprendre la quantité attendue">✓ Tout reçu</button>
+        <button type="button" class="petit discret rc-lot" title="Le reste est d'un autre lot">+ autre lot</button></div>`
+      : await comboHtml("article_id", "article", init.article, { placeholder: "Article…" })}</td>
     <td class="rc-qte"><input type="number" name="quantite" placeholder="Qté" min="0" step="any" value="${esc(init.quantite ?? "")}">
       <select name="unite" title="Unité de la quantité et du prix"><option value="stock">unité</option></select></td>
     <td><input type="text" name="lot" placeholder="Lot" value="${esc(init.lot || "")}"><datalist></datalist></td>
@@ -70,10 +187,21 @@ async function ajouterLigneReception(form, init = {}) {
     <td><button type="button" class="discret icone" title="Retirer cette ligne">✕</button></td>`;
   tr.dataset.gtin = init.gtin || "";
   tr.dataset.iud = init.iud || "";
-  $("tbody", form).appendChild(tr);
+  if (init.apres) init.apres.after(tr); else $("tbody", form).appendChild(tr);
   const magasin = () => form.elements.magasin_destination_id.value;
   const article = () => $("input[name=article_id]", tr).value;
-  activerCombo($(".rc-article .combo", tr), () => (magasin() ? { actif: "true", _utilisable_magasin: magasin() } : { actif: "true" }),
+  if (l) {
+    $(".rc-recu", tr).addEventListener("click", () => {
+      toutRecu(form, tr);
+      form.dispatchEvent(new Event("input"));
+      if ($(".rc-manque", tr)) $(".rc-manque", tr).focus();
+    });
+    $(".rc-lot", tr).addEventListener("click", async () => {
+      const n = await ajouterLigneReception(form, { cde: tr._cde, ligne: l, apres: tr });
+      totalReception(form);
+      $("[name=lot]", n).focus();
+    });
+  } else activerCombo($(".rc-article .combo", tr), () => (magasin() ? { actif: "true", _utilisable_magasin: magasin() } : { actif: "true" }),
     () => { tr.dataset.gtin = ""; tr.dataset.iud = ""; preparerLigneReception(form, tr); });
   // Magasin de la ligne : seuls ceux qui peuvent recevoir l'article sont proposés.
   activerCombo($(".rc-magasin .combo", tr), () => (article() ? { actif: "true", _reception: article() } : { actif: "true" }), async (id) => {
@@ -116,6 +244,8 @@ async function ajouterLigneReception(form, init = {}) {
     el.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !el.classList.contains("combo-texte")) ev.preventDefault(); });
   }
   if (init.article) await preparerLigneReception(form, tr, init.unite);
+  // Prix de la commande plutôt que le tarif du jour.
+  if (l && l.prix_unitaire !== null) $("[name=prix]", tr).value = +(l.prix_unitaire * uniteLigne(tr)).toFixed(4);
   return tr;
 }
 
@@ -226,6 +356,7 @@ function totalReception(form) {
     total += q * p;
     if (!ligneVide(tr)) n++;
   }
+  suivreAttendus(form);
   $("#rc-total").innerHTML = n ? `<strong>${nf.format(+total.toFixed(2))} €</strong><br><span class="discret">${n} ligne${n > 1 ? "s" : ""}</span>` : "";
   $("#rc-enregistrer").textContent = n > 1 ? `Réceptionner les ${n} lignes` : "Réceptionner le colis";
 }
@@ -244,10 +375,12 @@ async function enregistrerReception(form) {
       gtin: tr.dataset.gtin, iud: tr.dataset.iud,
       magasin_destination_id: Number(v("ligne_magasin_id")) || null,
       emplacement_destination_id: Number(v("emplacement_destination_id")) || null,
+      commande_ligne_id: tr._ligne ? tr._ligne.id : null,
+      proprietaire_destination_id: tr._cde ? tr._cde.etablissement_id : null,
     };
   });
   for (const tr of $$("tbody tr", form)) tr.classList.remove("rc-erreur");
-  if (!lignes.length) { zone.innerHTML = `<span class="message erreur">Le colis ne contient aucune ligne.</span>`; return; }
+  if (!lignes.length) { zone.innerHTML = `<span class="message erreur">${commandesChargees(form).size ? "Indiquez les quantités reçues." : "Le colis ne contient aucune ligne."}</span>`; return; }
   const corps = {
     magasin_destination_id: Number(form.elements.magasin_destination_id.value) || null,
     fournisseur_id: Number(form.elements.fournisseur_id.value) || null,
@@ -257,9 +390,15 @@ async function enregistrerReception(form) {
   zone.innerHTML = `<span class="discret">Enregistrement…</span>`;
   try {
     const faits = await api("/api/reception", { method: "POST", body: JSON.stringify(corps) });
+    const servies = [...commandesChargees(form)].map((id) => form._attendues.find((c) => c.id === id));
+    form._attendues = await api("/api/commandes/attendues");
+    const suites = servies.map((c) => {
+      const encore = form._attendues.find((x) => x.id === c.id), n = encore ? encore.lignes.filter((l) => Number(l.reste) > 0).length : 0;
+      return `<span><a href="#commande/${c.id}">${esc(c.code)}</a> : ${n ? `il reste ${pluriel(n, "article")} à livrer` : "entièrement reçue"}</span>`;
+    }).join("");
     const total = faits.reduce((s, m) => s + Number(m.quantite) * Number(m.prix_unitaire || 0), 0);
     $("#rc-resultat").innerHTML = `<div class="prix-connus"><div class="prix-connus-tete"><strong>Colis réceptionné${corps.document ? ` : BL ${esc(corps.document)}` : ""}</strong>
-      <span class="compte">${faits.length} mouvement${faits.length > 1 ? "s" : ""}, ${nf.format(+total.toFixed(2))} € HT</span></div>
+      <span class="compte">${faits.length} mouvement${faits.length > 1 ? "s" : ""}, ${nf.format(+total.toFixed(2))} € HT</span>${suites}</div>
       <table><thead><tr><th>Mouvement</th><th>Article</th><th>Magasin</th><th>Lot</th><th>Péremption</th><th class="num">Quantité</th><th class="num">Prix unitaire HT</th></tr></thead><tbody>
       ${faits.map((m) => `<tr><td><a href="#mouvement/${m.id}">n° ${m.id}</a></td><td>${esc(m._article)}</td><td>${esc(m._magasin || "")}</td><td>${esc(m.lot || "")}</td>
         <td>${m.peremption ? afficher({ genre: "date" }, m.peremption) : ""}</td><td class="num">${nf.format(Number(m.quantite))}</td>
@@ -271,6 +410,7 @@ async function enregistrerReception(form) {
     etat.modifie = false;
     await ajouterLigneReception(form);
     totalReception(form);
+    dessinerAttendues(form);
     $(".scan-barre input").focus();
   } catch (err) {
     // « Ligne 3 (…) : … » : la ligne en cause est signalée.
@@ -304,6 +444,18 @@ function activerScanReception(form) {
       a = articles[Number(choix) - 1];
       if (!a) return;
     }
+    const commande = await scannerCommande(form, a, lu, dire);
+    if (commande) {
+      const tr = commande.tr;
+      if (tr) {
+        tr.classList.remove("rc-flash"); void tr.offsetWidth; tr.classList.add("rc-flash");
+        tr.scrollIntoView({ block: "nearest" });
+        form.dispatchEvent(new Event("input"));
+        dire(`${a.code} – ${a.designation}${lu.lot ? ` · lot ${lu.lot}` : ""} · ${$(".rc-etat", $$("tbody tr", form).find((t) => t._ligne && t._ligne.id === tr._ligne.id)).textContent}`, "ok");
+        entree.value = "";
+      }
+      return;
+    }
     // Code d'un conditionnement (boîte, carton) : la ligne compte des conditionnements ; sinon des unités.
     const uniteLue = !lu.serie && a.conditionnement ? String(a.conditionnement.id) : "stock";
     const q = 1;
@@ -326,4 +478,49 @@ function activerScanReception(form) {
     form.dispatchEvent(new Event("input"));
     entree.value = "";
   });
+}
+
+/** Article scanné attendu sur une commande : compté sur sa ligne (la commande rejoint le colis au besoin).
+ *  Rend null s'il n'est pas attendu ; { tr } : ligne du colis servie, ou rien s'il faut d'abord un choix. */
+async function scannerCommande(form, a, lu, dire) {
+  const lignes = () => $$("tbody tr", form).filter((tr) => tr._ligne && tr._ligne.article_id === a.id);
+  if (!lignes().length) {
+    const chargees = commandesChargees(form);
+    const candidates = commandesPossibles(form).filter((c) => !chargees.has(c.id) && c.lignes.some((l) => l.article_id === a.id && Number(l.reste) > 0));
+    if (!candidates.length) return null;
+    if (new Set(candidates.map((c) => `${c.fournisseur_id}/${c.etablissement_id}`)).size > 1) {
+      dire(`${a.code} est attendu sur plusieurs commandes (${candidates.map((c) => `${c.code} ${c.fournisseur.raison_sociale}`).join(", ")}) : choisissez la bonne, puis scannez.`, "erreur");
+      return {};
+    }
+    await chargerCommande(form, candidates[0]);
+    dessinerAttendues(form);
+  }
+  const manque = (tr) => Number(tr._ligne.reste) - compteLigne(form, tr._ligne.id);
+  const toutes = lignes(), cible = toutes.find((tr) => manque(tr) > 0) || toutes[0];
+  const nouvelle = (plus) => ajouterLigneReception(form, { cde: cible._cde, ligne: cible._ligne, quantite: 1, lot: lu.lot, peremption: lu.peremption, gtin: lu.gtin, iud: lu.gs1, apres: cible, ...plus });
+  const champ = (tr, n) => $(`[name=${n}]`, tr);
+  let tr;
+  // N° de série suivi en stock seulement si l'article le demande : celui d'une boîte de médicament (sérialisation)
+  // ne désigne pas une unité de stock.
+  if (lu.serie && (cible._ligne.serie === "obligatoire" || (cible._ligne.serie === "facultatif" && Number(cible._ligne.contenance) === 1))) {
+    // Une ligne par n° de série ; la première occupe la ligne encore vide.
+    tr = await nouvelle({ unite: "stock", serie: lu.serie });
+    if (manque(cible) <= 0 && !champ(cible, "quantite").value) cible.remove();
+    return { tr };
+  }
+  // Même lot, ou ligne pas encore commencée ; de préférence sur une commande où il en manque.
+  const convient = (t) => !champ(t, "numero_serie").value && (!lu.lot || champ(t, "lot").value.trim() === lu.lot || (!champ(t, "lot").value && !champ(t, "quantite").value));
+  tr = toutes.find((t) => convient(t) && manque(t) > 0) || (manque(cible) > 0 ? null : toutes.find(convient));
+  if (!tr) return { tr: await nouvelle({}) };
+  // Code d'un conditionnement connu : son contenu ; sinon une fois ce qui est commandé (la boîte).
+  const unites = a.conditionnement ? Number(a.conditionnement.quantite) : uniteLigne(tr);
+  champ(tr, "quantite").value = +(Number(champ(tr, "quantite").value || 0) + unites / uniteLigne(tr)).toFixed(3);
+  if (lu.lot && !champ(tr, "lot").value) {
+    champ(tr, "lot").value = lu.lot;
+    tr.dataset.gtin = lu.gtin || "";
+    tr.dataset.iud = lu.gs1 || "";
+    champ(tr, "lot").dispatchEvent(new Event("input"));
+  }
+  if (lu.peremption && !champ(tr, "peremption").value) champ(tr, "peremption").value = lu.peremption;
+  return { tr };
 }

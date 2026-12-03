@@ -65,6 +65,7 @@ impl From<tokio_postgres::Error> for Erreur {
                 "liste_medicament" => "Seul un médicament peut relever des listes I et II ou des stupéfiants".to_string(),
                 "mds_tracabilite" => "Un médicament dérivé du sang doit avoir le lot obligatoire à la réception et à la sortie".to_string(),
                 "role_magasin_type" => "Cochez au moins un type de magasin pour ce rôle".to_string(),
+                "commande_ligne_nombre_check" => "Quantité commandée : un nombre supérieur à zéro".to_string(),
                 "magasin_source_soi" => "Un magasin ne s'approvisionne pas lui-même".to_string(),
                 "magasin_pui_economat" => "Un magasin d'économat ne dépend pas d'une PUI".to_string(),
                 "magasin_pui_obligatoire" => "Un magasin de PUI doit être rattaché à une PUI".to_string(),
@@ -238,6 +239,8 @@ pub async fn lister(
             ("_avec_stock", "magasin") => Some(
                 "exists (select 1 from stock s where s.magasin_id = t.id and s.article_id = $::text::bigint and s.quantite > 0)",
             ),
+            // Magasins qui reçoivent des fournisseurs (livraison d'une commande).
+            ("_livrable", "magasin") => Some("(t.type <> 'service' and (t.magasin_source_id is null or t.reception_directe) and $::text <> '')"),
             // Établissements dont ce magasin peut garder le stock ; UF qu'il peut servir.
             ("_admis_magasin", "etablissement") => Some("proprietaire_admis($::text::bigint, t.id)"),
             ("_admis_magasin", "uf") => Some("proprietaire_admis($::text::bigint, t.etablissement_id)"),
@@ -297,7 +300,13 @@ pub async fn lister(
         .collect();
     let derives = colonnes_derivees(e);
     // Fichier avec un ordre d'affichage (formes, rôles…) : dans cet ordre, sinon par étiquette.
-    let (tri_y, tri_t) = if e.champ("ordre").is_some() { ("y.ordre, y._etiquette", "t.ordre, _etiquette") } else { ("y._etiquette", "_etiquette") };
+    let (tri_y, tri_t) = if e.champ("ordre").is_some() {
+        ("y.ordre, y._etiquette", "t.ordre, _etiquette")
+    } else if e.table == "commande" {
+        ("y.id desc", "t.id desc") // les plus récentes d'abord
+    } else {
+        ("y._etiquette", "_etiquette")
+    };
     let sql = format!(
         "select coalesce(json_agg(y order by {tri_y}), '[]')::text from (
             select x.* {liens} from (

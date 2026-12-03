@@ -62,14 +62,18 @@ référentiels officiels dans [README.md](README.md).
 | `src/schema.rs` | Métadonnées des entités : tables et colonnes exposées, et dessin des pages |
 | `src/crud.rs` | API générique `/api/e/{entite}`, filtres spéciaux, traduction des erreurs SQL en français, journal |
 | `src/reception.rs` | Réception d'un colis multi-articles, en une seule transaction |
+| `src/commandes.rs` | Commandes fournisseurs : besoins, création (une par fournisseur), livraisons attendues |
 | `src/registre.rs` | Registre des stupéfiants, déduit des mouvements |
 | `src/rapports.rs` | Rappel de lot, cessions, vue du stock |
 | `src/officiel.rs` | Référentiels officiels (ATC, LPP, UCD, CIP), recherche, vue unifiée des codes, sociétés |
 | `src/referentiels.rs` | Catalogues des centrales, comparaison et reprise champ par champ |
 | `web/app.js` | Cœur du front : menu, listes, fiches, combos, mouvements, onglets, impacts |
 | `web/parametres.js`, `codes.js`, `plan.js`, `vuestock.js`, `reception.js` | Back-office, codes et scan GS1, plan de la structure, vue du stock, réception |
+| `web/achats.js` | Préparation des commandes, fiche commande, bon de commande |
 | `outils/groupe_test.py` | Groupe de cliniques de test, chargé par l'API (scénarios 1 et 2) |
 | `outils/produits_reels.py` | Produits réels tirés des référentiels importés, pour le générateur |
+| `outils/seuils_test.py` | Seuils de stock d'essai (lancé par `groupe_test.py`) |
+| `outils/essai_commandes.py` | Essai de bout en bout des commandes par l'API |
 | `outils/import_officiel.py` | Import des fichiers officiels téléchargés |
 
 ### Ajouter un champ ou une entité
@@ -106,6 +110,8 @@ référentiels officiels dans [README.md](README.md).
     retours fournisseur, transferts, cessions entre sites.
   - Distribution : sorties vers une UF, retours de service.
   - Séjour ou IPP saisi à la main (pas d'autre donnée de santé ; pas d'HDS pour l'instant).
+- **Commandes** : une commande ne touche pas au stock ; chaque réception se lie à sa ligne (`commande_ligne_id`), le
+  reçu et le reste en sont déduits. Lignes figées à la validation ; un reliquat se solde, il ne s'efface pas.
 - **Lots** : une seule péremption par lot ; en sortie, on choisit parmi les lots disponibles et la
   péremption se remplit. Traçabilité (lot, série, péremption) obligatoire ou non selon le type de produit,
   en entrée et en sortie ; obligatoire pour les DMI.

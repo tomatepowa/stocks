@@ -1,0 +1,274 @@
+//! Commandes fournisseurs : ce qu'il y a à commander, création (une commande par fournisseur), suivi et
+//! livraisons attendues. Les règles (statuts, lignes figées, reçu) sont dans la base.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::response::Response;
+use axum::Json;
+use serde_json::{json, Value};
+
+use crate::crud::{json_brut, Erreur};
+use crate::Etat;
+
+fn refus(msg: impl Into<String>) -> Erreur {
+    Erreur(StatusCode::BAD_REQUEST, msg.into())
+}
+
+fn entier(params: &HashMap<String, String>, cle: &str) -> Option<i64> {
+    params.get(cle).and_then(|v| v.trim().parse().ok())
+}
+
+/// `GET /api/achats?magasin_id=…&etablissement_id=…[&fournisseur_id=…][&q=…][&catalogue=oui]` : articles à
+/// commander pour ce magasin et ceux qu'il remplit avec lui (frigo, coffre…). Sans `catalogue`, seulement ceux
+/// sous leur seuil. Chaque article vient avec son stock, ce qui est déjà en commande, ses sorties des 30
+/// derniers jours et les prix en vigueur de ses fournisseurs. Quantités en unités de stock.
+pub async fn a_commander(
+    State(etat): State<Arc<Etat>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Response, Erreur> {
+    let magasin = entier(&params, "magasin_id").ok_or_else(|| refus("Choisissez le magasin à livrer"))?;
+    let etab = entier(&params, "etablissement_id").ok_or_else(|| refus("Choisissez l'établissement qui commande"))?;
+    let fournisseur = entier(&params, "fournisseur_id");
+    let q = params.get("q").map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let catalogue = params.get("catalogue").is_some_and(|v| v == "oui");
+    let c = etat.pool.get().await?;
+    let t: String = c
+        .query_one(
+            r"with mag as (select magasins_commandes_ensemble($1) as id),
+            offre as (
+                select distinct on (f.article_id, f.fournisseur_id) f.*
+                  from article_fournisseur f join fournisseur x on x.id = f.fournisseur_id and x.actif
+                 where f.actif and (f.etablissement_id is null or f.etablissement_id = $2)
+                   and current_date between coalesce(f.date_debut, '-infinity') and coalesce(f.date_fin, 'infinity')
+                 order by f.article_id, f.fournisseur_id, f.etablissement_id is null, f.rang, f.id),
+            -- Un lot périmé ne compte pas comme disponible.
+            st as (select article_id, sum(quantite) as q from stock
+                    where magasin_id in (select id from mag) and (peremption is null or peremption >= current_date) group by 1),
+            seuil as (select article_id, sum(stock_mini) as mini, sum(point_commande) as point,
+                             sum(coalesce(point_commande, stock_mini)) as declenche,
+                             sum(coalesce(stock_maxi, point_commande, stock_mini)) as cible, sum(stock_maxi) as maxi
+                        from article_magasin where actif and magasin_id in (select id from mag) group by 1),
+            cde as (select l.article_id, sum(commande_reste(l)) as q
+                      from commande_ligne l join commande k on k.id = l.commande_id
+                     where k.statut in ('brouillon', 'validee', 'partielle') and k.magasin_id in (select id from mag) group by 1),
+            conso as (select article_id, sum(case when magasin_source_id in (select id from mag) then quantite else -quantite end) as q
+                        from mouvement
+                       where le > now() - interval '30 days' and type in ('sortie', 'retour_service', 'transfert')
+                         and coalesce(magasin_source_id in (select id from mag), false)
+                             <> coalesce(magasin_destination_id in (select id from mag), false)
+                       group by 1),
+            lignes as (
+                select a.id, a.code, a.designation, a.liste, a.unite_stock as unite,
+                       coalesce(st.q, 0) as stock, coalesce(cde.q, 0) as en_commande, coalesce(conso.q, 0) as sorties,
+                       seuil.mini, seuil.maxi, seuil.point,
+                       case when coalesce(st.q, 0) + coalesce(cde.q, 0) <= seuil.declenche
+                                 and seuil.cible > coalesce(st.q, 0) + coalesce(cde.q, 0)
+                            then seuil.cible - coalesce(st.q, 0) - coalesce(cde.q, 0) else 0 end as besoin
+                  from article a
+                  join nature n on n.code = a.nature
+                  join magasin m on m.id = $1 and m.type = case when n.circuit = 'economat' then 'economat' else 'pui' end
+                  left join st on st.article_id = a.id
+                  left join seuil on seuil.article_id = a.id
+                  left join cde on cde.article_id = a.id
+                  left join conso on conso.article_id = a.id
+                 where a.actif and article_utilisable(a.id, $2)
+                   and ($3::bigint is null or exists (select 1 from offre o where o.article_id = a.id and o.fournisseur_id = $3))
+                   and ($4::text is null or concat_ws(' ', a.code, a.designation, a.dci, a.cip13, a.gtin,
+                        (select string_agg(o.reference_fournisseur, ' ') from offre o where o.article_id = a.id)) ilike '%' || $4 || '%')),
+            choisies as (select * from lignes where $5 or besoin > 0 order by designation, id limit 500)
+            select json_build_object(
+                'total', (select count(*) from lignes where $5 or besoin > 0),
+                'lignes', (select coalesce(json_agg(json_build_object(
+                    'id', l.id, 'code', l.code, 'designation', l.designation, 'unite', l.unite,
+                    'stupefiant', l.liste in ('stupefiant', 'assimile_stupefiant'),
+                    'stock', l.stock, 'en_commande', l.en_commande, 'sorties', l.sorties,
+                    'mini', l.mini, 'maxi', l.maxi, 'point', l.point, 'besoin', l.besoin,
+                    'offres', (select coalesce(json_agg(json_build_object(
+                            'fournisseur_id', o.fournisseur_id, 'fournisseur', f.raison_sociale,
+                            'minimum', f.minimum_commande, 'franco', f.franco_port,
+                            'reference', o.reference_fournisseur, 'prix', o.prix_unitaire_ht,
+                            'conditionnement_id', k.id, 'conditionnement', k.libelle, 'contenance', coalesce(k.quantite, 1))
+                            order by o.rang, f.raison_sociale), '[]')
+                         from offre o join fournisseur f on f.id = o.fournisseur_id
+                         left join conditionnement k on k.actif
+                              and k.id = coalesce(o.conditionnement_id, conditionnement_defaut(o.article_id, $2, o.fournisseur_id, false))
+                        where o.article_id = l.id))
+                    order by l.designation, l.id), '[]') from choisies l))::text",
+            &[&magasin, &etab, &fournisseur, &q, &catalogue],
+        )
+        .await?
+        .get(0);
+    Ok(json_brut(t, StatusCode::OK))
+}
+
+/// `POST /api/commandes` `{ magasin_id, etablissement_id, valider, lignes: [{ article_id, fournisseur_id,
+/// conditionnement_id, nombre }] }` : une commande par fournisseur (stupéfiants à part si c'est le réglage).
+/// `commande_id` : complète cette commande en préparation au lieu d'en créer ; un article déjà présent voit sa
+/// quantité augmentée. Tout passe ou rien.
+pub async fn creer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
+    let id = |v: &Value, k: &str| v.get(k).and_then(Value::as_i64);
+    let lignes = corps.get("lignes").and_then(Value::as_array).cloned().unwrap_or_default();
+    if lignes.is_empty() {
+        return Err(refus("Aucun article à commander"));
+    }
+    let existante = id(&corps, "commande_id");
+    let valider = corps.get("valider").and_then(Value::as_bool).unwrap_or(false);
+
+    let mut c = etat.pool.get().await?;
+    let tx = c.transaction().await?;
+    tx.execute("select set_config('stocks.utilisateur', $1, true)", &[&"poste local"]).await?;
+    let a_part: bool = tx
+        .query_one("select coalesce(parametre_texte('commande_stupefiants_a_part'), 'oui') = 'oui'", &[])
+        .await?
+        .get(0);
+    let mut groupes: BTreeMap<(i64, bool), Vec<&Value>> = BTreeMap::new();
+    for l in &lignes {
+        let article = id(l, "article_id").ok_or_else(|| refus("Article manquant sur une ligne"))?;
+        let cle = match existante {
+            Some(_) => (0, false),
+            None => {
+                let f = id(l, "fournisseur_id").ok_or_else(|| refus("Fournisseur manquant sur une ligne"))?;
+                let stup: bool = tx
+                    .query_one("select coalesce(bool_or(liste in ('stupefiant', 'assimile_stupefiant')), false) from article where id = $1", &[&article])
+                    .await?
+                    .get(0);
+                (f, a_part && stup)
+            }
+        };
+        groupes.entry(cle).or_default().push(l);
+    }
+    let mut crees = Vec::new();
+    for ((fournisseur, _), lignes) in groupes {
+        let commande: i64 = match existante {
+            Some(k) => k,
+            None => {
+                let magasin = id(&corps, "magasin_id").ok_or_else(|| refus("Choisissez le magasin à livrer"))?;
+                let etab = id(&corps, "etablissement_id").ok_or_else(|| refus("Choisissez l'établissement qui commande"))?;
+                tx.query_one(
+                    "insert into commande (fournisseur_id, etablissement_id, magasin_id) values ($1, $2, $3) returning id",
+                    &[&fournisseur, &etab, &magasin],
+                )
+                .await?
+                .get(0)
+            }
+        };
+        for l in lignes {
+            let nombre = match l.get("nombre") {
+                Some(Value::Number(n)) => n.to_string(),
+                Some(Value::String(s)) => s.trim().replace(',', "."),
+                _ => return Err(refus("Quantité manquante sur une ligne")),
+            };
+            if nombre.parse::<f64>().is_err() {
+                return Err(refus(format!("Quantité illisible : {nombre}")));
+            }
+            tx.execute(
+                "insert into commande_ligne (commande_id, article_id, conditionnement_id, nombre)
+                 values ($1, $2, $3, $4::text::numeric)
+                 on conflict (commande_id, article_id) do update
+                    set nombre = case when commande_ligne.conditionnement_id is not distinct from excluded.conditionnement_id
+                                      then commande_ligne.nombre + excluded.nombre
+                                      else excluded.nombre + commande_ligne.quantite / excluded.contenance end,
+                        conditionnement_id = excluded.conditionnement_id",
+                &[&commande, &id(l, "article_id"), &id(l, "conditionnement_id"), &nombre],
+            )
+            .await?;
+        }
+        if valider {
+            tx.execute("update commande set statut = 'validee' where id = $1", &[&commande]).await?;
+        }
+        crees.push(commande);
+    }
+    let t: String = tx
+        .query_one(
+            "select json_agg(json_build_object('id', c.id, 'code', c.code, 'statut', c.statut,
+                    'fournisseur', f.raison_sociale,
+                    'lignes', (select count(*) from commande_ligne l where l.commande_id = c.id),
+                    'montant', (select round(sum(l.quantite * l.prix_unitaire), 2) from commande_ligne l where l.commande_id = c.id))
+                    order by f.raison_sociale, c.id)::text
+               from commande c join fournisseur f on f.id = c.fournisseur_id where c.id = any($1)",
+            &[&crees],
+        )
+        .await?
+        .get(0);
+    tx.commit().await?;
+    Ok(json_brut(t, StatusCode::CREATED))
+}
+
+/// Une commande et ses lignes (alias `c` : commande), pour la fiche, le bon imprimé et la réception.
+const COMMANDE_JSON: &str = "json_build_object(
+    'id', c.id, 'code', c.code, 'statut', c.statut, 'validee_le', c.validee_le, 'livraison_prevue', c.livraison_prevue,
+    'reference_externe', c.reference_externe, 'observations', c.observations,
+    'fournisseur_id', c.fournisseur_id,
+    'fournisseur', (select row_to_json(f) from fournisseur f where f.id = c.fournisseur_id),
+    'magasin_id', c.magasin_id, 'magasin', (select m.code || ' – ' || m.libelle from magasin m where m.id = c.magasin_id),
+    'etablissement_id', c.etablissement_id,
+    'etablissement', (select row_to_json(e) from etablissement e where e.id = c.etablissement_id),
+    'lignes', (select coalesce(json_agg(json_build_object(
+            'id', l.id, 'article_id', l.article_id, 'code', a.code, 'designation', a.designation, 'unite', a.unite_stock,
+            'reference', l.reference_fournisseur, 'cip13', a.cip13,
+            'conditionnement_id', l.conditionnement_id, 'conditionnement', k.libelle, 'contenance', l.contenance,
+            'nombre', l.nombre, 'quantite', l.quantite, 'prix_unitaire', l.prix_unitaire,
+            'recu', commande_recu(l.id), 'reste', commande_reste(l), 'soldee', l.soldee,
+            'valeur_recue', (select sum(v.quantite * v.prix_unitaire) / sum(v.quantite) from mouvement v where v.commande_ligne_id = l.id and v.type = 'reception'),
+            'lot', tracabilite_effective(a.id, c.etablissement_id, 'lot_entree'),
+            'serie', tracabilite_effective(a.id, c.etablissement_id, 'serie_entree'),
+            'peremption', tracabilite_effective(a.id, c.etablissement_id, 'peremption_entree'))
+            order by a.designation, l.id), '[]')
+        from commande_ligne l join article a on a.id = l.article_id
+        left join conditionnement k on k.id = l.conditionnement_id where l.commande_id = c.id))";
+
+/// `GET /api/commandes/{id}` : la commande avec ses lignes, ce qui est reçu et ce qui reste à livrer.
+pub async fn detail(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
+    let c = etat.pool.get().await?;
+    let l = c
+        .query_opt(&format!("select ({COMMANDE_JSON})::text from commande c where c.id = $1"), &[&id])
+        .await?
+        .ok_or_else(|| Erreur(StatusCode::NOT_FOUND, "Commande inconnue".into()))?;
+    Ok(json_brut(l.get(0), StatusCode::OK))
+}
+
+/// `GET /api/commandes/attendues` : commandes validées dont il reste à livrer, de la plus ancienne à la plus
+/// récente.
+pub async fn attendues(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
+    let c = etat.pool.get().await?;
+    let t: String = c
+        .query_one(
+            &format!(
+                "select coalesce(json_agg({COMMANDE_JSON} order by c.validee_le, c.id), '[]')::text
+                   from commande c where c.statut in ('validee', 'partielle')"
+            ),
+            &[],
+        )
+        .await?
+        .get(0);
+    Ok(json_brut(t, StatusCode::OK))
+}
+
+/// `POST /api/commandes/{id}/{action}` : `valider`, `reprendre` (remettre en préparation), `annuler`, `solder`
+/// (ne plus attendre ce qui reste à livrer).
+pub async fn agir(
+    State(etat): State<Arc<Etat>>,
+    Path((id, action)): Path<(i64, String)>,
+) -> Result<Response, Erreur> {
+    let sql = match action.as_str() {
+        "valider" => "update commande set statut = 'validee' where id = $1 and statut = 'brouillon'",
+        "reprendre" => "update commande set statut = 'brouillon' where id = $1 and statut <> 'brouillon'",
+        "annuler" => "update commande set statut = 'annulee' where id = $1 and statut <> 'annulee'",
+        "solder" => {
+            "update commande_ligne l set soldee = true from commande c
+              where c.id = l.commande_id and c.id = $1 and c.statut in ('validee', 'partielle') and commande_reste(l) > 0"
+        }
+        _ => return Err(Erreur(StatusCode::NOT_FOUND, "Action inconnue".into())),
+    };
+    let mut c = etat.pool.get().await?;
+    let tx = c.transaction().await?;
+    tx.execute("select set_config('stocks.utilisateur', $1, true)", &[&"poste local"]).await?;
+    if tx.execute(sql, &[&id]).await? == 0 {
+        return Err(refus("La commande a changé entre-temps : rechargez la fiche"));
+    }
+    tx.commit().await?;
+    Ok(json_brut(json!({ "ok": true }).to_string(), StatusCode::OK))
+}

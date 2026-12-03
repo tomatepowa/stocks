@@ -20,6 +20,7 @@ const EN_TETE: &[&str] = &["magasin_destination_id", "fournisseur_id", "document
 const LIGNE: &[&str] = &[
     "article_id", "quantite", "conditionnement_id", "nombre", "lot", "gtin", "iud", "numero_serie", "peremption",
     "prix_unitaire", "prix_achat", "magasin_destination_id", "emplacement_destination_id", "proprietaire_destination_id",
+    "commande_ligne_id",
 ];
 
 /// Une chaîne vide devient nulle, les autres sont rognées.
@@ -33,6 +34,7 @@ fn valeur(v: &Value) -> Value {
 
 /// `POST /api/reception` : `{ magasin_destination_id, fournisseur_id, document, …, lignes: [{ article_id,
 /// quantite | conditionnement_id + nombre, lot, peremption, prix_unitaire | prix_achat, … }] }`.
+/// `commande_ligne_id` : ligne de commande que cette ligne du colis sert.
 /// Rend les mouvements créés, dans l'ordre des lignes. En cas d'erreur, rien n'est enregistré et le
 /// message dit quelle ligne est en cause.
 pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {

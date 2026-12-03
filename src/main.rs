@@ -3,6 +3,7 @@
 //! Au démarrage, applique les migrations de `migrations/` qui manquent, puis sert l'API
 //! (`/api/…`) et les pages de `web/`.
 
+mod commandes;
 mod crud;
 mod officiel;
 mod rapports;
@@ -57,6 +58,7 @@ pub struct Etat {
 /// Migrations, dans l'ordre ; une migration appliquée ne se modifie plus, on en ajoute une nouvelle.
 const MIGRATIONS: &[(&str, &str)] = &[
     ("001_schema", include_str!("../migrations/001_schema.sql")),
+    ("002_commandes", include_str!("../migrations/002_commandes.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {
@@ -110,6 +112,11 @@ async fn main() -> Result<()> {
         .route("/api/article/{id}/sources", get(referentiels::sources))
         .route("/api/article/{id}/reprendre", post(referentiels::reprendre))
         .route("/api/reception", post(reception::recevoir))
+        .route("/api/achats", get(commandes::a_commander))
+        .route("/api/commandes", post(commandes::creer))
+        .route("/api/commandes/attendues", get(commandes::attendues))
+        .route("/api/commandes/{id}", get(commandes::detail))
+        .route("/api/commandes/{id}/{action}", post(commandes::agir))
         .route("/api/registre", get(registre::registre))
         .route("/api/rappel", get(rapports::rappel))
         .route("/api/cessions", get(rapports::cessions))
