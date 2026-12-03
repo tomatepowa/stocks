@@ -433,19 +433,29 @@ def article_eco(ref, fam):
             for nom, f in economat_liste()]
 
 
-# Conditionnements d'essai des DM et de l'économat, selon l'unité de stock : (libellé, contenu, propre au
-# fournisseur principal). Ex. : compresses en boîte de 10, en carton de 5 boîtes de 10 chez le fournisseur
+# Conditionnements d'essai des DM et de l'économat, selon l'unité de stock : (forme, nombre, rang du
+# conditionnement contenu ou None pour l'unité de stock, propre au fournisseur principal). Le libellé est
+# composé par la base. Ex. : compresses en boîte de 10, en carton de 5 boîtes de 10 chez le fournisseur
 # principal, en sachet de 100 chez tous. Le premier est le conditionnement d'achat de l'article.
 CONDITIONNEMENTS = {
-    "compresse": [("Carton de 5 boîtes de 10", 50, True), ("Boîte de 10", 10, False), ("Sachet de 100", 100, False)],
-    "seringue": [("Boîte de 100", 100, False), ("Carton de 10 boîtes de 100", 1000, False)],
-    "aiguille": [("Boîte de 100", 100, False), ("Carton de 20 boîtes de 100", 2000, False)],
-    "cathéter": [("Boîte de 50", 50, False), ("Carton de 4 boîtes de 50", 200, False)],
-    "sonde": [("Boîte de 10", 10, False)],
-    "sachet": [("Boîte de 25 sachets", 25, False), ("Carton de 12 boîtes de 25", 300, True)],
-    "boîte": [("Carton de 10 boîtes", 10, False)],
-    "paire": [("Boîte de 50 paires", 50, False)],
+    "compresse": [("Boîte", 10, None, False), ("Carton", 5, 0, True), ("Sachet", 100, None, False)],
+    "seringue": [("Boîte", 100, None, False), ("Carton", 10, 0, False)],
+    "aiguille": [("Boîte", 100, None, False), ("Carton", 20, 0, False)],
+    "cathéter": [("Boîte", 50, None, False), ("Carton", 4, 0, False)],
+    "sonde": [("Boîte", 10, None, False)],
+    "sachet": [("Boîte", 25, None, False), ("Carton", 12, 0, True)],
+    "boîte": [("Carton", 10, None, False)],
+    "paire": [("Boîte", 50, None, False)],
 }
+ACHAT = {"compresse": 1, "sachet": 1}  # rang du conditionnement d'achat (0 par défaut)
+_formes = {}
+
+
+def forme(libelle):
+    if not _formes:
+        with urllib.request.urlopen(f"{BASE}/e/forme_conditionnement?limit=500") as r:
+            _formes.update({f["libelle"]: f["id"] for f in json.loads(r.read().decode("utf-8"))})
+    return _formes[libelle]
 
 
 def conditionner(a, fournisseur_id, contenu):
@@ -453,15 +463,15 @@ def conditionner(a, fournisseur_id, contenu):
     if contenu in ("med", "dmi"):
         return None  # médicaments : boîte déduite de la BDPM ; DMI : à l'unité
     if contenu.startswith("dm"):
-        liste = CONDITIONNEMENTS.get(a["unite_stock"], [("Boîte de 10", 10, False)])
+        liste = CONDITIONNEMENTS.get(a["unite_stock"], [("Boîte", 10, None, False)])
     else:
-        n = hasard.choice([6, 10, 12, 20, 50])
-        liste = [(f"Carton de {n}", n, False)]
-    achat = None
-    for libelle, n, propre in liste:
-        k = creer("conditionnement", {"article_id": a["id"], "libelle": libelle, "quantite": n,
-                                      "fournisseur_id": fournisseur_id if propre else None})
-        achat = achat or k
+        liste = [("Carton", hasard.choice([6, 10, 12, 20, 50]), None, False)]
+    crees = []
+    for nom, n, dans, propre in liste:
+        crees.append(creer("conditionnement", {"article_id": a["id"], "forme_id": forme(nom), "nombre": n,
+                                               "contenu_id": crees[dans]["id"] if dans is not None else None,
+                                               "fournisseur_id": fournisseur_id if propre else None}))
+    achat = crees[ACHAT.get(a["unite_stock"], 0) if contenu.startswith("dm") else 0]
     modifier("article", a["id"], {"conditionnement_achat_id": achat["id"]})
     return achat["id"]
 

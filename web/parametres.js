@@ -175,6 +175,7 @@ async function pageParametres() {
       ${carte("#admin_pui", "PUI et stupéfiants", puis.length, `${souples} en contrôle souple ; magasins sécurisés, écarts à régulariser`)}
       ${carte("#referentiel", "Référentiels articles", refs.length, "Catalogues et établissements qui les utilisent")}
       ${carte("#famille", "Familles", familles.length, "Classement et comptes comptables")}
+      ${carte("#forme_conditionnement", "Formes de conditionnement", "", "Boîte, carton, sachet… qui composent le libellé des conditionnements")}
       ${carte("#source_externe", "Sources externes", sources.length, "Centrales et référentiels officiels importés")}
       ${carte("#magasin", "Magasins en réception directe", magasins.filter((m) => m.reception_directe && m.magasin_source_id).length, "Approvisionnement hybride (case sur la fiche du magasin)")}
       ${carte("#magasin_partage", "Magasins partagés", partages.length, "Stock d'un autre établissement gardé dans un magasin")}

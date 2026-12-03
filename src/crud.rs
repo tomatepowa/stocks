@@ -296,10 +296,12 @@ pub async fn lister(
         })
         .collect();
     let derives = colonnes_derivees(e);
+    // Fichier avec un ordre d'affichage (formes, rôles…) : dans cet ordre, sinon par étiquette.
+    let (tri_y, tri_t) = if e.champ("ordre").is_some() { ("y.ordre, y._etiquette", "t.ordre, _etiquette") } else { ("y._etiquette", "_etiquette") };
     let sql = format!(
-        "select coalesce(json_agg(y order by y._etiquette), '[]')::text from (
+        "select coalesce(json_agg(y order by {tri_y}), '[]')::text from (
             select x.* {liens} from (
-                select t.*, {etiq} as _etiquette {derives} from {table} t {filtre} order by _etiquette limit {limite}) x) y",
+                select t.*, {etiq} as _etiquette {derives} from {table} t {filtre} order by {tri_t} limit {limite}) x) y",
         etiq = e.etiquette,
         table = e.table,
     );

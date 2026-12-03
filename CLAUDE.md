@@ -108,7 +108,9 @@ référentiels officiels dans [README.md](README.md).
 - **Unités** : une seule unité de stock par article (stock, PUMP, cessions, registre), figée après le premier
   mouvement. Les **conditionnements** (table `conditionnement` : contenu en unités de stock, commun ou propre
   à un fournisseur) changent à tout moment : chaque mouvement saisi en conditionnements fige leur contenu
-  (`contenance`). Boîte des médicaments déduite de la présentation BDPM du CIP (origine « bdpm », à vérifier),
+  (`contenance`). Un conditionnement se décrit (forme paramétrable `forme_conditionnement`, nombre, contenu :
+  unité de stock ou autre conditionnement) ; libellé et unités contenues sont calculés par la base.
+  Les listes de choix de conditionnements permettent d'en créer un à la volée (`CREATION_VOLEE`). Boîte des médicaments déduite de la présentation BDPM du CIP (origine « bdpm », à vérifier),
   jamais imposée.
 - **Valorisation** : PUMP par propriétaire du stock (établissement ou PUI centrale), avec verrous
   `pg_advisory_xact_lock`. Cessions valorisées au PUMP de celui qui cède.

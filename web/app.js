@@ -74,6 +74,18 @@ function activerCombo(div, contexte = () => ({}), surChoix = null) {
   const texte = $(".combo-texte", div), cache = $("input[type=hidden]", div), liste = $(".combo-liste", div);
   let options = [], courant = -1, minuterie, libelle = texte.value;
   const fermer = () => { liste.hidden = true; courant = -1; };
+  // Création à la volée (ex. : un conditionnement depuis un code-barres) : seulement quand le contexte
+  // fournit le rattachement obligatoire (l'article).
+  const aReprendre = CREATION_VOLEE[div.dataset.cible];
+  const creable = () => aReprendre && aReprendre.every((k) => Number(contexte()[k]) > 0);
+  const nb = () => options.length + (creable() ? 1 : 0);
+  const creer = async () => {
+    fermer();
+    const ctx = contexte(), initiales = {};
+    for (const k of aReprendre) initiales[k] = ctx[k];
+    const cree = await creerALaVolee(div.dataset.cible, initiales);
+    if (cree) choisir(cree); else texte.focus();
+  };
   const choisir = (o) => {
     cache.value = o ? o.id : "";
     texte.value = libelle = o ? o._etiquette : "";
@@ -83,10 +95,11 @@ function activerCombo(div, contexte = () => ({}), surChoix = null) {
     if (surChoix) surChoix(cache.value);
   };
   const dessiner = (total) => {
-    liste.innerHTML = options.length
+    liste.innerHTML = (options.length
       ? options.map((o, i) => `<div class="combo-option${i === courant ? " active" : ""}" data-i="${i}">${esc(o._etiquette)}</div>`).join("")
         + (total > options.length ? `<div class="combo-pied">${options.length} sur ${nf.format(total)} : précisez la recherche</div>` : "")
-      : `<div class="combo-pied">Aucune fiche</div>`;
+      : `<div class="combo-pied">Aucune fiche</div>`)
+      + (creable() ? `<div class="combo-option combo-creer${courant === options.length ? " active" : ""}" data-creer="1">＋ Nouveau ${esc(etat.entites[div.dataset.cible].libelle.toLowerCase())}…</div>` : "");
     liste.hidden = false;
   };
   const chercher = async () => {
@@ -102,16 +115,21 @@ function activerCombo(div, contexte = () => ({}), surChoix = null) {
   texte.addEventListener("keydown", (ev) => {
     if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
       ev.preventDefault();
-      if (!options.length) return;
-      courant = (courant + (ev.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
+      if (!nb()) return;
+      courant = courant < 0 && ev.key === "ArrowUp" ? nb() - 1 : (courant + (ev.key === "ArrowDown" ? 1 : -1) + nb()) % nb();
       dessiner(0);
     } else if (ev.key === "Enter") {
-      if (!liste.hidden) { ev.preventDefault(); if (courant >= 0) choisir(options[courant]); else if (options.length === 1) choisir(options[0]); }
+      if (!liste.hidden) {
+        ev.preventDefault();
+        if (courant === options.length && creable()) creer();
+        else if (courant >= 0) choisir(options[courant]); else if (options.length === 1) choisir(options[0]);
+      }
     } else if (ev.key === "Escape") { fermer(); texte.value = libelle; }
   });
   liste.addEventListener("mousedown", (ev) => {
     const o = ev.target.closest(".combo-option");
-    if (o) { ev.preventDefault(); choisir(options[Number(o.dataset.i)]); }
+    if (o && o.dataset.creer) { ev.preventDefault(); creer(); }
+    else if (o) { ev.preventDefault(); choisir(options[Number(o.dataset.i)]); }
   });
   texte.addEventListener("blur", () => {
     setTimeout(fermer, 150);
@@ -120,12 +138,116 @@ function activerCombo(div, contexte = () => ({}), surChoix = null) {
   });
 }
 
+/** Fichiers qu'on peut créer depuis une liste de choix, avec les champs repris du contexte (obligatoires). */
+const CREATION_VOLEE = { conditionnement: ["article_id"] };
+
+/** Petite fenêtre de création (champs saisissables du fichier), pré-remplie ; rend la fiche créée
+ *  (avec son étiquette) ou null si on ferme. */
+function creerALaVolee(nom, initiales) {
+  return new Promise(async (rendre) => {
+    const e = etat.entites[nom];
+    const visibles = e.champs.filter((c) => !c.calcule && c.col !== "code" && c.genre !== "horodatage");
+    let champs = "";
+    for (const c of visibles) champs += await champHtml(c, c.col in initiales ? initiales[c.col] : (c.col === "actif" ? true : null), true);
+    const voile = document.createElement("div");
+    voile.className = "voile";
+    voile.innerHTML = `<div class="fenetre moyenne" role="dialog" aria-modal="true" style="--teinte: ${teinte(e)}">
+        <div class="fenetre-tete">${pastille(e, "petite")}<h2>Nouveau ${esc(e.libelle.toLowerCase())}</h2>
+          <span class="espace"></span><button type="button" class="discret icone fermer" title="Fermer">✕</button></div>
+        <form class="saisie-rapide" novalidate>
+          <div class="grille">${champs}</div>
+          <p class="apercu-volee"></p>
+          <div class="actions"><button type="submit" class="principal">Créer et choisir</button>
+            <button type="button" class="fermer">Annuler</button><span class="message-volee"></span></div>
+        </form></div>`;
+    document.body.appendChild(voile);
+    const form = $("form", voile);
+    const fermer = (r) => { voile.remove(); document.removeEventListener("keydown", echap, true); rendre(r); };
+    // Échap ferme la fenêtre du dessus seulement (une boîte créée depuis la fenêtre d'un carton).
+    const echap = (ev) => {
+      if (ev.key !== "Escape" || $$(".voile").at(-1) !== voile) return;
+      if ($$(".combo-liste", voile).some((l) => !l.hidden)) return;  // Échap referme d'abord la liste
+      ev.stopPropagation(); fermer(null);
+    };
+    document.addEventListener("keydown", echap, true);
+    for (const b of $$(".fermer", voile)) b.addEventListener("click", () => fermer(null));
+    for (const div of $$(".combo", form)) {
+      const c = e.champs.find((x) => x.col === div.dataset.col);
+      activerCombo(div, () => contexteFormulaire(form, c, e));
+    }
+    // Le rattachement repris du contexte (l'article) est montré mais ne se change pas ici.
+    for (const k of Object.keys(initiales)) {
+      const t = $(`.combo[data-col="${k}"] .combo-texte`, form);
+      if (t) { t.readOnly = true; t.tabIndex = -1; t.classList.add("fige"); }
+    }
+    const apercu = APERCU_VOLEE[nom];
+    if (apercu) {
+      const maj = () => apercu(form).then((t) => { $(".apercu-volee", voile).textContent = t || ""; });
+      form.addEventListener("input", maj);
+      form.addEventListener("change", maj);
+      maj();
+    }
+    const premier = visibles.find((c) => !(c.col in initiales) && c.genre !== "booleen");
+    if (premier) {
+      const el = form.elements[premier.col].type === "hidden" ? $(`.combo[data-col="${premier.col}"] .combo-texte`, form) : form.elements[premier.col];
+      el.focus();
+    }
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const corps = {};
+      for (const c of visibles) {
+        const el = form.elements[c.col];
+        if (!el) continue;
+        if (c.genre === "booleen") corps[c.col] = el.checked;
+        else if (el.value !== "") corps[c.col] = c.genre === "ref" || c.genre === "entier" ? Number(el.value) : el.value;
+      }
+      try {
+        const r = await api(`/api/e/${nom}`, { method: "POST", body: JSON.stringify(corps) });
+        oublierEtiquettes(nom);
+        delete etat.refs[nom];
+        fermer(await api(`/api/e/${nom}/${r.id}`));
+      } catch (err) {
+        $(".message-volee", voile).innerHTML = `<span class="message erreur">${esc(err.message)}</span>`;
+      }
+    });
+  });
+}
+
+/** Aperçu de ce qui sera créé, calculé comme le fait la base. */
+const APERCU_VOLEE = {
+  async conditionnement(form) {
+    const val = (k) => (form.elements[k] ? form.elements[k].value : "");
+    const forme = val("forme_id") && $(`.combo[data-col="forme_id"] .combo-texte`, form).value;
+    const n = Number(String(val("nombre")).replace(",", "."));
+    if (!forme || !(n > 0)) return "Choisissez la forme et ce qu'elle contient.";
+    const pluriel = (t) => (/[sxz]$/i.test(t) ? t : t + "s");
+    const a = await api(`/api/e/article/${val("article_id")}`).catch(() => null);
+    const u = (a && a.unite_stock) || "unité";
+    let suite = `${nf.format(n)} ${n > 1 ? pluriel(u) : u}`, total = n;
+    if (val("contenu_id")) {
+      const k = await api(`/api/e/conditionnement/${val("contenu_id")}`).catch(() => null);
+      if (k) {
+        const lib = k.libelle.replace(/ \(.*\)$/, "");
+        const [tete, ...reste] = lib.split(" de ");
+        suite = `${nf.format(n)} ${(n > 1 ? pluriel(tete) : tete).toLowerCase()} de ${reste.join(" de ")}`;
+        total = n * Number(k.quantite);
+      }
+    }
+    const comp = val("complement").trim();
+    return `Sera créé : « ${forme} de ${suite}${comp ? ` (${comp})` : ""} », soit ${nf.format(total)} ${total > 1 ? pluriel(u) : u}.`;
+  },
+};
+
 /** Filtres de contexte d'un champ de lien dans un formulaire : les champs de la fiche cible qui
  *  existent aussi dans le formulaire (même nom) la restreignent ; ex. le service d'une UF est pris
  *  dans l'établissement de l'UF, la famille d'un article dans son référentiel et sa nature. */
 function contexteFormulaire(form, c, source = etat.courant) {
   const cible = etat.entites[c.extra];
   const p = {};
+  // Carton de 5 boîtes : la boîte est un conditionnement du même article.
+  if (source.nom === "conditionnement" && c.col === "contenu_id") {
+    return { actif: "true", article_id: form.elements.article_id && form.elements.article_id.value ? form.elements.article_id.value : 0 };
+  }
   // Lien vers le même fichier (ex. : magasin d'approvisionnement, souvent sur un autre site) :
   // pas de filtre de contexte, la base vérifie la règle.
   if (c.extra === source.nom) return cible.champs.some((x) => x.col === "actif") ? { actif: "true" } : {};
@@ -2042,6 +2164,7 @@ const IDENTITE = {
   mouvement: ["#ad1457", "MVT", "Entrée, sortie ou transfert de stock (enregistré, ne se modifie pas)."],
   valorisation: ["#4527a0", "PUMP", "Prix unitaire moyen pondéré d'un article dans un établissement (calculé)."],
   compteur: ["#616161", "CPT", "Numérotation automatique des codes d'un fichier."],
+  forme_conditionnement: ["#827717", "FORM", "Forme de conditionnement (boîte, carton, sachet…) qui compose le libellé des conditionnements."],
 };
 const teinte = (e) => (IDENTITE[e.nom] || ["#6b6862"])[0];
 const sigle = (e) => (IDENTITE[e.nom] || [null, e.libelle.slice(0, 3).toUpperCase()])[1];
@@ -2157,17 +2280,17 @@ async function dessinerChaineUnites(form) {
   const achat = el("conditionnement_achat_id").value, deliv = el("conditionnement_delivrance_id").value;
   const role = (k) => [String(k.id) === achat ? "achat" : "", String(k.id) === deliv ? "délivrance" : "",
     k.fournisseur_id ? decouper(k._l_fournisseur_id || "")[1] || "fournisseur" : "", k.origine === "bdpm" ? "BDPM, à vérifier" : ""].filter(Boolean).join(" · ");
-  const maillon = (k, i) => {
-    const suivant = conds[i + 1];
-    const n = suivant ? Number(k.quantite) / Number(suivant.quantite) : null;
-    const detail = suivant && Number.isInteger(n) && n > 1 ? ` = ${nf.format(n)} × ${esc(suivant.libelle.toLowerCase())}` : "";
-    return `<a class="maillon${k.origine === "bdpm" ? " a-verifier" : ""}" href="#conditionnement/${k.id}"><b>${esc(k.libelle)}</b> ${nf.format(Number(k.quantite))} × ${esc(us)}${detail}<small>${esc(role(k))}</small></a>`;
+  // Le libellé dit déjà la composition (carton de 5 boîtes de 10 compresses) ; un conditionnement
+  // d'autres conditionnements montre en plus son total en unités de stock.
+  const maillon = (k) => {
+    const total = k.contenu_id ? ` = ${nf.format(Number(k.quantite))} × ${esc(us)}` : "";
+    return `<a class="maillon${k.origine === "bdpm" ? " a-verifier" : ""}" href="#conditionnement/${k.id}"><b>${esc(k.libelle)}</b>${total}<small>${esc(role(k))}</small></a>`;
   };
   // L'unité de stock d'abord, à part : c'est elle qui compte le stock, le PUMP, les cessions et le registre.
   const html = `<span class="maillon unite-stock" title="Le stock, le PUMP, les cessions et le registre se comptent dans cette unité ; elle ne change plus après le premier mouvement">`
       + `${esc(us)}<small>unité de stock${deliv ? "" : " · délivrance"}</small></span>`
     + `<span class="chaine-sep">${conds.length ? "Conditionnements" : "Aucun conditionnement"}</span>`
-    + conds.map((k, i) => maillon(k, i)).join("")
+    + conds.map(maillon).join("")
     + `<a class="bouton petit discret" href="#conditionnement/nouveau?article_id=${etat.fiche.id}">＋ Conditionnement</a>`;
   bloc.insertAdjacentHTML("beforeend", `<div class="chaine-unites" title="Conditionnements de l'article">${html}</div>`);
 }

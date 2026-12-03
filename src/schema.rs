@@ -328,13 +328,17 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Conditionnement",
         pluriel: "Conditionnements",
         groupe: "Articles",
-        etiquette: "t.libelle || ' — ' || trim(to_char(t.quantite, 'FM999999990.###')) || ' × ' \
-                    || (select a.unite_stock from article a where a.id = t.article_id) \
+        etiquette: "t.libelle || case when t.contenu_id is null then '' else ' = ' || nombre_fr(t.quantite) || ' ' \
+                    || (select pluriel_fr(a.unite_stock) from article a where a.id = t.article_id) end \
                     || coalesce(' · ' || (select f.raison_sociale from fournisseur f where f.id = t.fournisseur_id), '')",
         champs: &[
             c("article_id", "Article", Ref("article")).req().l().p(1),
-            c("libelle", "Libellé", Texte).req().l().aide("Tel qu'on le désigne : boîte de 30, carton de 5 boîtes de 10, sachet de 100…"),
-            c("quantite", "Unités de stock contenues", Decimal).req().l().aide("Nombre total d'unités de stock (pour un carton de 5 boîtes de 10 compresses : 50). Modifiable à tout moment : les mouvements passés gardent le contenu qu'ils ont utilisé."),
+            c("forme_id", "Forme", Ref("forme_conditionnement")).req().aide("Boîte, carton, sachet… La liste se règle dans le back-office."),
+            c("nombre", "Contient", Decimal).req().aide("Combien d'unités de stock, ou de conditionnements choisis dans « De », il contient. Modifiable à tout moment : les mouvements passés gardent le contenu qu'ils ont utilisé."),
+            c("contenu_id", "De", Ref("conditionnement")).aide("Vide : des unités de stock (boîte de 10 compresses). Sinon, un autre conditionnement de l'article (carton de 5 boîtes de 10)."),
+            c("complement", "Précision", Texte).aide("Facultatif, ajouté au libellé entre parenthèses : hospitalier, stérile, modèle…"),
+            c("libelle", "Libellé", Texte).l().calc().aide("Composé à partir de la forme, du nombre et du contenu."),
+            c("quantite", "Unités de stock contenues", Decimal).l().calc().aide("Nombre total d'unités de stock (carton de 5 boîtes de 10 compresses : 50)."),
             c("unite_stock", "Unité de stock", Texte).calc().derive("(select a.unite_stock from article a where a.id = t.article_id)"),
             c("fournisseur_id", "Propre au fournisseur", Ref("fournisseur")).l().aide("Vide : conditionnement commun à tous les fournisseurs. Sinon, proposé seulement pour ce fournisseur (colisage qui lui est propre)."),
             c("origine", "Origine", Choix(&[("saisie", "Saisi ou vérifié"), ("bdpm", "Déduit de la BDPM, à vérifier")])).l().calc().badge("bdpm").aide("Une boîte déduite de la présentation officielle du CIP devient « saisie » dès qu'on la corrige."),
@@ -714,6 +718,20 @@ pub static ENTITES: &[Entite] = &[
             c("refrigere", "Frigo", Booleen).l().s("Comportement").badge("Frigo").aide("Proposé à la réception des articles réfrigérés ou congelés ; alerte quand un article ambiant y entre, ou un article réfrigéré ailleurs."),
             c("securise_stupefiants", "Sécurisé d'office pour les stupéfiants", Booleen).l().s("Comportement").badge("Sécurisé stupéfiants").aide("Les magasins de ce rôle sont toujours déclarés fermés à clé pour les stupéfiants (ex. : coffre)."),
             c("nature", "Type de produit rangé en priorité", Choix(&[])).l().s("Comportement").aide("Proposé en premier à la réception des articles de ce type (ex. : réserve des DMI)."),
+            c("ordre", "Ordre d'affichage", Entier).l(),
+            c("actif", "Actif", Booleen).l(),
+        ],
+    },
+    Entite {
+        nom: "forme_conditionnement",
+        table: "forme_conditionnement",
+        libelle: "Forme de conditionnement",
+        pluriel: "Formes de conditionnement",
+        groupe: "Paramètres",
+        etiquette: "t.libelle",
+        champs: &[
+            c("libelle", "Libellé", Texte).req().l().aide("Au singulier, avec une majuscule : Boîte, Carton, Sachet…"),
+            c("pluriel", "Pluriel", Texte).l().aide("Vide : le libellé suivi d'un « s » (sauf s, x ou z final). Sert au libellé des conditionnements : carton de 5 boîtes."),
             c("ordre", "Ordre d'affichage", Entier).l(),
             c("actif", "Actif", Booleen).l(),
         ],
