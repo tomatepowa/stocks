@@ -81,6 +81,12 @@ refuse("annulez-la", f"/e/commande/{cde['id']}", methode="DELETE")
 refuse("autre article", "/reception", {**recevoir(l2, 1), "lignes": [{**recevoir(l2, 1)["lignes"][0], "commande_ligne_id": l1["id"]}]})
 assert cde["id"] in [c["id"] for c in ok("/commandes/attendues")]
 
+if l1["conditionnement_id"]:
+    k = ok(f"/e/conditionnement/{l1['conditionnement_id']}")
+    refuse("ne change plus", f"/e/conditionnement/{k['id']}", {"nombre": float(k["nombre"]) + 5}, "PUT")
+    ok(f"/e/conditionnement/{k['id']}", {"actif": True}, "PUT")
+refuse("ne changent plus", f"/e/article/{l1['article_id']}", {"unite_stock": "essai"}, "PUT")
+
 # Remise en préparation possible tant que rien n'est reçu.
 ok(f"/commandes/{cde['id']}/reprendre", {})
 ok(f"/commandes/{cde['id']}/valider", {})

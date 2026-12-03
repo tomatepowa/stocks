@@ -59,6 +59,7 @@ pub struct Etat {
 const MIGRATIONS: &[(&str, &str)] = &[
     ("001_schema", include_str!("../migrations/001_schema.sql")),
     ("002_commandes", include_str!("../migrations/002_commandes.sql")),
+    ("003_conditionnements_commandes", include_str!("../migrations/003_conditionnements_commandes.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {

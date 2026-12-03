@@ -334,7 +334,7 @@ pub static ENTITES: &[Entite] = &[
         champs: &[
             c("article_id", "Article", Ref("article")).req().l().p(1),
             c("forme_id", "Forme", Ref("forme_conditionnement")).req().aide("Boîte, carton, sachet… La liste se règle dans le back-office."),
-            c("nombre", "Contient", Decimal).req().aide("Combien d'unités de stock, ou de conditionnements choisis dans « De », il contient. Modifiable à tout moment : les mouvements passés gardent le contenu qu'ils ont utilisé."),
+            c("nombre", "Contient", Decimal).req().aide("Combien d'unités de stock, ou de conditionnements choisis dans « De », il contient. Modifiable tant qu'il n'a pas été commandé : les mouvements passés gardent le contenu qu'ils ont utilisé."),
             c("contenu_id", "De", Ref("conditionnement")).aide("Vide : des unités de stock (boîte de 10 compresses). Sinon, un autre conditionnement de l'article (carton de 5 boîtes de 10)."),
             c("complement", "Précision", Texte).aide("Facultatif, ajouté au libellé entre parenthèses : hospitalier, stérile, modèle…"),
             c("libelle", "Libellé", Texte).l().calc().aide("Composé à partir de la forme, du nombre et du contenu."),
@@ -343,6 +343,7 @@ pub static ENTITES: &[Entite] = &[
             c("fournisseur_id", "Propre au fournisseur", Ref("fournisseur")).l().aide("Vide : conditionnement commun à tous les fournisseurs. Sinon, proposé seulement pour ce fournisseur (colisage qui lui est propre)."),
             c("origine", "Origine", Choix(&[("saisie", "Saisi ou vérifié"), ("bdpm", "Déduit de la BDPM, à vérifier")])).l().calc().badge("bdpm").aide("Une boîte déduite de la présentation officielle du CIP devient « saisie » dès qu'on la corrige."),
             c("actif", "Actif", Booleen).l(),
+            c("commande", "Figé par la commande", Texte).derive("conditionnement_commande(t.id)").aide("Déjà commandé : ne change plus. Créez-en un nouveau et désactivez celui-ci."),
         ],
     },
     Entite {

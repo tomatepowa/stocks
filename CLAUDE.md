@@ -116,8 +116,8 @@ référentiels officiels dans [README.md](README.md).
   péremption se remplit. Traçabilité (lot, série, péremption) obligatoire ou non selon le type de produit,
   en entrée et en sortie ; obligatoire pour les DMI.
 - **Unités** : une seule unité de stock par article (stock, PUMP, cessions, registre), figée après le premier
-  mouvement. Les **conditionnements** (table `conditionnement` : contenu en unités de stock, commun ou propre
-  à un fournisseur) changent à tout moment : chaque mouvement saisi en conditionnements fige leur contenu
+  mouvement ou la première commande. Les **conditionnements** (table `conditionnement` : contenu en unités de stock, commun ou propre
+  à un fournisseur) changent tant qu'ils ne sont pas commandés (ensuite : en créer un autre et désactiver l'ancien) ; chaque mouvement saisi en conditionnements fige leur contenu
   (`contenance`). Un conditionnement se décrit (forme paramétrable `forme_conditionnement`, nombre, contenu :
   unité de stock ou autre conditionnement) ; libellé et unités contenues sont calculés par la base.
   Les listes de choix de conditionnements permettent d'en créer un à la volée (`CREATION_VOLEE`). Boîte des médicaments déduite de la présentation BDPM du CIP (origine « bdpm », à vérifier),
