@@ -1,6 +1,7 @@
 services:
   db:
     image: postgres:16
+    restart: unless-stopped
     environment:
       POSTGRES_DB: stocks
       POSTGRES_USER: stocks
@@ -18,8 +19,13 @@ services:
   serveur:
     build: .
     image: stocks
+    restart: unless-stopped
+    init: true
     ports:
       - "127.0.0.1:${PORT_SERVEUR:-8090}:8090"
+    # Pages lues dans le dépôt : une modification de web/ se voit au rechargement.
+    volumes:
+      - ./web:/app/web:ro
     depends_on:
       db:
         condition: service_healthy

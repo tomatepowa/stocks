@@ -13,7 +13,10 @@ docker compose up -d --build
 
 Pages : http://127.0.0.1:8090. Les migrations de `migrations/` s'appliquent au démarrage du serveur.
 
-En développement : `docker compose up -d db`, puis `cargo run` (base sur le port 5433 de ce poste).
+Après une modification du Rust ou une nouvelle migration, relancer la même commande. Une modification de `web/`
+se voit au simple rechargement de la page. Base accessible sur le port 5433 de ce poste.
+
+Sans conteneur pour le serveur : `docker compose stop serveur`, puis `cargo run`.
 
 Groupe de test complet (base vide, serveur lancé) : `python -I outils/groupe_test.py --scenario=1` ou `--scenario=2`. Tous les noms sont fictifs, et aucun code officiel n'est renseigné.
 

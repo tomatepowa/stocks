@@ -13,7 +13,7 @@ référentiels officiels dans [README.md](README.md).
 
 - Le serveur et la base sont **de dev**. Tu peux y faire ce que tu veux : écrire, effacer, vider la base,
   la reconstruire, redémarrer. Les données ne servent qu'à tester et peuvent être supprimées à tout moment.
-- Pour repartir de zéro : base vide → `cargo run` (applique les migrations) → import des référentiels
+- Pour repartir de zéro : base vide → `docker compose up -d --build` (applique les migrations) → import des référentiels
   officiels → `python -I -X utf8 outils/groupe_test.py --scenario=1` (ou `=2`).
 - Dépôt : `tomatepowa/stocks` (GitHub, public), branche `main`. Rester dans `C:\Users\DELL\stocks`
   (pas le dossier `Dpi`, qui est un autre projet).
@@ -31,14 +31,14 @@ référentiels officiels dans [README.md](README.md).
 ## Lancer et tester
 
 - Base : PostgreSQL 16 dans Docker, conteneur `stocks-db-1`, `127.0.0.1:5433`, utilisateur, mot de passe,
-  base : `stocks` / `stocks_dev` / `stocks`. `docker compose up -d db`.
-- Serveur : `cargo run` → http://127.0.0.1:8090 (options `--db`, `--port`, `--hote`, `--web`).
-  `.claude/launch.json` (ignoré par git) contient `stocks` (8090) et `stocks-essai` (8091, target séparé
-  pour compiler pendant que l'autre tourne).
-- Sous Windows, `cargo build` échoue si le binaire tourne : arrêter le serveur d'abord, ou utiliser
-  `stocks-essai`.
+  base : `stocks` / `stocks_dev` / `stocks`.
+- Serveur : conteneur `stocks-serveur-1` → http://127.0.0.1:8090. `docker compose up -d --build` construit et
+  lance tout ; à refaire après une modification Rust ou une migration. Journal : `docker compose logs serveur`.
+  Ne pas lancer `cargo run` sur 8090 (port pris par le conteneur).
+  `.claude/launch.json` (ignoré par git) contient `stocks` (8090, ouvre le conteneur) et `stocks-essai`
+  (8091, `cargo run` sous Windows, pour essayer à côté).
 - Les pages sont servies avec `Cache-Control: no-cache` : un simple rechargement suffit après une
-  modification de `web/`. Une modification Rust ou une migration demande de relancer le serveur.
+  modification de `web/`. Le dossier `web/` est monté dans le conteneur.
 - Tests : scripts Python (urllib) contre l'API, lancés avec `python -I -X utf8` (`-I` ignore
   `PYTHONIOENCODING`, d'où `-X utf8`). Éviter curl depuis Git Bash : les accents s'y abîment.
 - Les heredocs contenant `$$(` ou `.remove()` sont bloqués par la vérification de sécurité du shell :
@@ -88,7 +88,7 @@ référentiels officiels dans [README.md](README.md).
   pas** : on en ajoute une nouvelle. Comme la base est jetable, on peut aussi, sur demande, regrouper les
   migrations en un schéma propre et reconstruire la base. Méthode (dernière fois : 001 à 013) : appliquer
   toutes les migrations sur une base neuve, `pg_dump --no-owner --no-privileges --no-comments
-  --exclude-table-data=journal --column-inserts`, retirer `SET`, `set_config('search_path'…)`, `estrict`,
+  --exclude-table-data=journal --column-inserts`, retirer `SET`, `set_config('search_path'…)`, `\restrict`,
   commentaires et préfixes `public.`, remettre `journal_id_seq` à 1, ajouter `set local check_function_bodies
   = false;` en tête ; vérifier qu'un nouveau dump de la base rejouée est identique.
 - Les triggers d'un même moment s'exécutent par ordre alphabétique : nommer en conséquence
