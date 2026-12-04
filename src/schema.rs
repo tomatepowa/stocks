@@ -682,6 +682,28 @@ pub static ENTITES: &[Entite] = &[
         ],
     },
     Entite {
+        nom: "bon",
+        table: "bon",
+        libelle: "Bon",
+        pluriel: "Bons",
+        groupe: "Stock",
+        etiquette: "t.code || ' – ' || coalesce((select u.libelle from uf u where u.id = t.uf_id), \
+                    (select f.raison_sociale from fournisseur f where f.id = t.fournisseur_id), \
+                    (select m.libelle from magasin m where m.id = coalesce(t.magasin_destination_id, t.magasin_id)))",
+        champs: &[
+            c("code", "Numéro", Texte).l().aide(CODE_AUTO).s("Bon"),
+            c("type", "Type", Choix(&[("sortie", "Sortie vers une UF"), ("retour_service", "Retour d'une UF"), ("transfert", "Transfert"), ("deplacement", "Déplacement"), ("retour_fournisseur", "Retour au fournisseur"), ("destruction", "Destruction"), ("inventaire", "Inventaire")])).req().l().s("Bon"),
+            c("magasin_id", "Magasin", Ref("magasin")).req().l().p(1).s("Bon"),
+            c("etablissement_id", "Établissement", Ref("etablissement")).req().l().s("Bon"),
+            c("uf_id", "UF", Ref("uf")).l().s("Destinataire").quand("type", &["sortie", "retour_service"]),
+            c("sejour", "N° de séjour ou IPP", Texte).s("Destinataire").quand("type", &["sortie", "retour_service"]),
+            c("magasin_destination_id", "Magasin d'arrivée", Ref("magasin")).l().s("Destinataire").quand("type", &["transfert"]),
+            c("fournisseur_id", "Fournisseur", Ref("fournisseur")).l().s("Destinataire").quand("type", &["retour_fournisseur"]),
+            c("le", "Le", Horodatage).l().calc().s("Suivi"),
+            c("utilisateur", "Par", Texte).calc().s("Suivi"),
+        ],
+    },
+    Entite {
         nom: "mouvement",
         table: "mouvement",
         libelle: "Mouvement",
@@ -717,6 +739,7 @@ pub static ENTITES: &[Entite] = &[
             c("prix_unitaire", "Prix unitaire HT", Decimal).s("Fournisseur et prix").quand("type", &["reception"]).aide("Par unité de stock."),
             c("prix_achat", "Ou prix par conditionnement HT", Decimal).s("Fournisseur et prix").quand("type", &["reception"]).aide("Converti en prix par unité de stock."),
             c("document", "Bon de livraison ou pièce", Texte).s("Fournisseur et prix"),
+            c("bon_id", "Bon", Ref("bon")).l().s("Mouvement").quand("type", &["transfert", "deplacement", "sortie", "retour_service", "retour_fournisseur", "destruction", "inventaire_plus", "inventaire_moins"]).aide("Vide : nouveau numéro. Ou un bon du jour pour le même destinataire, auquel ajouter cette ligne."),
             c("reception_id", "Réception", Ref("reception")).l().calc().s("Fournisseur et prix").quand("type", &["reception"]),
             c("commande_ligne_id", "Ligne de commande", Ref("commande_ligne")).s("Fournisseur et prix").quand("type", &["reception", "retour_fournisseur"]).aide("Réception d'une commande. Pour un retour : ce qui est renvoyé redevient à livrer."),
             c("valeur_unitaire", "Valeur unitaire (PUMP)", Decimal).calc().s("Fournisseur et prix"),
@@ -829,7 +852,7 @@ pub static ENTITES: &[Entite] = &[
 /// par la base) ou « ajout » (mouvements : on en saisit, on ne les modifie ni ne les supprime).
 pub fn mode(nom: &str) -> &'static str {
     match nom {
-        "stock" | "valorisation" | "lot" | "reception" => "lecture",
+        "stock" | "valorisation" | "lot" | "reception" | "bon" => "lecture",
         "mouvement" => "ajout",
         _ => "normal",
     }

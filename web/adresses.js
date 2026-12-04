@@ -1,6 +1,6 @@
 // Adresses lisibles : /articles/MED000005, /commandes/CDE000022, /receptions/REC000012. Les liens des pages
 // s'écrivent « #fichier/id » ; l'adresse affichée est la même en clair, à copier, à enregistrer ou à taper (singulier,
-// pluriel, majuscules et zéros du numéro sont indifférents).
+// pluriel, majuscules et zéros du numéro sont indifférents ; /sorties/SOR000003 vaut /bons/SOR000003).
 "use strict";
 
 /** Pages qui ne sont pas des fichiers, et leur dessin. */
@@ -19,6 +19,7 @@ const decoder = (s) => { try { return decodeURIComponent(s); } catch { return s;
 function pageNommee(mot) {
   if (etat.entites[mot] || PAGES[mot]) return mot;
   const n = normaliser(mot), fichiers = Object.values(etat.entites);
+  if (/^(sortie|transfert|deplacement|retour|destruction|inventaire)s?/.test(n)) return "bon";
   const e = fichiers.find((x) => n === normaliser(x.pluriel)) || fichiers.find((x) => n === normaliser(x.nom));
   return (e && e.nom) || Object.keys(PAGES).find((p) => normaliser(p) === n)
     || (fichiers.find((x) => n === normaliser(x.libelle)) || {}).nom || mot;

@@ -5,7 +5,7 @@
 // ------------------------------------------------------------------ Lieu de travail
 
 /** Listes ouvertes d'office sur le lieu de travail (filtre « Lieu », à retirer d'un clic). */
-const LISTES_DU_LIEU = new Set(["commande", "reception", "stock", "mouvement", "article_magasin"]);
+const LISTES_DU_LIEU = new Set(["commande", "reception", "bon", "stock", "mouvement", "article_magasin"]);
 
 /** Lieux de travail : les magasins livrés par les fournisseurs, regroupés comme pour les commandes (réserve,
  *  frigo et coffre d'une même pharmacie font un seul lieu). `id` : magasin qui représente le lieu. */
@@ -105,8 +105,8 @@ function preparerListe(nom, requete, ancien) {
 const ETAPES = {
   Commander: ["achats", "commande"],
   Recevoir: ["receptionner", "attendues", "reception", "retour_fournisseur"],
-  Stocker: ["vue_stock", "stock", "lot", "mouvement", "transfert", "destruction", "article_magasin"],
-  Distribuer: ["sortie", "retour_service", "armoires", "distributions"],
+  Stocker: ["vue_stock", "stock", "lot", "bon", "mouvement", "transfert", "destruction", "article_magasin"],
+  Distribuer: ["sortie", "retour_service", "armoires", "bons_sortie", "distributions"],
   "Contrôler": ["registre", "rappel", "admin_pui", "cessions", "valorisation"],
 };
 /** Référentiels : outils ajoutés à chaque rubrique, et fichiers changés de rubrique. */

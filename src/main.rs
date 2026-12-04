@@ -61,6 +61,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("002_commandes", include_str!("../migrations/002_commandes.sql")),
     ("003_conditionnements_commandes", include_str!("../migrations/003_conditionnements_commandes.sql")),
     ("004_receptions", include_str!("../migrations/004_receptions.sql")),
+    ("005_bons", include_str!("../migrations/005_bons.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {

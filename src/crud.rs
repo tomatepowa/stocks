@@ -253,6 +253,14 @@ pub async fn lister(
             ("_lieu", "commande" | "reception" | "stock" | "article_magasin") => {
                 Some("t.magasin_id in (select magasins_commandes_ensemble($::text::bigint))")
             }
+            ("_lieu", "bon") => Some(
+                "exists (select 1 from magasins_commandes_ensemble($::text::bigint) x(id)
+                          where x.id in (t.magasin_id, t.magasin_destination_id))",
+            ),
+            // Bons du jour où ajouter une ligne de ce type.
+            ("_ajoutable", "bon") => Some(
+                "(t.le::date = current_date and t.type = case when $::text like 'inventaire%' then 'inventaire' else $::text end)",
+            ),
             ("_lieu", "mouvement") => Some(
                 "exists (select 1 from magasins_commandes_ensemble($::text::bigint) x(id)
                           where x.id in (t.magasin_source_id, t.magasin_destination_id))",
@@ -337,7 +345,7 @@ pub async fn lister(
     // Fichier avec un ordre d'affichage (formes, rôles…) : dans cet ordre, sinon par étiquette.
     let (tri_y, tri_t) = if e.champ("ordre").is_some() {
         ("y.ordre, y._etiquette", "t.ordre, _etiquette")
-    } else if matches!(e.table, "commande" | "reception") {
+    } else if matches!(e.table, "commande" | "reception" | "bon") {
         ("y.id desc", "t.id desc") // les plus récentes d'abord
     } else {
         ("y._etiquette", "_etiquette")

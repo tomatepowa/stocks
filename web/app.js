@@ -291,6 +291,7 @@ function contexteFormulaire(form, c, source = etat.courant) {
     // bon type, coffre pour un stupéfiant).
     if (c.col === "magasin_destination_id" && type === "reception" && val("article_id")) p._reception = val("article_id");
     // Sorties, transferts… : seulement les magasins ayant l'article en stock, et inversement.
+    if (c.col === "bon_id") p._ajoutable = type;
     if (c.col === "magasin_source_id" && depuisStock && val("article_id")) p._avec_stock = val("article_id");
     if (c.col === "article_id" && depuisStock && val("magasin_source_id")) p._en_stock = val("magasin_source_id");
     // UF : celles que le magasin peut servir (une PUI centrale sert les UF des établissements desservis).
@@ -388,6 +389,7 @@ const OUTILS = {
   sortie: ["Sortie vers un service", "→", "Délivrer à une UF, au besoin pour un séjour.", "#mouvement/nouveau?etape=Distribuer&type=sortie"],
   retour_service: ["Retour d'un service", "←", "Reprendre ce qu'une UF renvoie.", "#mouvement/nouveau?etape=Distribuer&type=retour_service"],
   armoires: ["Armoires à remplir", "▥", "Articles sous leur seuil dans les services.", "#article_magasin?etape=Distribuer&_lieu=&_a_remplir=lieu"],
+  bons_sortie: ["Bons de sortie", "▭", "Délivrances aux services, par numéro.", "#bon?etape=Distribuer&type=sortie"],
   distributions: ["Sorties et retours", "≡", "Historique de la distribution.", "#mouvement?etape=Distribuer&circuit=distribution"],
 };
 const entreeOutil = (nom) => ({ nom, pluriel: OUTILS[nom][0], outil: true, lien: OUTILS[nom][3] });
@@ -465,7 +467,7 @@ function ligneFicheHtml(nom, id, etiq, i) {
 }
 
 /** Fichiers où « Aller à… » cherche des fiches. */
-const CIBLES_RECHERCHE = ["article", "commande", "reception", "etablissement", "magasin", "fournisseur", "uf", "service", "pui", "famille"];
+const CIBLES_RECHERCHE = ["article", "commande", "reception", "bon", "etablissement", "magasin", "fournisseur", "uf", "service", "pui", "famille"];
 
 function ouvrirPalette() {
   fermerPanneau();
@@ -661,7 +663,7 @@ async function pageListe() {
       <span class="compte" id="compte"></span>
       <span class="espace"></span>
       ${["mouvement", "reception"].includes(e.nom) ? `<a class="bouton" href="#receptionner" title="Plusieurs références d'un même bon de livraison">Réceptionner un colis</a>` : ""}
-      ${e.nom === "reception" ? "" : e.mode === "lecture" ? `<span class="compte">Calculé par la base</span>` : `<button type="button" class="principal" id="nouveau">Nouveau</button>`}
+      ${["reception", "bon"].includes(e.nom) ? "" : e.mode === "lecture" ? `<span class="compte">Calculé par la base</span>` : `<button type="button" class="principal" id="nouveau">Nouveau</button>`}
     </div>
     ${ongletsCircuit(e, m)}
     <div class="puces-filtres" id="puces-filtres"></div>
@@ -734,8 +736,9 @@ async function chargerListe() {
  *  listes tiennent dans un petit écran. Les cases à cocher deviennent des pastilles dans la cellule
  *  principale de la ligne. */
 const FUSIONS = {
+  bon: { type: ["fournisseur_id"], magasin_id: ["etablissement_id"], uf_id: ["magasin_destination_id"] },
   reception: { fournisseur_id: ["document"], magasin_id: ["etablissement_id"], le: ["montant"] },
-  mouvement: { type: ["reception_id", "etablissement_id"], article_id: ["lot"], magasin_source_id: ["proprietaire_id"], magasin_destination_id: ["proprietaire_destination_id"] },
+  mouvement: { type: ["reception_id", "bon_id", "etablissement_id"], article_id: ["lot"], magasin_source_id: ["proprietaire_id"], magasin_destination_id: ["proprietaire_destination_id"] },
   stock: { magasin_id: ["emplacement_id"], etablissement_id: ["proprietaire_id"], lot: ["numero_serie", "peremption"] },
   magasin: { etablissement_id: ["pui_id"], type: ["role"] },
   article: { referentiel_id: ["famille_id"], code: ["ucd13"], designation: ["dci"], nature: ["liste"] },
@@ -1050,6 +1053,10 @@ async function pageFiche(id, valeursInitiales = {}) {
     if (ligne.code && !/^\d+$/.test(ligne.code)) poserAdresse(`#${e.nom}/${encodeURIComponent(ligne.code)}`);
     document.title = ligne._etiquette;
     noterRecent(e, ligne);
+  } else if (e.nom === "mouvement" && valeursInitiales.bon_id) {
+    try { valeursInitiales = await valeursDuBon(valeursInitiales); }
+    catch (err) { $("#page").innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; return; }
+    if (etat.hash !== adresse) return;
   }
   etat.fiche = ligne;
   const nouveau = !ligne;
@@ -1082,7 +1089,7 @@ async function pageFiche(id, valeursInitiales = {}) {
           <span id="position"></span>
           <button type="button" class="discret icone" id="suivant" title="Fiche suivante (Alt+↓)">›</button></div>`}
         ${extra}
-        ${etat.lectureSeule ? `<span class="compte">${e.mode === "lecture" && e.nom !== "reception" ? "Calculé par la base" : "Enregistré : ne se modifie pas"}</span>`
+        ${etat.lectureSeule ? `<span class="compte">${e.mode === "lecture" && !["reception", "bon"].includes(e.nom) ? "Calculé par la base" : "Enregistré : ne se modifie pas"}</span>`
           : `${nouveau ? "" : `<button type="button" class="${e.nom === "commande" ? "" : "principal"}" id="modifier" title="Modifier la fiche (F2 ou double-clic sur un champ)">Modifier</button>
              <button type="button" id="annuler" hidden>Annuler</button>`}
              <button type="submit" form="formulaire" class="principal" id="enregistrer" title="Enregistrer (Ctrl+S)"${nouveau ? "" : " hidden"}>Enregistrer</button>`}
@@ -1095,7 +1102,7 @@ async function pageFiche(id, valeursInitiales = {}) {
       <div id="message"></div>
     </div>
     <div id="impacts" class="impacts" hidden></div>
-    ${["commande", "reception"].includes(e.nom) ? `<div id="bloc-${e.nom}" class="prix-connus"></div>` : ""}
+    ${["commande", "reception", "bon"].includes(e.nom) ? `<div id="bloc-${e.nom}" class="prix-connus"></div>` : ""}
     ${e.nom === "article_fournisseur" ? `<div id="prix-connus" class="prix-connus" hidden></div>` : ""}
     <form id="formulaire" class="sections feuille" novalidate style="--teinte: ${teinte(e)}">${themes}</form>
     <div id="lies" class="lies"></div>`;
@@ -1160,6 +1167,7 @@ async function pageFiche(id, valeursInitiales = {}) {
   }
   if (e.nom === "commande") dessinerCommande(ligne.id);
   if (e.nom === "reception") dessinerReception(ligne);
+  if (e.nom === "bon") dessinerBon(ligne);
   await dessinerRattachement();
   if (!nouveau && e.nom === "article") {
     $("#sources").addEventListener("click", () => ouvrirSources(null));
@@ -1720,7 +1728,8 @@ async function enregistrer(ev) {
     oublierEtiquettes(e.nom);
     etat.nav.cle = null;  // le libellé ou les filtres de la liste latérale ont pu changer
     etat.modifie = false;
-    if (!etat.fiche) { location.hash = `#${e.nom}/${ligne.id}`; return; }
+    // Un mouvement saisi mène à son document numéroté (bon ou réception).
+    if (!etat.fiche) { location.hash = ligne.bon_id ? `#bon/${ligne.bon_id}` : ligne.reception_id ? `#reception/${ligne.reception_id}` : `#${e.nom}/${ligne.id}`; return; }
     await pageFiche(ligne.id);
     message("Fiche enregistrée.", "ok");
     setTimeout(() => { if ($("#message .ok")) message(""); }, 3000);
@@ -2151,6 +2160,7 @@ const IDENTITE = {
   conditionnement: ["#558b2f", "COND", "Conditionnement d'un article (boîte, carton…) et son contenu en unités de stock, commun ou propre à un fournisseur."],
   code_barre: ["#00796b", "CB", "Code-barres d'un article : GTIN ou EAN d'un conditionnement, IUD-ID d'un dispositif."],
   commande: ["#ef6c00", "CDE", "Commande à un fournisseur : en préparation, attendue, reçue en partie ou terminée."],
+  bon: ["#9d174d", "BON", "Sortie, transfert, retour, destruction ou inventaire : un numéro et ses lignes."],
   reception: ["#c2410c", "REC", "Colis reçu d'un fournisseur : son bon de livraison, ses lots et les commandes servies."],
   commande_ligne: ["#f57c00", "LIGN", "Article commandé : quantité, reçu et reste à livrer."],
   fournisseur: ["#e65100", "FOUR", "Laboratoire, grossiste, fournisseur ou centrale d'achat."],
@@ -2726,7 +2736,7 @@ async function chargerLies(ligne) {
   const liens = [];
   for (const nom of etat.ordre) {
     for (const c of etat.entites[nom].champs) {
-      if ((e.nom === "commande" && nom === "commande_ligne") || (e.nom === "reception" && nom === "mouvement")) continue;  // déjà en tête de la fiche
+      if ((e.nom === "commande" && nom === "commande_ligne") || (["reception", "bon"].includes(e.nom) && nom === "mouvement")) continue;  // déjà en tête de la fiche
       if (c.genre === "ref" && c.extra === e.nom) liens.push({ autre: etat.entites[nom], col: c.col });
     }
   }

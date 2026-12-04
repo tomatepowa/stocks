@@ -553,17 +553,3 @@ async function dessinerSuiteReception(form, servies) {
   const n = await compter(OUTILS.armoires[3], lieu).catch(() => 0);
   if (n && suite.isConnected) suite.insertAdjacentHTML("beforeend", `<a class="bouton" href="${esc(OUTILS.armoires[3])}">${pluriel(n, "article")} à remettre dans les services</a>`);
 }
-
-/** Fiche d'une réception : ses lignes (lots, péremptions, rangement) et les commandes qu'elle sert. */
-async function dessinerReception(r) {
-  const zone = $("#bloc-reception"), lignes = await api(`/api/e/mouvement?reception_id=${r.id}&limit=1000`);
-  if (!zone || !zone.isConnected) return;
-  const article = (m) => { const [code, lib] = decouper(m._l_article_id); return `<a href="#article/${m.article_id}"><b class="cell-code">${esc(code)}</b> ${esc(lib)}</a>`; };
-  zone.innerHTML = `<div class="prix-connus-tete"><strong>${pluriel(lignes.length, "ligne")} · ${euros(r.montant)} HT</strong>
-      ${r.commandes ? `<span>Commande${r.commandes.includes(",") ? "s" : ""} : ${r.commandes.split(", ").map((c) => `<a href="#commande/${c}">${esc(c)}</a>`).join(", ")}</span>` : `<span class="discret">Sans commande</span>`}</div>
-    <table><thead><tr><th>Article</th><th>Lot</th><th>Péremption</th><th>Rangé à</th><th class="num">Quantité</th><th class="num">Montant HT</th><th></th></tr></thead><tbody>
-    ${lignes.sort((a, b) => a.id - b.id).map((m) => `<tr><td>${article(m)}</td><td>${esc(m.lot || "")}${m.numero_serie ? ` n° ${esc(m.numero_serie)}` : ""}</td>
-      <td class="${classePeremption(m.peremption)}">${dateFr(m.peremption)}</td><td>${esc(m._l_magasin_destination_id || "")}</td>
-      <td class="num">${nf.format(Number(m.quantite))}</td><td class="num">${euros(m.quantite * m.prix_unitaire)}</td>
-      <td><a href="#mouvement/${m.id}">Détail</a></td></tr>`).join("")}</tbody></table>`;
-}
