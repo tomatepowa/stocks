@@ -273,6 +273,11 @@ pub async fn lister(
             ("_attendue", "commande") => Some(
                 "(t.statut in ('validee', 'partielle') and ($::text <> 'retard' or t.livraison_prevue < current_date))",
             ),
+            // Commandes dont quelque chose a été reçu (à renvoyer au fournisseur).
+            ("_recue", "commande") => Some(
+                "($::text <> '' and exists (select 1 from mouvement v join commande_ligne l on l.id = v.commande_ligne_id
+                          where l.commande_id = t.id and v.type = 'reception'))",
+            ),
             // « du..au » : péremption à partir du premier jour et avant le second, l'un ou l'autre facultatif.
             ("_peremption", "stock") => Some(
                 "(t.quantite > 0 and t.peremption >= coalesce(nullif(split_part($::text, '..', 1), '')::date, '-infinity')

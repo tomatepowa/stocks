@@ -119,6 +119,8 @@ référentiels officiels dans [README.md](README.md).
   - Séjour ou IPP saisi à la main (pas d'autre donnée de santé ; pas d'HDS pour l'instant).
 - **Commandes** : une commande ne touche pas au stock ; chaque réception se lie à sa ligne (`commande_ligne_id`), le
   reçu et le reste en sont déduits. Lignes figées à la validation ; un reliquat se solde, il ne s'efface pas.
+- **Retours fournisseur** : une réception ou une commande entière se renvoie d'un coup ; chaque ligne désigne la ligne reçue (`retour_de_id`).
+  Liée aussi à la ligne de commande, elle attend un remplacement. Le fournisseur n'est jamais mémorisé d'une réception à l'autre.
 - **Tarifs** : un prix saisi en commande ou en réception ne change jamais le tarif. Le tarif se change dans « Tarifs des fournisseurs »
   (ou la fiche du prix) ; au-delà de l'écart `ecart_prix_alerte`, la base le refuse sans confirmation.
 - **Réceptions** : chaque colis a un numéro (`reception`, REC…) attribué par la base, même saisi comme simple mouvement. Les autres mouvements

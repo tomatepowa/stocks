@@ -110,6 +110,36 @@ ok(f"/commandes/{cde['id']}/solder", {})
 assert ok(f"/commandes/{cde['id']}")["statut"] == "terminee"
 assert cde["id"] not in [c["id"] for c in ok("/commandes/attendues")]
 
+# Retour d'une ligne reçue : avec remplacement refusé si la ligne est soldée, jamais plus que ce qui a été reçu.
+def renvoyer(m, quantite, **plus):
+    return {"type": "retour_fournisseur", "fournisseur_id": m["fournisseur_id"], "motif": "Essai", "lignes": [
+        {"article_id": m["article_id"], "quantite": quantite, "lot": m["lot"], "peremption": m["peremption"], "retour_de_id": m["id"],
+         "magasin_source_id": m["magasin_destination_id"], "emplacement_source_id": m["emplacement_destination_id"],
+         "proprietaire_id": m["proprietaire_destination_id"], **plus}]}
+
+
+recus = ok(f"/e/mouvement?type=reception&commande_id={cde['id']}")
+assert len(recus) == 2, recus
+m = next(x for x in recus if x["lot"] == "ESSAI-B")
+refuse("ne correspond pas", "/bon", renvoyer(m, 1, retour_de_id=next(x["id"] for x in recus if x is not m)))
+ok("/bon", renvoyer(m, 1, commande_ligne_id=l1["id"]))
+assert ok(f"/commandes/{cde['id']}")["statut"] == "partielle"
+ok(f"/e/commande_ligne/{l1['id']}", {"soldee": True}, "PUT")
+assert ok(f"/commandes/{cde['id']}")["statut"] == "terminee"
+refuse("sans remplacement", "/bon", renvoyer(m, 1, commande_ligne_id=l1["id"]))
+refuse("pas encore renvoyé", "/bon", renvoyer(m, float(m["quantite"])) if float(m["quantite"]) > 1 else renvoyer(m, 1))
+ok("/bon", renvoyer(m, float(m["quantite"]) - 1)) if float(m["quantite"]) > 1 else None
+d = ok(f"/commandes/{cde['id']}")
+assert d["statut"] == "terminee" and len(d["retours"]) >= 2, d["retours"]
+ok(f"/e/commande_ligne/{l1['id']}", {"soldee": False}, "PUT")
+assert ok(f"/commandes/{cde['id']}")["statut"] == "partielle"
+
+# Reçu en partie, le reste n'arrivera pas : dit en même temps que la réception.
+ok(f"/e/commande_ligne/{l2['id']}", {"soldee": False}, "PUT")
+ok("/reception", {**recevoir(l2, 1), "solder": [l2["id"]]})
+l = next(l for l in ok(f"/commandes/{cde['id']}")["lignes"] if l["id"] == l2["id"])
+assert l["soldee"] and float(l["recu"]) == 1 and float(l["reste"]) == 0, l
+
 # Une commande en préparation se supprime, lignes comprises.
 ok(f"/e/commande/{autre['id']}", methode="DELETE")
 

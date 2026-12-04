@@ -2831,7 +2831,7 @@ async function chargerLies(ligne) {
   const liens = [];
   for (const nom of etat.ordre) {
     for (const c of etat.entites[nom].champs) {
-      if ((e.nom === "commande" && nom === "commande_ligne") || (["reception", "bon"].includes(e.nom) && nom === "mouvement")) continue;  // déjà en tête de la fiche
+      if ((e.nom === "commande" && nom === "commande_ligne") || (["reception", "bon", "commande"].includes(e.nom) && nom === "mouvement")) continue;  // déjà en tête de la fiche
       if (c.genre === "ref" && c.extra === e.nom) liens.push({ autre: etat.entites[nom], col: c.col });
     }
   }

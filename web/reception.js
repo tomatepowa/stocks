@@ -3,23 +3,24 @@
 // Chaque ligne peut arriver dans un autre magasin que celui par défaut (produits frigo, économat…).
 // Tout est enregistré d'un coup (POST /api/reception) : si une ligne est refusée, rien n'est reçu.
 // Une commande attendue remplit le colis (#receptionner/CDE000022, un clic, ou le premier scan) : il reste à confirmer les
-// quantités. Une ligne sans quantité n'est pas reçue et reste à livrer.
+// quantités. Une ligne sans quantité n'est pas reçue et reste à livrer, sauf si on indique qu'elle n'arrivera pas.
+// Le fournisseur n'est jamais repris du colis précédent : on ne reçoit pas chez le mauvais par habitude.
 "use strict";
 
 async function pageReception() {
   etat.modifie = false;
-  const r = (etat.reception ??= { magasin: (etat.lieu || {}).id || "", fournisseur: "" });
+  const r = (etat.reception ??= { magasin: (etat.lieu || {}).id || "" });
   // Depuis la fiche d'un article (#receptionner?article=MED000005) : sa commande attendue, sinon une ligne à son nom.
   const demande = new URLSearchParams(etat.hash.split("?")[1] || "").get("article");
   const article = demande && (await api(`/api/e/article/${encodeURIComponent(demande)}`).catch(() => null));
-  if (article) r.fournisseur = "";
   $("#page").innerHTML = `
     <div class="tete-liste"><h1>Réception d'un colis</h1>
       <span class="compte">Plusieurs références d'un même bon de livraison, enregistrées ensemble</span></div>
     <form id="rc-form" class="rc" novalidate autocomplete="off">
       <div class="ligne-champs rc-tete">
         <label class="filtre"><span title="Magasin proposé pour chaque ligne ; une ligne peut arriver ailleurs (frigo…)">Magasin par défaut *</span>${await comboHtml("magasin_destination_id", "magasin", r.magasin, { placeholder: "PUI, économat…" })}</label>
-        <label class="filtre"><span>Fournisseur</span>${await comboHtml("fournisseur_id", "fournisseur", r.fournisseur, { placeholder: "Proposé par le premier article" })}</label>
+        <label class="filtre"><span>Fournisseur</span>${await comboHtml("fournisseur_id", "fournisseur", "", { placeholder: "Proposé par le premier article" })}</label>
+        <label class="filtre"><span>Commande</span>${await comboHtml("commande_id", "commande", "", { placeholder: "N° ou fournisseur…" })}</label>
         <button type="button" id="rc-catalogue" title="Ses commandes attendues, puis ses autres articles avec une quantité proposée d'après les seuils de stock" hidden>Charger tous ses articles</button>
         <label class="filtre"><span>Bon de livraison</span><input type="text" name="document" placeholder="N° du BL"></label>
       </div>
@@ -36,9 +37,22 @@ async function pageReception() {
     <div id="rc-resultat"></div>`;
   const form = $("#rc-form");
   const corps = $("tbody", form);
-  for (const div of $$(".rc-tete .combo", form)) {
+  form._solder = new Set();  // lignes de commande dont le reste n'arrivera pas
+  activerCombo($(".combo[data-col=commande_id]", form), () => {
+    const f = form.elements.fournisseur_id.value, lieu = lieuDuMagasin(form.elements.magasin_destination_id.value);
+    return { _attendue: "oui", ...(f ? { fournisseur_id: f } : {}), ...(lieu ? { _lieu: lieu.id } : {}) };
+  }, async (id) => {
+    const c = id && form._attendues.find((x) => String(x.id) === id);
+    remplirCombo("commande_id", "", "", form);
+    if (!c || commandesChargees(form).has(c.id)) return;
+    if (!commandesPossibles(form).includes(c)) { $("#rc-message").innerHTML = `<span class="message erreur">${esc(c.code)} est pour un autre établissement : elle se reçoit à part.</span>`; return; }
+    await chargerCommande(form, c);
+    dessinerAttendues(form);
+  });
+  for (const div of $$(".rc-tete .combo:not([data-col=commande_id])", form)) {
     activerCombo(div, () => ({ actif: "true" }), (id) => {
-      r[div.dataset.col === "magasin_destination_id" ? "magasin" : "fournisseur"] = id;
+      if (div.dataset.col === "magasin_destination_id") r.magasin = id;
+      else form._fournisseurAuto = false;
       // Les lignes dont le magasin n'a pas été choisi à part suivent le magasin par défaut.
       if (div.dataset.col === "magasin_destination_id") {
         for (const tr of $$("tr", corps)) if (!tr.dataset.magasinChoisi) placerLigneReception(form, tr);
@@ -53,13 +67,13 @@ async function pageReception() {
       }
     });
   }
-  form.addEventListener("input", () => { etat.modifie = lignesReception(form).length > 0; totalReception(form); });
+  form.addEventListener("input", () => { totalReception(form); etat.modifie = lignesReception(form).length + aSolder(form).length > 0; });
   form.addEventListener("change", () => totalReception(form));
   $("#rc-catalogue").addEventListener("click", () => chargerArticlesFournisseur(form));
   $("#rc-ajouter").addEventListener("click", () => ajouterLigneReception(form).then((tr) => $(".combo-texte", tr).focus()));
   $("#rc-vider").addEventListener("click", async () => {
     if (lignesReception(form).length && !(await demander("Effacer toutes les lignes du colis ?", "Effacer"))) return;
-    corps.innerHTML = ""; etat.modifie = false; ajouterLigneReception(form); totalReception(form); dessinerAttendues(form);
+    await nouveauColis(form);
   });
   form.addEventListener("submit", (ev) => { ev.preventDefault(); enregistrerReception(form); });
   activerScanReception(form);
@@ -85,41 +99,96 @@ function commandesPossibles(form) {
     && (!lieu || lieu.magasins.has(c.magasin_id) || (deja && deja._cde.id === c.id)));
 }
 
+/** Commandes du colis, avec ce qu'on peut en faire, puis celles qui peuvent le rejoindre. */
 function dessinerAttendues(form) {
   const zone = $("#rc-commandes", form), possibles = commandesPossibles(form), chargees = commandesChargees(form);
-  zone.hidden = !possibles.length;
-  zone.innerHTML = `<span>Commandes attendues</span>${possibles.slice(0, 12).map((c) => {
-    const n = c.lignes.filter((l) => Number(l.reste) > 0).length, dans = chargees.has(c.id);
-    return `<button type="button" class="petit${dans ? " actif" : ""}" data-commande="${c.id}" title="${dans ? "Retirer du colis" : "Ajouter au colis"} · ${esc(c.magasin)}">
-      ${dans ? "✓ " : ""}<b>${esc(c.code)}</b> ${form.elements.fournisseur_id.value ? "" : esc(c.fournisseur.raison_sociale)} · ${pluriel(n, "article")}${c.livraison_prevue ? ` · ${dateFr(c.livraison_prevue)}` : ""}</button>`;
-  }).join("")}${possibles.length > 12 ? `<span class="discret">et ${possibles.length - 12} autres : choisissez le fournisseur</span>` : ""}
-    ${chargees.size ? `<span class="espace"></span><button type="button" class="petit" id="rc-tout" title="Quantités commandées reprises sur les lignes encore vides ; corrigez ensuite les écarts">Tout est conforme</button>` : ""}`;
-  for (const b of $$("[data-commande]", zone)) {
+  const ici = (form._attendues || []).filter((c) => chargees.has(c.id)), autres = possibles.filter((c) => !chargees.has(c.id));
+  const n = (c) => pluriel(resteALivrer(c), "article");
+  zone.hidden = !ici.length && !autres.length;
+  zone.innerHTML = ici.map((c) => `<div class="rc-commande" data-commande="${c.id}"><a href="#commande/${c.code}" target="_blank" title="Voir la commande"><b>${esc(c.code)}</b></a>
+      <span>${esc(c.fournisseur.raison_sociale)} · ${n(c)} à livrer${c.livraison_prevue ? `, prévu${resteALivrer(c) > 1 ? "s" : ""} le ${dateFr(c.livraison_prevue)}` : ""}</span><span class="espace"></span>
+      <button type="button" class="petit" data-faire="tout" title="Quantités commandées reprises sur les lignes encore vides ; corrigez ensuite les écarts">Tout est conforme</button>
+      <button type="button" class="petit" data-faire="solder" title="Ce qui manque ne sera plus attendu sur cette commande, une fois le colis enregistré">Le reste n'arrivera pas</button>
+      <button type="button" class="petit discret" data-faire="retirer">Retirer du colis</button></div>`).join("")
+    + (autres.length ? `<span>${ici.length ? "Ajouter au colis" : "Commandes attendues"}</span>${autres.slice(0, 12).map((c) => `<button type="button" class="petit" data-ajouter="${c.id}" title="Ajouter au colis · ${esc(c.magasin)}">
+      <b>${esc(c.code)}</b> ${form.elements.fournisseur_id.value ? "" : esc(c.fournisseur.raison_sociale)} · ${n(c)}${c.livraison_prevue ? ` · ${dateFr(c.livraison_prevue)}` : ""}</button>`).join("")}${
+      autres.length > 12 ? `<span class="discret">et ${autres.length - 12} autres : cherchez la commande ci-dessus</span>` : ""}` : "");
+  for (const b of $$("[data-ajouter]", zone)) {
+    b.addEventListener("click", async () => { b.disabled = true; await chargerCommande(form, autres.find((c) => String(c.id) === b.dataset.ajouter)); dessinerAttendues(form); });
+  }
+  for (const b of $$("[data-faire]", zone)) {
     b.addEventListener("click", async () => {
-      const c = form._attendues.find((x) => String(x.id) === b.dataset.commande);
-      if (!chargees.has(c.id)) await chargerCommande(form, c);
-      else {
-        for (const tr of $$("tbody tr", form)) if (tr._cde && tr._cde.id === c.id) tr.remove();
-        if (!$$("tbody tr", form).length) await ajouterLigneReception(form);
-        form.dispatchEvent(new Event("input"));
-      }
-      dessinerAttendues(form);
+      const lignes = $$("tbody tr", form).filter((tr) => tr._cde && String(tr._cde.id) === b.closest("[data-commande]").dataset.commande);
+      if (b.dataset.faire === "retirer") {
+        if (lignes.some((tr) => $("[name=quantite]", tr).value) && !(await demander("Retirer cette commande du colis ?\nLes quantités déjà saisies sont perdues.", "Retirer"))) return;
+        for (const tr of lignes) { form._solder.delete(tr._ligne.id); tr.remove(); }
+        if (!$$("tbody tr", form).length) {
+          if (form._fournisseurAuto) remplirCombo("fournisseur_id", "", "", form);
+          await ajouterLigneReception(form);
+        }
+        dessinerAttendues(form);
+      } else if (b.dataset.faire === "solder") for (const tr of lignes) form._solder.add(tr._ligne.id);
+      else for (const tr of lignes) if (!$("[name=quantite]", tr).value && !form._solder.has(tr._ligne.id)) toutRecu(form, tr);
+      form.dispatchEvent(new Event("input"));
+      const manque = b.dataset.faire === "tout" && $(".rc-manque", form);
+      if (manque) { manque.focus(); manque.scrollIntoView({ block: "center" }); }
     });
   }
-  if ($("#rc-tout", zone)) $("#rc-tout", zone).addEventListener("click", () => {
-    for (const tr of $$("tbody tr", form)) if (tr._cde && !$("[name=quantite]", tr).value) toutRecu(form, tr);
-    form.dispatchEvent(new Event("input"));
-    const manque = $(".rc-manque", form);
-    if (manque) { manque.focus(); manque.scrollIntoView({ block: "center" }); }
-  });
+}
+
+/** Fournisseur déduit d'une commande ou du premier article. */
+function poserFournisseur(form, id, libelle) {
+  remplirCombo("fournisseur_id", id, libelle, form);
+  form._fournisseurAuto = true;
+}
+
+/** Colis suivant : tout est à choisir de nouveau, sauf le magasin. */
+async function nouveauColis(form) {
+  $("tbody", form).innerHTML = "";
+  form.elements.document.value = "";
+  remplirCombo("fournisseur_id", "", "", form);
+  form._solder.clear();
+  etat.modifie = false;
+  await ajouterLigneReception(form);
+  totalReception(form);
+  dessinerAttendues(form);
+}
+
+/** Lignes de commande du colis dont le reste n'arrivera pas. */
+const aSolder = (form) => [...new Set($$("tbody tr", form).filter((tr) => tr._ligne && form._solder.has(tr._ligne.id)
+  && compteLigne(form, tr._ligne.id) < Number(tr._ligne.reste) - 1e-6).map((tr) => tr._ligne.id))];
+
+/** Article ajouté à la main alors qu'une commande l'attend : { c, l }. Sans lien, la commande resterait à livrer. */
+function commandeDeLigne(form, tr) {
+  const article = Number($("input[name=article_id]", tr).value);
+  if (tr._ligne || !article) return null;
+  for (const c of commandesPossibles(form)) {
+    const l = c.lignes.find((x) => x.article_id === article && Number(x.reste) > 0);
+    if (l) return { c, l };
+  }
+  return null;
+}
+
+/** Passe sur la commande ce qui a été saisi à la main. */
+async function rattacherLigne(form, tr) {
+  const { c, l } = commandeDeLigne(form, tr), v = (n) => $(`[name=${n}]`, tr).value;
+  const init = { cde: c, ligne: l, quantite: v("quantite"), unite: v("unite"), lot: v("lot"), peremption: v("peremption"), serie: v("numero_serie"), gtin: tr.dataset.gtin, iud: tr.dataset.iud };
+  const prix = prixAuto(tr) ? null : v("prix");
+  if (!commandesChargees(form).has(c.id)) await chargerCommande(form, c);
+  const lignes = $$("tbody tr", form).filter((x) => x._ligne && x._ligne.id === l.id), vide = lignes.find((x) => !$("[name=quantite]", x).value);
+  const n = await ajouterLigneReception(form, { ...init, apres: lignes[lignes.length - 1] });
+  if (prix !== null) $("[name=prix]", n).value = prix;
+  if (vide) vide.remove();
+  tr.remove();
+  form.dispatchEvent(new Event("input"));
+  dessinerAttendues(form);
 }
 
 /** Met dans le colis ce qui reste à livrer d'une commande. */
 async function chargerCommande(form, c) {
   const premiere = !commandesChargees(form).size;
   if (String(form.elements.fournisseur_id.value) !== String(c.fournisseur_id)) {
-    remplirCombo("fournisseur_id", c.fournisseur_id, await etiquette("fournisseur", c.fournisseur_id), form);
-    etat.reception.fournisseur = c.fournisseur_id;
+    poserFournisseur(form, c.fournisseur_id, await etiquette("fournisseur", c.fournisseur_id));
   }
   if (premiere && String(form.elements.magasin_destination_id.value) !== String(c.magasin_id)) {
     remplirCombo("magasin_destination_id", c.magasin_id, c.magasin, form);
@@ -194,6 +263,12 @@ function toutRecu(form, tr) {
 function suivreAttendus(form) {
   const vues = new Set();
   for (const tr of $$("tbody tr", form)) {
+    const lien = $(".rc-lier", tr);
+    if (lien) {
+      const x = commandeDeLigne(form, tr);
+      lien.hidden = !x;
+      if (x) lien.textContent = `Attendu sur ${x.c.code} : rattacher`;
+    }
     const l = tr._ligne, q = Number($("[name=quantite]", tr).value || 0), suivi = l || tr._charge;
     if (!suivi) continue;
     for (const [champ, col] of [["lot", "lot"], ["peremption", "peremption"], ["serie", "numero_serie"]]) {
@@ -201,16 +276,18 @@ function suivreAttendus(form) {
       el.classList.toggle("rc-manque", q > 0 && suivi[champ] === "obligatoire" && !el.value);
     }
     if (!l) continue;
-    const coef = uniteLigne(tr), compte = compteLigne(form, l.id), reste = Number(l.reste);
+    const coef = uniteLigne(tr), solde = form._solder.has(l.id), compte = compteLigne(form, l.id), reste = Number(l.reste);
     const suite = vues.has(l.id);
     vues.add(l.id);
     const n = (x) => nf.format(+(x / coef).toFixed(2));
     const soit = coef === 1 ? "" : ` (${enUnites(reste, l.unite)})`;
-    const etatLigne = compte > reste + 1e-6 ? "trop" : compte >= reste - 1e-6 ? "complet" : compte > 0 ? "partiel" : "";
+    const etatLigne = compte > reste + 1e-6 ? "trop" : compte >= reste - 1e-6 ? "complet" : solde ? "solde" : compte > 0 ? "partiel" : "";
     $(".rc-etat", tr).className = `rc-etat ${etatLigne}`;
     $(".rc-etat", tr).textContent = suite ? "autre lot" : { trop: `${n(compte - reste)} de trop (attendu ${n(reste)})`, complet: `✓ ${n(reste)} attendu${reste / coef > 1 ? "s" : ""}${soit}`,
-      partiel: `${n(compte)} sur ${n(reste)} attendus${soit}` }[etatLigne] || `${n(reste)} attendu${reste / coef > 1 ? "s" : ""}${soit}`;
-    $(".rc-recu", tr).hidden = suite || compte >= reste - 1e-6 || l.serie === "obligatoire";
+      solde: `${n(reste - compte)} n'arrivera pas`, partiel: `${n(compte)} sur ${n(reste)} attendus${soit}` }[etatLigne] || `${n(reste)} attendu${reste / coef > 1 ? "s" : ""}${soit}`;
+    $(".rc-recu", tr).hidden = suite || solde || compte >= reste - 1e-6 || l.serie === "obligatoire";
+    $(".rc-solder", tr).hidden = suite || compte >= reste - 1e-6;
+    $(".rc-solder", tr).textContent = solde ? "Attendre quand même" : compte ? "Le reste n'arrivera pas" : "N'arrivera pas";
     $(".rc-lot", tr).hidden = !q;
   }
 }
@@ -236,10 +313,11 @@ async function ajouterLigneReception(form, init = {}) {
   tr.innerHTML = `
     <td class="rc-article">${l ? `<input type="hidden" name="article_id" value="${l.article_id}"><b class="cell-code">${esc(l.code)}</b> ${esc(l.designation)}
       <div class="rc-attendu"><span class="rc-etat"></span><button type="button" class="petit rc-recu" title="Reprendre la quantité attendue">✓ Tout reçu</button>
-        <button type="button" class="petit discret rc-lot" title="Le reste est d'un autre lot">+ autre lot</button></div>`
+        <button type="button" class="petit discret rc-lot" title="Le reste est d'un autre lot">+ autre lot</button>
+        <button type="button" class="petit rc-solder" title="Ce qui manque ne sera plus attendu sur la commande, une fois le colis enregistré"></button></div>`
       : f ? `<input type="hidden" name="article_id" value="${f.id}"><b class="cell-code">${esc(f.code)}</b> ${esc(f.designation)}
       <div class="discret">${[`stock ${nf.format(Number(f.stock))}`, f.mini !== null ? `mini ${nf.format(Number(f.mini))}` : "", f.maxi !== null ? `maxi ${nf.format(Number(f.maxi))}` : ""].filter(Boolean).join(" · ")} ${esc(f.unite)}</div>`
-      : await comboHtml("article_id", "article", init.article, { placeholder: "Article…" })}</td>
+      : `${await comboHtml("article_id", "article", init.article, { placeholder: "Article…" })}<button type="button" class="petit rc-lier" title="Sinon la commande restera à livrer" hidden></button>`}</td>
     <td class="rc-qte"><input type="number" name="quantite" placeholder="Qté" min="0" step="any" value="${esc(init.quantite ?? "")}">
       <select name="unite" title="Unité de la quantité et du prix"><option value="stock">unité</option></select><div class="soit"></div></td>
     <td><input type="text" name="lot" placeholder="Lot" value="${esc(init.lot || "")}"><datalist></datalist></td>
@@ -266,7 +344,12 @@ async function ajouterLigneReception(form, init = {}) {
       totalReception(form);
       $("[name=lot]", n).focus();
     });
-  } else if (!f) activerCombo($(".rc-article .combo", tr), () => (magasin() ? { actif: "true", _utilisable_magasin: magasin() } : { actif: "true" }),
+    $(".rc-solder", tr).addEventListener("click", () => {
+      if (!form._solder.delete(l.id)) form._solder.add(l.id);
+      form.dispatchEvent(new Event("input"));
+    });
+  } else if (!f) $(".rc-lier", tr).addEventListener("click", (ev) => { ev.currentTarget.disabled = true; rattacherLigne(form, tr); });
+  if (!l && !f) activerCombo($(".rc-article .combo", tr), () => (magasin() ? { actif: "true", _utilisable_magasin: magasin() } : { actif: "true" }),
     () => { tr.dataset.gtin = ""; tr.dataset.iud = ""; preparerLigneReception(form, tr); });
   // Magasin de la ligne : seuls ceux qui peuvent recevoir l'article sont proposés.
   activerCombo($(".rc-magasin .combo", tr), () => (article() ? { actif: "true", _reception: article() } : { actif: "true" }), async (id) => {
@@ -407,8 +490,8 @@ async function preparerLigneReception(form, tr, uniteVoulue, magasinFixe = false
   $("[name=lot]", tr).dispatchEvent(new Event("input"));
 
   if (t && !fournisseur) {
-    remplirCombo("fournisseur_id", t.fournisseur_id, t._l_fournisseur_id, form);
-    etat.reception.fournisseur = t.fournisseur_id;
+    poserFournisseur(form, t.fournisseur_id, t._l_fournisseur_id);
+    dessinerAttendues(form);
   }
   // Prix de la commande plutôt que le tarif du jour.
   const commande = tr._ligne && tr._ligne.prix_unitaire !== null;
@@ -440,7 +523,8 @@ function totalReception(form) {
   }
   suivreAttendus(form);
   $("#rc-total").innerHTML = n ? `<strong>${nf.format(+total.toFixed(2))} €</strong><br><span class="discret">${n} ligne${n > 1 ? "s" : ""}</span>` : "";
-  $("#rc-enregistrer").textContent = n > 1 ? `Réceptionner les ${n} lignes` : "Réceptionner le colis";
+  const soldes = aSolder(form).length;
+  $("#rc-enregistrer").textContent = n > 1 ? `Réceptionner les ${n} lignes` : !n && soldes ? `Ne plus attendre ${pluriel(soldes, "article")}` : "Réceptionner le colis";
 }
 
 async function enregistrerReception(form) {
@@ -463,12 +547,24 @@ async function enregistrerReception(form) {
     };
   });
   for (const tr of $$("tbody tr", form)) tr.classList.remove("rc-erreur");
+  const solder = aSolder(form);
+  if (!lignes.length && solder.length) {
+    // Rien d'arrivé : les commandes cessent seulement d'attendre ces articles.
+    if (!(await demander(`Ne plus attendre ${pluriel(solder.length, "article")} ?\nAucun produit n'est reçu.`, "Ne plus attendre"))) return;
+    try {
+      for (const id of solder) await api(`/api/e/commande_ligne/${id}`, { method: "PUT", body: JSON.stringify({ soldee: true }) });
+      form._attendues = await api("/api/commandes/attendues");
+      await nouveauColis(form);
+      zone.innerHTML = `<span class="message ok">${pluriel(solder.length, "article")} : plus attendu${solder.length > 1 ? "s" : ""}.</span>`;
+    } catch (err) { zone.innerHTML = `<span class="message erreur">${esc(err.message)}</span>`; }
+    return;
+  }
   if (!lignes.length) { zone.innerHTML = `<span class="message erreur">${commandesChargees(form).size ? "Indiquez les quantités reçues." : "Le colis ne contient aucune ligne."}</span>`; return; }
   const corps = {
     magasin_destination_id: Number(form.elements.magasin_destination_id.value) || null,
     fournisseur_id: Number(form.elements.fournisseur_id.value) || null,
     document: form.elements.document.value,
-    lignes,
+    lignes, solder,
   };
   // Le prix reçu entre dans le PUMP et ne se corrige plus : une faute de frappe se voit avant.
   const prix = lignesReception(form).filter((tr) => tr._prix).map((tr) => ({ nom: tr._ligne ? tr._ligne.designation : tr._charge ? tr._charge.designation : $(".combo-texte", tr).value,
@@ -480,8 +576,8 @@ async function enregistrerReception(form) {
     const servies = [...commandesChargees(form)].map((id) => form._attendues.find((c) => c.id === id));
     form._attendues = await api("/api/commandes/attendues");
     const suites = servies.map((c) => {
-      const encore = form._attendues.find((x) => x.id === c.id), n = encore ? encore.lignes.filter((l) => Number(l.reste) > 0).length : 0;
-      return `<span><a href="#commande/${c.id}">${esc(c.code)}</a> : ${n ? `il reste ${pluriel(n, "article")} à livrer` : "entièrement reçue"}</span>`;
+      const encore = form._attendues.find((x) => x.id === c.id);
+      return `<span data-suite="${c.id}"><a href="#commande/${c.id}">${esc(c.code)}</a> : ${encore ? `il reste ${pluriel(resteALivrer(encore), "article")} à livrer <button type="button" class="petit">Ne plus attendre</button>` : "plus rien à livrer"}</span>`;
     }).join("");
     const total = faits.reduce((s, m) => s + Number(m.quantite) * Number(m.prix_unitaire || 0), 0);
     $("#rc-resultat").innerHTML = `<div class="prix-connus"><div class="prix-connus-tete"><strong>Réception <a href="#reception/${faits[0]._reception}">${esc(faits[0]._reception)}</a> enregistrée${corps.document ? ` : BL ${esc(corps.document)}` : ""}</strong>
@@ -492,14 +588,20 @@ async function enregistrerReception(form) {
         <td class="num">${m.prix_unitaire !== null ? nf.format(Number(m.prix_unitaire)) : ""}</td></tr>`).join("")}</tbody></table>
       <div class="suite" id="rc-suite"></div></div>`;
     zone.innerHTML = "";
+    for (const b of $$("[data-suite] button")) {
+      b.addEventListener("click", async () => {
+        const c = form._attendues.find((x) => String(x.id) === b.parentElement.dataset.suite);
+        try { if (!c || !(await nePlusAttendre(c))) return; } catch (err) { zone.innerHTML = `<span class="message erreur">${esc(err.message)}</span>`; return; }
+        form._attendues = form._attendues.filter((x) => x !== c);
+        b.parentElement.innerHTML = `<a href="#commande/${c.id}">${esc(c.code)}</a> : le reste n'est plus attendu`;
+        for (const tr of $$("tbody tr", form)) if (tr._cde && tr._cde.id === c.id) tr.remove();
+        if (!$$("tbody tr", form).length) await ajouterLigneReception(form);
+        totalReception(form);
+        dessinerAttendues(form);
+      });
+    }
     dessinerSuiteReception(form, servies);
-    // Colis suivant : même magasin et même fournisseur, nouveau BL.
-    $("tbody", form).innerHTML = "";
-    form.elements.document.value = "";
-    etat.modifie = false;
-    await ajouterLigneReception(form);
-    totalReception(form);
-    dessinerAttendues(form);
+    await nouveauColis(form);
     $(".scan-barre input").focus();
   } catch (err) {
     // « Ligne 3 (…) : … » : la ligne en cause est signalée.
@@ -623,7 +725,7 @@ async function dessinerSuiteReception(form, servies) {
     : `<span>Plus d'autre livraison attendue.</span><a class="bouton" href="#accueil">Retour à l'accueil</a>`;
   if (suivante) $("button", suite).addEventListener("click", async () => {
     if (lignesReception(form).length && !(await demander("Abandonner le colis en cours de saisie ?\nIl n'est pas enregistré.", "Abandonner"))) return;
-    $("tbody", form).innerHTML = "";
+    await nouveauColis(form);
     $("#rc-resultat").innerHTML = "";
     await chargerCommande(form, suivante);
     dessinerAttendues(form);

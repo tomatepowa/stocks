@@ -19,18 +19,29 @@ function lignesDocument(lignes, titreLieu, lieu, valeur) {
       const [code, lib] = decouper(m._l_article_id);
       return `<tr><td><a href="#article/${m.article_id}"><b class="cell-code">${esc(code)}</b> ${esc(lib)}</a>${m.hors_regle ? ` <span class="badge petit alerte">Hors règle</span>` : ""}</td>
         <td>${esc(m.lot || "")}${m.numero_serie ? ` n° ${esc(m.numero_serie)}` : ""}</td><td class="${classePeremption(m.peremption)}">${dateFr(m.peremption)}</td>
-        <td>${esc(lieu(m) || "")}</td><td class="num">${m.type === "inventaire_moins" ? "−" : ""}${esc(enUnites(m.quantite, m.unite_stock))}${m.saisi_en ? `<div class="discret">${esc(m.saisi_en)}</div>` : ""}</td>
+        <td>${esc(lieu(m) || "")}</td><td class="num">${m.type === "inventaire_moins" ? "−" : ""}${esc(enUnites(m.quantite, m.unite_stock))}${m.saisi_en ? `<div class="discret">${esc(m.saisi_en)}</div>` : ""}${Number(m.renvoye) ? `<div class="ac-bas">renvoyé : ${nf.format(Number(m.renvoye))}</div>` : ""}</td>
         <td class="num">${valeur(m) === null ? "" : euros(m.quantite * valeur(m))}</td><td><a href="#mouvement/${m.id}">Détail</a></td></tr>`;
     }).join("")}</tbody></table>`;
 }
 
 /** Fiche d'une réception : ses lignes (lots, péremptions, rangement) et les commandes qu'elle sert. */
 async function dessinerReception(r) {
-  const zone = $("#bloc-reception"), lignes = await api(`/api/e/mouvement?reception_id=${r.id}&limit=1000`);
+  const zone = $("#bloc-reception");
+  const [lignes, attendues] = await Promise.all([api(`/api/e/mouvement?reception_id=${r.id}&limit=1000`), r.commandes ? api("/api/commandes/attendues") : []]);
   if (!zone || !zone.isConnected) return;
-  zone.innerHTML = `<div class="prix-connus-tete"><strong>${pluriel(lignes.length, "ligne")} · ${euros(r.montant)} HT</strong>
-      ${r.commandes ? `<span>Commande${r.commandes.includes(",") ? "s" : ""} : ${r.commandes.split(", ").map((c) => `<a href="#commande/${c}">${esc(c)}</a>`).join(", ")}</span>` : `<span class="discret">Sans commande</span>`}</div>
+  const codes = (r.commandes || "").split(", "), restent = attendues.filter((c) => codes.includes(c.code));
+  zone.innerHTML = `<div class="prix-connus-tete cd-tete"><strong>${pluriel(lignes.length, "ligne")} · ${euros(r.montant)} HT</strong>
+      ${r.commandes ? `<span>Commande${r.commandes.includes(",") ? "s" : ""} : ${r.commandes.split(", ").map((c) => `<a href="#commande/${c}">${esc(c)}</a>`).join(", ")}</span>` : `<span class="discret">Sans commande</span>`}<span class="espace"></span>
+      ${lignes.some((m) => Number(m.renvoye) < Number(m.quantite)) ? `<a class="bouton" href="#preparer?type=retour_fournisseur&amp;reception=${r.code}" title="Reprend tout ce qui a été reçu et se trouve encore en stock">Renvoyer au fournisseur</a>` : `<span class="badge petit gris">Entièrement renvoyée</span>`}</div>
+    ${restent.map((c) => `<div class="rc-commande" data-commande="${c.id}"><span><b>${esc(c.code)}</b> : il reste ${pluriel(resteALivrer(c), "article")} à livrer</span><span class="espace"></span>
+      <a class="bouton petit" href="#receptionner/${c.code}">Réceptionner le reste</a><button type="button" class="petit">Le reste n'arrivera pas</button></div>`).join("")}
     ${lignesDocument(lignes, "Rangé à", (m) => m._l_magasin_destination_id, (m) => m.prix_unitaire)}`;
+  for (const b of $$(".rc-commande button", zone)) {
+    b.addEventListener("click", async () => {
+      const c = restent.find((x) => String(x.id) === b.parentElement.dataset.commande);
+      try { if (await nePlusAttendre(c)) dessinerReception(r); } catch (err) { message(err.message, "erreur"); }
+    });
+  }
 }
 
 /** Nouvelle ligne d'un bon : même magasin, même destinataire. Relu ici : un n° de séjour n'a rien à faire dans l'adresse. */

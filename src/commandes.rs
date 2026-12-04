@@ -215,6 +215,12 @@ const COMMANDE_JSON: &str = "json_build_object(
             select x.id, x.code, x.le::date as le, x.document, count(distinct v.article_id) as articles
               from mouvement v join commande_ligne l on l.id = v.commande_ligne_id join reception x on x.id = v.reception_id
              where l.commande_id = c.id group by x.id) r),
+    'retours', (select coalesce(json_agg(r order by r.id), '[]') from (
+            select b.id, b.code, b.le::date as le, count(distinct v.article_id) as articles
+              from mouvement v join bon b on b.id = v.bon_id
+              left join mouvement o on o.id = v.retour_de_id
+              join commande_ligne l on l.id = coalesce(v.commande_ligne_id, o.commande_ligne_id)
+             where l.commande_id = c.id group by b.id) r),
     'livraison_prevue', c.livraison_prevue,
     'reference_externe', c.reference_externe, 'observations', c.observations,
     'fournisseur_id', c.fournisseur_id,

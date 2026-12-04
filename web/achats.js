@@ -303,7 +303,6 @@ async function creerCommandes(valider) {
 const ACTIONS_COMMANDE = {
   valider: ["Valider la commande", ""],
   reprendre: ["Remettre en préparation", "Remettre la commande en préparation pour la modifier ?\nSi elle est déjà partie chez le fournisseur, prévenez-le."],
-  solder: ["Solder le reste", "Ne plus attendre ce qui reste à livrer sur cette commande ?"],
   annuler: ["Annuler la commande", "Annuler cette commande ? Elle ne pourra pas être rouverte."],
 };
 
@@ -312,6 +311,16 @@ const ETAPE_COMMANDE = { brouillon: 0, validee: 2, partielle: 2, terminee: 4 };
 const commandeAttendue = (c) => ["validee", "partielle"].includes(c.statut);
 const commandeEnRetard = (c) => commandeAttendue(c) && !!c.livraison_prevue && c.livraison_prevue < aujourdhuiIso();
 const resteALivrer = (c) => c.lignes.filter((l) => Number(l.reste) > 0).length;
+
+/** Le reste n'arrivera jamais (rupture, arrêt…) : la commande cesse de l'attendre. Vrai si c'est fait. */
+async function nePlusAttendre(c) {
+  const l = c.lignes.filter((x) => Number(x.reste) > 0);
+  if (!(await demander(`Ne plus attendre le reste de ${c.code} ?\n${l.slice(0, 4).map((x) => `${x.designation} : ${enUnites(x.reste, x.unite)}`).join("\n")}${
+    l.length > 4 ? `\net ${l.length - 4} de plus` : ""}\nCes articles pourront être commandés ailleurs.`, "Ne plus attendre"))) return false;
+  await api(`/api/commandes/${c.id}/solder`, { method: "POST", body: "{}" });
+  etat.nav.cle = null;
+  return true;
+}
 
 /** Frise d'une commande : où elle en est, et quand. */
 function friseCommande(c) {
@@ -342,7 +351,7 @@ async function dessinerCommande(id) {
   if (!zone || !zone.isConnected) return;
   const prepa = c.statut === "brouillon", attendue = commandeAttendue(c);
   const bouton = (a, classe = "") => `<button type="button" class="${classe}" data-action="${a}">${ACTIONS_COMMANDE[a][0]}</button>`;
-  const recu = c.lignes.some((l) => Number(l.recu) > 0);
+  const recu = c.receptions.length > 0;
   const total = c.lignes.reduce((n, l) => n + l.quantite * l.prix_unitaire, 0);
   const unites = (l, q) => nf.format(+(Number(q) / Number(l.contenance)).toFixed(2));
   const soit = (l, q) => `<div class="soit">= ${esc(enUnites(q, l.unite))}</div>`;
@@ -353,17 +362,20 @@ async function dessinerCommande(id) {
       <strong>${pluriel(c.lignes.length, "article")} · ${euros(total)} HT</strong><span class="espace"></span>
       ${prepa ? `<a class="bouton${c.lignes.length ? "" : " principal"}" href="#achats?commande=${c.id}">＋ Ajouter des articles</a>${c.lignes.length ? bouton("valider", "principal") : ""}` : ""}
       ${attendue && !recu ? bouton("annuler", "discret") + bouton("reprendre", "discret") : ""}
-      ${attendue && recu ? bouton("solder", "discret") : ""}
+      ${attendue && recu ? `<button type="button" id="cd-solder">Ne plus attendre le reste</button>` : ""}
+      ${recu ? `<a class="bouton" href="#preparer?type=retour_fournisseur&amp;commande=${c.code}" title="Reprend tout ce qui a été reçu et se trouve encore en stock">Renvoyer au fournisseur</a>` : ""}
       ${prepa || c.statut === "annulee" ? "" : `<a class="bouton" href="#bon_commande/${c.code}">Bon de commande</a>`}
       ${attendue ? `<a class="bouton principal" href="#receptionner/${c.code}">${recu ? "Réceptionner le reste" : "Réceptionner"}</a>` : ""}</div>
     ${c.receptions.length ? `<div class="cd-receptions">Reçu : ${c.receptions.map((r) => `<span><a href="#reception/${r.code}">${esc(r.code)}</a> le ${dateFr(r.le)}${r.document ? `, BL ${esc(r.document)}` : ""} (${pluriel(r.articles, "article")})</span>`).join("")}</div>` : ""}
+    ${c.retours.length ? `<div class="cd-receptions">Renvoyé : ${c.retours.map((r) => `<span><a href="#bon/${r.code}">${esc(r.code)}</a> le ${dateFr(r.le)} (${pluriel(r.articles, "article")})</span>`).join("")}</div>` : ""}
     ${c.lignes.length ? `<table class="cd-lignes"><thead><tr><th>Article</th><th>Conditionnement</th><th class="num">Commandé</th>${prepa ? "" : `<th class="num">Reçu</th><th class="num">Reste</th>`}
       <th class="num">Prix HT</th><th class="num">Montant HT</th>${prepa ? "<th></th>" : ""}</tr></thead><tbody>${c.lignes.map((l) => `<tr data-ligne="${l.id}">
       <td><a href="#article/${l.article_id}"><b class="cell-code">${esc(l.code)}</b> ${esc(l.designation)}</a>${l.reference ? ` <span class="discret">réf. ${esc(l.reference)}</span>` : ""}</td>
       <td>${esc(l.conditionnement || l.unite)}</td>
       <td class="num">${prepa ? `<input type="text" inputmode="decimal" class="cd-qte" value="${unites(l, l.quantite)}" aria-label="Quantité">` : unites(l, l.quantite)}${soit(l, l.quantite)}</td>
       ${prepa ? "" : `<td class="num">${Number(l.recu) ? `<a href="#commande_ligne/${l.id}" title="Voir les réceptions">${unites(l, l.recu)}</a>${soit(l, l.recu)}` : ""}</td>
-        <td class="num">${l.soldee && Number(l.recu) < Number(l.quantite) ? `<span class="badge petit gris">soldé</span>` : Number(l.reste) ? `<b class="ac-bas">${unites(l, l.reste)}</b>${soit(l, l.reste)}` : "✓"}</td>`}
+        <td class="num">${l.soldee && Number(l.recu) < Number(l.quantite) ? `<span class="badge petit gris">n'arrivera pas</span><br><button type="button" class="petit" data-solder="non">Attendre de nouveau</button>`
+          : Number(l.reste) ? `<b class="ac-bas">${unites(l, l.reste)}</b>${soit(l, l.reste)}${attendue ? `<button type="button" class="petit" data-solder="oui" title="Cet article n'arrivera pas">Ne plus attendre</button>` : ""}` : "✓"}</td>`}
       <td class="num">${prepa ? `<input type="text" inputmode="decimal" class="cd-prix" value="${prixSaisie(prixCond(l, l.prix_unitaire), l.contenance)}" aria-label="Prix HT"><div>${ecart(l, l.prix_unitaire, l.tarif)}</div>`
         : `${l.prix_unitaire === null ? "" : euros(l.prix_unitaire * l.contenance)}${ecartRecu(l) ? `<br><span class="discret" title="Prix constaté à la réception">reçu à ${euros(l.valeur_recue * l.contenance)}</span> ${ecartRecu(l)}` : ""}`}</td>
       <td class="num">${euros(l.quantite * l.prix_unitaire)}</td>
@@ -378,6 +390,16 @@ async function dessinerCommande(id) {
       if (question && !(await demander(question, ACTIONS_COMMANDE[b.dataset.action][0]))) return;
       if (b.dataset.action === "valider" && !(await confirmerPrix(c.lignes.map((l) => ({ nom: l.designation, prix: prixCond(l, l.prix_unitaire), connu: prixCond(l, l.tarif) })), "Valider la commande à ces prix ?", "Valider"))) return;
       await api(`/api/commandes/${id}/${b.dataset.action}`, { method: "POST", body: "{}" });
+      etat.nav.cle = null;
+      await pageFiche(id);
+    }));
+  }
+  if ($("#cd-solder", zone)) $("#cd-solder", zone).addEventListener("click", () => faire(async () => { if (await nePlusAttendre(c)) await pageFiche(id); }));
+  for (const b of $$("[data-solder]", zone)) {
+    b.addEventListener("click", () => faire(async () => {
+      const l = c.lignes.find((x) => String(x.id) === b.closest("tr").dataset.ligne), solder = b.dataset.solder === "oui";
+      if (solder && !(await demander(`Ne plus attendre cet article ?\n${l.designation} : ${enUnites(l.reste, l.unite)}`, "Ne plus attendre"))) return;
+      await api(`/api/e/commande_ligne/${l.id}`, { method: "PUT", body: JSON.stringify({ soldee: solder }) });
       etat.nav.cle = null;
       await pageFiche(id);
     }));

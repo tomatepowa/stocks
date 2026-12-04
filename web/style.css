@@ -683,6 +683,10 @@ table.registre td.ecart { color: var(--alerte); font-weight: 700; }
 .rc-commandes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; font-size: 12.5px; }
 .rc-commandes[hidden] { display: none; }
 .rc-commandes button.actif { border-color: var(--accent); background: var(--accent-fond); color: var(--accent-fonce); }
+.rc-commande { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 10px; font-size: 12.5px; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent-fond); }
+.rc-lier { margin-top: 3px; }
+.rc-lier[hidden] { display: none; }
+.pb-remplacement { display: inline-flex; align-items: center; gap: 5px; }
 .rc-attendu { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; font-size: 12px; }
 .rc-attendu button { height: 22px; }
 .rc-attendu button[hidden] { display: none; }

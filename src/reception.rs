@@ -63,6 +63,7 @@ async fn inserer(etat: &Etat, tx: &Transaction<'_>, m: Map<String, Value>, n: us
 /// `POST /api/reception` : `{ magasin_destination_id, fournisseur_id, document, …, lignes: [{ article_id,
 /// quantite | conditionnement_id + nombre, lot, peremption, prix_unitaire | prix_achat, … }] }`.
 /// `commande_ligne_id` : ligne de commande que cette ligne du colis sert.
+/// `solder` : lignes de commande dont le reste n'arrivera pas ; elles ne sont plus attendues.
 /// Rend les mouvements créés, dans l'ordre des lignes. En cas d'erreur, rien n'est enregistré et le
 /// message dit quelle ligne est en cause.
 pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
@@ -124,6 +125,11 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
         }
         crees.push(inserer(&etat, &tx, m, n).await?.to_string());
     }
+    let solder: Vec<i64> =
+        corps.get("solder").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
+    if !solder.is_empty() {
+        tx.execute("update commande_ligne l set soldee = true where id = any($1) and commande_reste(l) > 0", &[&solder]).await?;
+    }
     tx.commit().await?;
     Ok(json_brut(format!("[{}]", crees.join(",")), StatusCode::CREATED))
 }
@@ -132,7 +138,7 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
 const BON: &[&str] = &["uf_id", "sejour", "prescripteur", "magasin_destination_id", "fournisseur_id", "motif"];
 const LIGNE_BON: &[&str] = &[
     "article_id", "quantite", "conditionnement_id", "nombre", "magasin_source_id", "emplacement_source_id", "proprietaire_id",
-    "lot", "numero_serie", "peremption", "iud",
+    "lot", "numero_serie", "peremption", "iud", "retour_de_id", "commande_ligne_id",
 ];
 
 /// `POST /api/bon` `{ type, uf_id | magasin_destination_id | fournisseur_id, motif…, lignes: [{ article_id, quantite,

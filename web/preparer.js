@@ -1,6 +1,8 @@
 // Préparer un bon depuis le stock (#preparer?type=…) : sortie vers un service, transfert, retour fournisseur, destruction.
 // Une ligne par article : les lots qui périment en premier sont pris d'office, on les change si on en sert d'autres. Tout
 // est enregistré d'un coup sous un seul numéro (POST /api/bon).
+// Retour fournisseur : une réception ou une commande entière (#preparer?type=retour_fournisseur&reception=REC000012, ou
+// &commande=CDE000022) remplit le bon avec ce qui en reste en stock ; chaque ligne désigne alors celle qu'elle renvoie.
 "use strict";
 
 /** Ce que demande chaque type de bon : titre, bouton, en-tête (* : obligatoire). */
@@ -20,6 +22,11 @@ async function pagePreparer() {
   for (const [col, cible, lib] of t.champs) {
     champs += `<label class="filtre"><span>${lib}</span>${cible ? await comboHtml(col, cible, p.get(col) || "", { placeholder: "Choisir…" }) : `<input type="text" name="${col}" autocomplete="off">`}</label>`;
   }
+  if (type === "retour_fournisseur") {
+    for (const [cible, lib] of [["reception", "Toute une réception"], ["commande", "ou toute une commande"]]) {
+      champs += `<label class="filtre"><span>${lib}</span>${await comboHtml(`origine_${cible}`, cible, "", { placeholder: "N° ou fournisseur…" })}</label>`;
+    }
+  }
   $("#page").innerHTML = `
     <div class="tete-liste"><h1>${t.titre}</h1><span class="compte">${esc(l.nom)} · plusieurs articles, un seul bon</span></div>
     <form id="pb-form" class="pb" novalidate autocomplete="off">
@@ -33,9 +40,13 @@ async function pagePreparer() {
   const form = $("#pb-form");
   form._type = type;
   form._perimes = p.get("perimes") === "oui";
-  const contexte = { uf: () => ({ actif: "true", _admis_magasin: l.id }), magasin: () => ({ actif: "true" }), fournisseur: () => ({ actif: "true" }) };
+  const deChez = () => ({ _lieu: l.id, ...(form.elements.fournisseur_id.value ? { fournisseur_id: form.elements.fournisseur_id.value } : {}) });
+  const contexte = { reception: deChez, commande: () => ({ ...deChez(), _recue: "oui" }), uf: () => ({ actif: "true", _admis_magasin: l.id }), magasin: () => ({ actif: "true" }), fournisseur: () => ({ actif: "true" }) };
   for (const div of $$(".ac-tete .combo", form)) {
-    activerCombo(div, contexte[div.dataset.cible], async () => {
+    activerCombo(div, contexte[div.dataset.cible], async (id) => {
+      if (div.dataset.col.startsWith("origine_")) { if (id) await chargerOrigine(form, div.dataset.cible, id); else retirerOrigine(form); return; }
+      // Autre fournisseur : on ne lui renvoie pas ce qu'un autre a livré.
+      if (div.dataset.col === "fournisseur_id" && form._origine && String(form._origine.fournisseur_id) !== id) await retirerOrigine(form);
       await suivreDestinataire(form);
       for (const tr of $$("tbody tr", form)) if (tr._p) await chargerStockBon(form, tr);
       majBon(form);
@@ -47,6 +58,7 @@ async function pagePreparer() {
   form.addEventListener("submit", (ev) => { ev.preventDefault(); enregistrerBon(form); });
   activerScanBon(form);
   await suivreDestinataire(form);
+  for (const cible of ["reception", "commande"]) if (type === "retour_fournisseur" && p.get(cible)) { await chargerOrigine(form, cible, p.get(cible)); return; }
   const article = p.get("article") && (await api(`/api/e/article/${encodeURIComponent(p.get("article"))}`).catch(() => null));
   const tr = await ajouterLigneBon(form, article ? { article } : {});
   await dessinerPropositions(form);
@@ -60,6 +72,81 @@ async function pagePreparer() {
 async function suivreDestinataire(form) {
   const el = ["uf_id", "magasin_destination_id"].map((k) => form.elements[k]).find((x) => x && x.value);
   form._etab = el ? (await api(`/api/e/${el.name === "uf_id" ? "uf" : "magasin"}/${el.value}`)).etablissement_id : null;
+}
+
+// ------------------------------------------------------------------ Retour d'une réception ou d'une commande entière
+
+/** Remplit le bon avec ce qui a été reçu, n'a pas déjà été renvoyé et se trouve encore en stock. */
+async function chargerOrigine(form, cible, id) {
+  const annuler = () => remplirCombo(`origine_${cible}`, "", "", form);
+  if (lignesSaisies(form).length && !(await demander("Remplacer les lignes déjà saisies ?", "Remplacer"))) return annuler();
+  const o = await api(`/api/e/${cible}/${encodeURIComponent(id)}`);
+  const lignes = (await api(`/api/e/mouvement?type=reception&${cible}_id=${o.id}&limit=1000`)).sort((a, b) => a.id - b.id);
+  remplirCombo("fournisseur_id", o.fournisseur_id, await etiquette("fournisseur", o.fournisseur_id), form);
+  remplirCombo("origine_reception", "", "", form);
+  remplirCombo("origine_commande", "", "", form);
+  remplirCombo(`origine_${cible}`, o.id, await etiquette(cible, o.id), form);
+  form._origine = { cible, code: o.code, fournisseur_id: o.fournisseur_id, lignes, absents: [] };
+  viderBon(form);
+  for (const a of new Set(lignes.map((m) => m.article_id))) {
+    const tr = await ajouterLigneBon(form, { article: await api(`/api/e/article/${a}`) });
+    if (tr._p.stock.length) tr._p.lots = new Map(tr._p.stock.map((l) => [l.id, Number(l.quantite)]));
+    else { form._origine.absents.push(tr._p.article.designation); tr.remove(); }
+  }
+  if (!$("tbody tr", form)) await ajouterLigneBon(form);
+  majBon(form);
+  dessinerOrigine(form);
+  return undefined;
+}
+
+async function retirerOrigine(form) {
+  form._origine = null;
+  for (const cible of ["reception", "commande"]) remplirCombo(`origine_${cible}`, "", "", form);
+  viderBon(form);
+  await ajouterLigneBon(form);
+  majBon(form);
+  await dessinerPropositions(form);
+}
+
+function dessinerOrigine(form) {
+  const zone = $("#pb-propositions"), o = form._origine, lie = o.lignes.some((m) => m.commande_ligne_id);
+  const lieu = lieuDuMagasin(o.lignes.length && o.lignes[0].magasin_destination_id);
+  if (lieu) $(".tete-liste .compte").textContent = `${lieu.nom} · plusieurs articles, un seul bon`;
+  zone.hidden = false;
+  zone.innerHTML = `<span>Renvoi de <a href="#${o.cible}/${o.code}" target="_blank"><b>${esc(o.code)}</b></a> : retirez ou réduisez ce que vous gardez.</span>
+    ${lie ? `<label class="pb-remplacement"><input type="checkbox" name="remplacement"> Le fournisseur doit remplacer ces produits : la commande les attend de nouveau</label>` : ""}
+    ${o.absents.length ? `<span class="pb-manque">Plus rien à renvoyer ici (déjà sorti ou renvoyé) : ${esc(o.absents.join(", "))}</span>` : ""}`;
+}
+
+/** Même produit que la ligne reçue : même lot (ou même péremption, sans lot), même n° de série, même propriétaire. */
+const cleRecue = (x, proprietaire) => [proprietaire, x.lot || `/${x.peremption || ""}`, x.numero_serie || ""].join("|");
+const resteRecu = (m) => Number(m.quantite) - Number(m.renvoye);
+
+/** Stock limité à ce qui a été reçu et pas encore renvoyé, dans les lieux où c'est arrivé. */
+function limiterAuRecu(recues, stock) {
+  const lieux = new Set(recues.map((m) => lieuDuMagasin(m.magasin_destination_id))), restes = new Map();
+  for (const m of recues) { const k = cleRecue(m, m.proprietaire_destination_id); restes.set(k, (restes.get(k) || 0) + resteRecu(m)); }
+  return stock.filter((l) => lieux.has(lieuDuMagasin(l.magasin_id))).map((l) => {
+    const k = cleRecue(l, l.proprietaire_id), q = Math.min(Number(l.quantite), restes.get(k) || 0);
+    restes.set(k, (restes.get(k) || 0) - q);
+    return { ...l, quantite: q };
+  }).filter((l) => l.quantite > 0);
+}
+
+/** Partage les lots pris entre les lignes reçues qu'ils renvoient : [{ l, q, recue }]. */
+function partagerRecu(recues, prises) {
+  const restes = new Map(recues.map((m) => [m, resteRecu(m)])), parts = [];
+  for (const { l, q } of prises) {
+    let reste = q;
+    for (const m of recues) {
+      const n = Math.min(reste, restes.get(m));
+      if (n < 1e-9 || cleRecue(m, m.proprietaire_destination_id) !== cleRecue(l, l.proprietaire_id)) continue;
+      parts.push({ l, q: n, recue: m });
+      restes.set(m, restes.get(m) - n);
+      reste = +(reste - n).toFixed(4);
+    }
+  }
+  return parts;
 }
 
 // ------------------------------------------------------------------ Propositions : armoires à remplir, lots périmés
@@ -138,7 +225,8 @@ async function ajouterLigneBon(form, init = {}) {
 
 async function poserArticleBon(form, tr, { article, quantite = "", lots = null, note = "" }) {
   const conds = await api(`/api/e/conditionnement?article_id=${article.id}&actif=true`);
-  tr._p = { article, lots, note, stock: [] };
+  const recues = form._origine ? form._origine.lignes.filter((m) => m.article_id === article.id) : [];
+  tr._p = { article, lots, note, stock: [], recues: recues.length ? recues : null };
   $(".rc-article", tr).innerHTML = `<a href="#article/${article.id}" target="_blank"><b class="cell-code">${esc(article.code)}</b> ${esc(article.designation)}</a>${
     ["stupefiant", "assimile_stupefiant"].includes(article.liste) ? ` <span class="badge petit alerte">stup.</span>` : ""}`;
   $(".pb-unite", tr).innerHTML = `<option value="" data-q="1">${esc(article.unite_stock)}</option>${conds.filter((k) => !k.fournisseur_id && Number(k.quantite) > 1).map((k) => `<option value="${k.id}" data-q="${k.quantite}">${esc(k.libelle)}</option>`).join("")}`;
@@ -150,7 +238,9 @@ async function poserArticleBon(form, tr, { article, quantite = "", lots = null, 
 /** Lots disponibles, dans l'ordre où les prendre : stock du destinataire d'abord, puis le premier à périmer. */
 async function chargerStockBon(form, tr) {
   const depuis = form.elements.depuis.value, vers = form.elements.magasin_destination_id && form.elements.magasin_destination_id.value;
-  const lignes = await api(`/api/e/stock?${new URLSearchParams({ article_id: tr._p.article.id, ...(depuis ? { magasin_id: depuis } : { _lieu: etat.lieu.id }) })}`);
+  const { recues } = tr._p;
+  let lignes = await api(`/api/e/stock?${new URLSearchParams({ article_id: tr._p.article.id, limit: "1000", ...(depuis ? { magasin_id: depuis } : recues ? {} : { _lieu: etat.lieu.id }) })}`);
+  if (recues) lignes = limiterAuRecu(recues, lignes);
   const autre = (l) => (form._etab && l.proprietaire_id !== form._etab ? 1 : 0);
   tr._p.stock = lignes.filter((l) => Number(l.quantite) > 0 && String(l.magasin_id) !== vers)
     .sort((a, b) => autre(a) - autre(b) || (a.peremption || "9999").localeCompare(b.peremption || "9999") || a.id - b.id);
@@ -161,13 +251,13 @@ const quantiteBon = (tr) => (nombreSaisi($(".pb-qte", tr).value) || 0) * contenu
 
 /** Lots pris pour la quantité demandée. Un n° de série, ou un lot périmé qu'on ne détruit pas, ne se prend pas d'office. */
 function repartirBon(form, tr) {
-  const { lots, stock } = tr._p;
+  const { lots, stock, recues } = tr._p;
   if (lots) return { prises: stock.filter((l) => lots.get(l.id) > 0).map((l) => ({ l, q: lots.get(l.id) })), manque: 0 };
   let reste = quantiteBon(tr);
   const prises = [];
   for (const l of stock) {
     if (reste < 1e-9) break;
-    if (l.numero_serie || (perime(l) && form._type !== "destruction")) continue;
+    if (l.numero_serie || (perime(l) && form._type !== "destruction" && !recues)) continue;
     const q = Math.min(reste, Number(l.quantite));
     prises.push({ l, q });
     reste = +(reste - q).toFixed(4);
@@ -181,9 +271,9 @@ function majBon(form) {
   let n = 0;
   for (const tr of $$("tbody tr", form)) {
     if (!tr._p) continue;
-    const { stock, article, lots, note } = tr._p, utiles = stock.filter((l) => form._type === "destruction" || !perime(l));
+    const { stock, article, lots, note, recues } = tr._p, utiles = stock.filter((l) => form._type === "destruction" || recues || !perime(l));
     const total = utiles.reduce((s, l) => s + Number(l.quantite), 0);
-    $(".pb-dispo", tr).innerHTML = `<b class="${total ? "" : "ac-bas"}">${nf.format(total)}</b> ${esc(article.unite_stock)}${note ? `<div class="discret">${esc(note)}</div>` : ""}`;
+    $(".pb-dispo", tr).innerHTML = `<b class="${total ? "" : "ac-bas"}">${nf.format(total)}</b> ${esc(article.unite_stock)}${note ? `<div class="discret">${esc(note)}</div>` : recues ? `<div class="discret">sur ${nf.format(recues.reduce((s, m) => s + Number(m.quantite), 0))} reçus</div>` : ""}`;
     if (lots) { $(".pb-unite", tr).value = ""; $(".pb-qte", tr).value = String(+[...lots.values()].reduce((s, q) => s + q, 0).toFixed(4) || "").replace(".", ","); }
     const { prises, manque } = repartirBon(form, tr), q = quantiteBon(tr);
     if (prises.length) n++;
@@ -247,6 +337,7 @@ function activerScanBon(form) {
 
 async function enregistrerBon(form) {
   const zone = $("#pb-message"), t = PREPARATIONS[form._type], lignes = [], de = [];
+  const remplacement = !!form._origine && !!form.elements.remplacement && form.elements.remplacement.checked;
   const dire = (m) => { zone.innerHTML = `<span class="message erreur">${esc(m)}</span>`; };
   if ($(".scan-choix", form)) return dire("Choisissez d'abord l'article scanné");
   for (const [col, , lib] of t.champs) if (lib.endsWith("*") && !form.elements[col].value.trim()) return dire(`À remplir : ${lib.replace(" *", "").toLowerCase()}`);
@@ -254,9 +345,10 @@ async function enregistrerBon(form) {
     if (!tr._p) continue;
     const { prises, manque } = repartirBon(form, tr), k = $(".pb-unite", tr), coef = contenuUnite(k);
     if (manque > 0) { tr.scrollIntoView({ block: "center" }); return dire(`${tr._p.article.designation} : quantité non couverte par le stock`); }
-    for (const { l, q } of prises) {
+    for (const { l, q, recue } of tr._p.recues ? partagerRecu(tr._p.recues, prises) : prises) {
       lignes.push({ article_id: l.article_id, magasin_source_id: l.magasin_id, emplacement_source_id: l.emplacement_id, proprietaire_id: l.proprietaire_id,
         lot: l.lot, numero_serie: l.numero_serie, peremption: l.peremption,
+        ...(recue ? { retour_de_id: recue.id, commande_ligne_id: remplacement ? recue.commande_ligne_id : null } : {}),
         ...(k.value && Number.isInteger(+(q / coef).toFixed(6)) ? { conditionnement_id: Number(k.value), nombre: Math.round(q / coef) } : { quantite: q }) });
       de.push(tr);
     }
@@ -271,6 +363,10 @@ async function enregistrerBon(form) {
     etat.nav.cle = null;
     zone.innerHTML = "";
     $("#pb-resultat").innerHTML = `<div class="prix-connus"><div class="prix-connus-tete"><strong>Bon <a href="#bon/${esc(bon)}">${esc(bon)}</a> enregistré</strong><span class="compte">${pluriel(faits.length, "ligne")}</span></div></div>`;
+    if (form._origine) {
+      form._origine = null;
+      for (const c of ["fournisseur_id", "origine_reception", "origine_commande"]) remplirCombo(c, "", "", form);
+    }
     viderBon(form);
     // Bon suivant : le séjour et le prescripteur ne se reportent pas d'un patient à l'autre.
     for (const c of ["sejour", "prescripteur"]) if (form.elements[c]) form.elements[c].value = "";
