@@ -345,7 +345,7 @@ pub async fn lister(
     // Fichier avec un ordre d'affichage (formes, rôles…) : dans cet ordre, sinon par étiquette.
     let (tri_y, tri_t) = if e.champ("ordre").is_some() {
         ("y.ordre, y._etiquette", "t.ordre, _etiquette")
-    } else if matches!(e.table, "commande" | "reception" | "bon") {
+    } else if matches!(e.table, "commande" | "reception" | "bon" | "mouvement") {
         ("y.id desc", "t.id desc") // les plus récentes d'abord
     } else {
         ("y._etiquette", "_etiquette")

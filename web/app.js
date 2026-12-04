@@ -740,7 +740,7 @@ async function chargerListe() {
 const FUSIONS = {
   bon: { type: ["fournisseur_id"], magasin_id: ["etablissement_id"], uf_id: ["magasin_destination_id"] },
   reception: { fournisseur_id: ["document"], magasin_id: ["etablissement_id"], le: ["montant"] },
-  mouvement: { type: ["reception_id", "bon_id", "etablissement_id"], article_id: ["lot"], magasin_source_id: ["proprietaire_id"], magasin_destination_id: ["proprietaire_destination_id"] },
+  mouvement: { type: ["reception_id", "bon_id", "etablissement_id"], code: ["le"], article_id: ["lot"], magasin_source_id: ["proprietaire_id"], magasin_destination_id: ["proprietaire_destination_id"] },
   stock: { magasin_id: ["emplacement_id"], etablissement_id: ["proprietaire_id"], lot: ["numero_serie", "peremption"] },
   magasin: { etablissement_id: ["pui_id"], type: ["role"] },
   article: { referentiel_id: ["famille_id"], code: ["ucd13"], designation: ["dci"], nature: ["liste"] },
@@ -1069,9 +1069,15 @@ async function pageFiche(id, valeursInitiales = {}) {
 
   const themes = await themesHtml(e, ligne, valeursInitiales, nouveau);
   const [code, titre] = nouveau ? ["", `Nouvel élément : ${e.libelle.toLowerCase()}`] : decouper(ligne._etiquette);
-  const mouvement = !nouveau && MOUVEMENT_RAPIDE.includes(e.nom) ? `<details class="plus-actions mouvement-rapide">
-      <summary title="Saisir un mouvement pour cette fiche">Mouvement ▾</summary><div class="menu-actions">
-      ${TYPES_RAPIDES.map(([k, l]) => `<button type="button" data-mouvement="${k}">${esc(l)}</button>`).join("")}</div></details>` : "";
+  // Fiche d'un article, même vu d'un site ou d'un magasin : commander, réceptionner, délivrer d'un clic.
+  const article = nouveau || !MOUVEMENT_RAPIDE.includes(e.nom) || e.nom === "magasin" ? null
+    : e.nom === "article" ? ligne : await api(`/api/e/article/${ligne.article_id}`);
+  const gestes = article ? `<a class="bouton" href="#achats?vue=catalogue&q=${encodeURIComponent(article.code)}" title="Commander cet article">Commander</a>
+    <a class="bouton" href="#receptionner?article=${encodeURIComponent(article.code)}" title="Réceptionner cet article">Réceptionner</a>
+    <button type="button" data-mouvement="sortie" title="Délivrer à un service (UF)">Délivrer</button>` : "";
+  const mouvement = !nouveau && MOUVEMENT_RAPIDE.includes(e.nom) ? `${gestes}<details class="plus-actions mouvement-rapide">
+      <summary title="Saisir un mouvement pour cette fiche">${article ? "Autre mouvement" : "Mouvement"} ▾</summary><div class="menu-actions">
+      ${TYPES_RAPIDES.filter(([k]) => !article || !["reception", "sortie"].includes(k)).map(([k, l]) => `<button type="button" data-mouvement="${k}">${esc(l)}</button>`).join("")}</div></details>` : "";
   const extra = mouvement + (nouveau ? "" : {
     article: `<button type="button" id="sources" title="Comparer et reprendre les données des centrales">Centrales</button>`,
     etablissement: `<button type="button" id="referencer" title="Créer les articles-sites manquants">Référencer des articles</button>`,
@@ -1154,7 +1160,7 @@ async function pageFiche(id, valeursInitiales = {}) {
   if (!nouveau && e.nom === "etablissement") $("#referencer").addEventListener("click", ouvrirReferencement);
   if (!nouveau && MOUVEMENT_RAPIDE.includes(e.nom)) {
     for (const b of $$("[data-mouvement]")) {
-      b.addEventListener("click", () => { b.closest("details").open = false; ouvrirMouvementRapide(b.dataset.mouvement); });
+      b.addEventListener("click", () => { const d = b.closest("details"); if (d) d.open = false; ouvrirMouvementRapide(b.dataset.mouvement); });
     }
     dessinerResumeStock();
   }

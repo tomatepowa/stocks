@@ -81,6 +81,9 @@ async function pageAchats() {
   let minuterie;
   $("#ac-q").addEventListener("input", (ev) => { clearTimeout(minuterie); minuterie = setTimeout(() => { a.q = ev.target.value.trim(); recharger(); }, 250); });
   await recharger();
+  // Un seul article cherché (bouton « Commander » de sa fiche) : il reste à saisir la quantité.
+  const quantites = $$("#ac-liste .ac-qte");
+  if (requete.get("q") && quantites.length === 1) quantites[0].focus();
 }
 
 /** Établissement qui commande : celui du magasin ; au choix seulement si le magasin en sert plusieurs. */

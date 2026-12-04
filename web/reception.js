@@ -9,6 +9,10 @@
 async function pageReception() {
   etat.modifie = false;
   const r = (etat.reception ??= { magasin: (etat.lieu || {}).id || "", fournisseur: "" });
+  // Depuis la fiche d'un article (#receptionner?article=MED000005) : sa commande attendue, sinon une ligne à son nom.
+  const demande = new URLSearchParams(etat.hash.split("?")[1] || "").get("article");
+  const article = demande && (await api(`/api/e/article/${encodeURIComponent(demande)}`).catch(() => null));
+  if (article) r.fournisseur = "";
   $("#page").innerHTML = `
     <div class="tete-liste"><h1>Réception d'un colis</h1>
       <span class="compte">Plusieurs références d'un même bon de livraison, enregistrées ensemble</span></div>
@@ -61,10 +65,12 @@ async function pageReception() {
   activerScanReception(form);
   form._attendues = await api("/api/commandes/attendues");
   const voulue = codeAdresse() && (await api(`/api/e/commande/${encodeURIComponent(codeAdresse())}`).catch(() => null));
-  const commande = voulue && form._attendues.find((c) => c.id === voulue.id);
-  if (commande) await chargerCommande(form, commande); else await ajouterLigneReception(form);
+  const commande = voulue ? form._attendues.find((c) => c.id === voulue.id)
+    : article && commandesPossibles(form).find((c) => c.lignes.some((l) => l.article_id === article.id && Number(l.reste) > 0));
+  if (commande) await chargerCommande(form, commande); else await ajouterLigneReception(form, article ? { article: article.id } : {});
   dessinerAttendues(form);
-  $(".scan-barre input").focus();
+  const ligne = article && $$("tbody tr", form).find((tr) => $("[name=article_id]", tr).value === String(article.id));
+  (ligne ? $("[name=quantite]", ligne) : $(".scan-barre input")).focus();
 }
 
 // ------------------------------------------------------------------ Commandes attendues
