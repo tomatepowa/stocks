@@ -718,7 +718,6 @@ table.registre td.ecart { color: var(--alerte); font-weight: 700; }
 .ecart-prix { font-size: 11.5px; font-weight: 600; white-space: nowrap; }
 .ecart-prix.hausse { color: var(--alerte); }
 .ecart-prix.baisse { color: var(--ok); }
-.lien-tarif { display: block; margin-left: auto; height: auto; padding: 0; border: 0; background: none; color: var(--accent); font-size: 11.5px; text-decoration: underline; white-space: nowrap; cursor: pointer; }
 .ac-bas { color: #b4530a; }
 .ac-panier { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 10px; padding: 8px 12px;
   background: #fff; border: 1px solid var(--trait-fort); border-top: 3px solid var(--accent); border-radius: var(--rayon) var(--rayon) 0 0; box-shadow: 0 -4px 14px rgba(31, 30, 28, .10); }
@@ -1033,3 +1032,46 @@ body.defile .sommaire { padding: 5px 0 6px; }
 .frise-mini.retard .cours { background: var(--alerte); }
 .cd-receptions { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 0 0 8px; font-size: 12.5px; color: var(--fg-doux); }
 .suite { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; }
+
+/* Fiche article : où il en est dans le parcours, puis sections regroupées */
+.parcours-article { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.parcours-article[hidden] { display: none; }
+.parcours-article a { display: grid; gap: 1px; padding: 8px 12px; background: #fff; border: 1px solid var(--trait); border-radius: 10px; color: var(--fg); text-decoration: none; min-width: 0; }
+.parcours-article a:hover { border-color: var(--accent); background: var(--accent-fond); }
+.parcours-article span, .parcours-article small { font-size: 12px; color: var(--fg-doux); }
+.parcours-article small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.parcours-article b { font-size: 17px; line-height: 1.2; }
+.parcours-article .alerte b { color: #b4530a; }
+@media (max-width: 800px) { .parcours-article { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.sa-table td, .sa-table th { vertical-align: middle; }
+.sa-table tr:not([data-lien]) { cursor: default; }
+.sa-etab td { background: #f8f6f2; }
+.sa-magasin { padding-left: 26px !important; }
+.lie-tete .espace { flex: 1; }
+
+/* Tarifs d'un fournisseur */
+.ta-lignes th:nth-child(2) { width: 18%; }
+.ta-lignes th:nth-child(3) { width: 14%; }
+.ta-lignes th:nth-child(4) { width: 27%; }
+.ta-lignes td.num input.ta-prix { width: 92px; }
+.ta-prix.rc-ecart { border-color: #d19a2a; background: var(--attention-fond); }
+.ta-prix.rc-manque { border-color: var(--alerte); background: var(--alerte-fond); }
+.ta-choix { display: flex; gap: 4px; margin-top: 2px; }
+.ac-tete .ta-hausse { flex: 0 0 auto; }
+.ta-hausse input { width: 52px; text-align: right; }
+.ta-relire { flex: 1 1 600px; max-height: 45vh; overflow-y: auto; }
+.ta-relire th, .ta-relire td { padding: 4px 8px; font-size: 13px; }
+.ta-relire tr { cursor: default; }
+.ta-relire tr.suspect td { background: var(--attention-fond); }
+
+/* Préparer un bon */
+.pb-lignes .rc-article { width: 34%; }
+.pb-lignes .pb-dispo { width: 13%; }
+.pb-lignes .rc-qte { width: 16%; }
+.pb-lots { font-size: 12.5px; }
+.pb-manque { color: var(--alerte); font-weight: 600; }
+.pb-lot { display: flex; align-items: center; gap: 4px; margin-bottom: 3px; }
+.rc-lignes .pb-lot input:not([type=hidden]) { width: 60px; text-align: right; }
+.sa-table th.num, .ac-lignes th.num, .ta-relire th.num { text-align: right; }
+.ac-vue .segments { width: max-content; }
+.pb-unite:empty { display: none; }

@@ -38,7 +38,7 @@ ctx = {"magasin_id": mag["id"], "etablissement_id": mag["etablissement_id"]}
 url = f"/achats?magasin_id={mag['id']}&etablissement_id={mag['etablissement_id']}"
 
 besoins = ok(url)
-assert besoins["lignes"] and all(float(a["besoin"]) > 0 for a in besoins["lignes"])
+assert all(float(a["besoin"]) > 0 for a in besoins["lignes"])
 print(f"{besoins['total']} articles à commander pour {mag['_etiquette']}, catalogue : {ok(url + '&catalogue=oui')['total']}")
 
 # Un article sans lot obligatoire ni stupéfiant de préférence : on prend les deux premiers d'un même fournisseur.

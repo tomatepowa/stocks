@@ -11,7 +11,7 @@ const PAGES = {
   rappel: () => pageRappel(), cessions: () => pageCessions(), plan: () => pagePlan(),
   vue_stock: () => pageVueStock(), parametres: () => pageParametres(), codes: () => pageCodes(),
   societes: () => pageSocietes(), receptionner: () => pageReception(),
-  achats: () => pageAchats(), bon_commande: () => pageBonCommande(),
+  achats: () => pageAchats(), tarifs: () => pageTarifs(), preparer: () => pagePreparer(), bon_commande: () => pageBonCommande(),
 };
 
 const enSegment = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");

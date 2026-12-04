@@ -61,8 +61,9 @@ référentiels officiels dans [README.md](README.md).
 | `src/main.rs` | CLI, liste `MIGRATIONS` (include_str!), routes, fuseau `Europe/Paris` |
 | `src/schema.rs` | Métadonnées des entités : tables et colonnes exposées, et dessin des pages |
 | `src/crud.rs` | API générique `/api/e/{entite}`, filtres spéciaux, traduction des erreurs SQL en français, journal |
-| `src/reception.rs` | Réception d'un colis multi-articles, en une seule transaction |
+| `src/reception.rs` | Réception d'un colis et bons multi-articles (sortie, transfert, retour, destruction), en une seule transaction |
 | `src/commandes.rs` | Commandes fournisseurs : besoins, création (une par fournisseur), livraisons attendues |
+| `src/tarifs.rs` | Tarifs d'un fournisseur : lecture, application en une fois, tarifs payés à un autre prix |
 | `src/registre.rs` | Registre des stupéfiants, déduit des mouvements |
 | `src/rapports.rs` | Rappel de lot, cessions, vue du stock |
 | `src/officiel.rs` | Référentiels officiels (ATC, LPP, UCD, CIP), recherche, vue unifiée des codes, sociétés |
@@ -73,6 +74,9 @@ référentiels officiels dans [README.md](README.md).
 | `web/etapes.js` | Parcours du produit : lieu de travail, menu par étapes, accueil « À faire », filtres par adresse |
 | `web/parametres.js`, `codes.js`, `plan.js`, `vuestock.js`, `reception.js` | Back-office, codes et scan GS1, plan de la structure, vue du stock, réception |
 | `web/achats.js` | Préparation des commandes, fiche commande, bon de commande |
+| `web/article.js` | Fiche article rassemblée : parcours, fournisseurs et prix, conditionnements, établissements et magasins |
+| `web/tarifs.js` | Tarifs par fournisseur, relecture avant application, confirmation des prix inhabituels |
+| `web/preparer.js` | Préparation d'un bon de plusieurs articles, lots pris au premier périmé |
 | `outils/groupe_test.py` | Groupe de cliniques de test, chargé par l'API (scénarios 1 et 2) |
 | `outils/produits_reels.py` | Produits réels tirés des référentiels importés, pour le générateur |
 | `outils/seuils_test.py` | Seuils de stock d'essai (lancé par `groupe_test.py`) |
@@ -115,6 +119,8 @@ référentiels officiels dans [README.md](README.md).
   - Séjour ou IPP saisi à la main (pas d'autre donnée de santé ; pas d'HDS pour l'instant).
 - **Commandes** : une commande ne touche pas au stock ; chaque réception se lie à sa ligne (`commande_ligne_id`), le
   reçu et le reste en sont déduits. Lignes figées à la validation ; un reliquat se solde, il ne s'efface pas.
+- **Tarifs** : un prix saisi en commande ou en réception ne change jamais le tarif. Le tarif se change dans « Tarifs des fournisseurs »
+  (ou la fiche du prix) ; au-delà de l'écart `ecart_prix_alerte`, la base le refuse sans confirmation.
 - **Réceptions** : chaque colis a un numéro (`reception`, REC…) attribué par la base, même saisi comme simple mouvement. Les autres mouvements
   ont un **bon** (`bon` : SOR, RSV, TRF, DEP, RTF, DES, INV), qui regroupe les lignes d'un même jour et d'un même destinataire.
   Réceptions et bons ne se modifient pas.

@@ -469,6 +469,10 @@ async function enregistrerReception(form) {
     document: form.elements.document.value,
     lignes,
   };
+  // Le prix reçu entre dans le PUMP et ne se corrige plus : une faute de frappe se voit avant.
+  const prix = lignesReception(form).filter((tr) => tr._prix).map((tr) => ({ nom: tr._ligne ? tr._ligne.designation : tr._charge ? tr._charge.designation : $(".combo-texte", tr).value,
+    prix: $("[name=prix]", tr).value === "" ? null : Number($("[name=prix]", tr).value), connu: +(tr._prix.valeur * uniteLigne(tr)).toFixed(4) }));
+  if (!confirmerPrix(prix, "Réceptionner à ces prix ?")) { zone.innerHTML = ""; return; }
   zone.innerHTML = `<span class="discret">Enregistrement…</span>`;
   try {
     const faits = await api("/api/reception", { method: "POST", body: JSON.stringify(corps) });

@@ -102,23 +102,32 @@ function preparerListe(nom, requete, ancien) {
   }
 }
 
+/** Ce qu'on vient faire sur une liste de travail en attente : [libellé, adresse]. */
+function actionListe(nom, f) {
+  if (nom === "stock" && f._peremption === "perime") return ["Retirer les périmés", "#preparer?type=destruction&perimes=oui"];
+  if (nom === "article_magasin" && f._a_remplir) return ["Remplir les armoires", "#preparer?type=transfert"];
+  if (nom === "article" && f._rupture) return ["Préparer des commandes", "#achats"];
+  if (nom === "commande" && f._attendue) return ["Réceptionner un colis", "#receptionner"];
+  return null;
+}
+
 // ------------------------------------------------------------------ Menu par étapes
 
 /** Étapes du parcours : ce qu'on y fait (fichiers et outils). Le reste va dans les référentiels ou les réglages. */
 const ETAPES = {
-  Commander: ["achats", "commande"],
+  Commander: ["achats", "commande", "tarifs"],
   Recevoir: ["receptionner", "attendues", "reception", "retour_fournisseur"],
   Stocker: ["vue_stock", "stock", "lot", "bon", "mouvement", "transfert", "destruction", "article_magasin"],
   Distribuer: ["sortie", "retour_service", "armoires", "bons_sortie", "distributions"],
   "Contrôler": ["registre", "rappel", "admin_pui", "cessions", "valorisation"],
 };
 /** Référentiels : outils ajoutés à chaque rubrique, et fichiers changés de rubrique. */
-const OUTILS_REFERENTIELS = { Articles: ["codes", "import"], Fournisseurs: ["societes"], Structure: ["plan"] };
+const OUTILS_REFERENTIELS = { Articles: ["codes", "import", "a_verifier"], Fournisseurs: ["societes"], Structure: ["plan"] };
 const RUBRIQUES = { referentiel: "Articles", magasin_partage: "Structure" };
 const PREMIERS = ["article", "fournisseur", "etablissement"];
 // Fichiers sans entrée de menu : ils se gèrent depuis la fiche de leur parent (ex. : les sites qui utilisent
-// un référentiel, sur la fiche du référentiel).
-const HORS_MENU = new Set(["etablissement_referentiel", "commande_ligne"]);
+// un référentiel, sur la fiche du référentiel ; les prix, conditionnements et codes d'un article, sur la fiche de l'article).
+const HORS_MENU = new Set(["etablissement_referentiel", "commande_ligne", "article_fournisseur", "article_site", "conditionnement", "code_barre", "article_code_externe"]);
 
 function groupesMenu() {
   const entree = (nom) => (etat.entites[nom] ? etat.entites[nom] : entreeOutil(nom));
@@ -143,7 +152,8 @@ function travailDuLieu(l) {
   return {
     Commander: {
       compteurs: [["article à commander", "articles à commander", "#achats"],
-        ["commande à valider", "commandes à valider", "#commande?etape=Commander&statut=brouillon"]],
+        ["commande à valider", "commandes à valider", "#commande?etape=Commander&statut=brouillon"],
+        ["tarif à vérifier", "tarifs à vérifier", "#tarifs?ecarts=oui"]],
       actions: [["Préparer des commandes", "#achats"]],
     },
     Recevoir: {
@@ -174,6 +184,7 @@ function travailDuLieu(l) {
 async function compter(lien, l) {
   const [nom, requete] = lien.slice(1).split("?");
   if (nom === "achats") return Number((await api(`/api/achats?magasin_id=${l.id}&etablissement_id=${l.etablissement_id}&compte=oui`)).total);
+  if (nom === "tarifs") return Number((await api(`/api/tarifs?ecarts=oui&compte=oui&magasin_id=${l.id}`)).total);
   const p = parametresListe(filtresAdresse(nom, requete));
   p.set("limit", "0");
   return (await apiListe(`/api/e/${nom}?${p}`)).total;

@@ -8,6 +8,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::Json;
+use deadpool_postgres::Transaction;
 use serde_json::{Map, Value};
 
 use crate::crud::{json_brut, Erreur};
@@ -29,6 +30,33 @@ fn valeur(v: &Value) -> Value {
         Value::String(s) if s.trim().is_empty() => Value::Null,
         Value::String(s) => Value::String(s.trim().to_string()),
         v => v.clone(),
+    }
+}
+
+/// Enregistre une ligne (un mouvement). Refusée, la transaction est abandonnée : le message dit laquelle.
+async fn inserer(etat: &Etat, tx: &Transaction<'_>, m: Map<String, Value>, n: usize) -> Result<Value, Erreur> {
+    let cols: Vec<&str> = m.keys().map(String::as_str).collect();
+    let sql = format!(
+        "insert into mouvement as t ({cols}) select {rcols} from json_populate_record(null::mouvement, $1::text::json) r
+         returning (row_to_json(t)::jsonb || jsonb_build_object('_article',
+             (select a.code || ' – ' || a.designation from article a where a.id = t.article_id),
+             '_unite', (select a.unite_stock from article a where a.id = t.article_id),
+             '_reception', (select r.code from reception r where r.id = t.reception_id),
+             '_magasin', (select m.code || coalesce(' – ' || m.libelle, '') from magasin m where m.id = t.magasin_destination_id)))::text",
+        cols = cols.join(", "),
+        rcols = cols.iter().map(|c| format!("r.{c}")).collect::<Vec<_>>().join(", "),
+    );
+    let article = m.get("article_id").and_then(Value::as_i64);
+    match tx.query_one(&sql, &[&Value::Object(m).to_string()]).await {
+        Ok(r) => Ok(serde_json::from_str(&r.get::<_, String>(0)).unwrap_or_default()),
+        Err(e) => {
+            let c = etat.pool.get().await?;
+            let nom: Option<String> =
+                c.query_opt("select code || ' – ' || designation from article where id = $1", &[&article]).await?.map(|r| r.get(0));
+            let Erreur(statut, msg) = Erreur::from(e);
+            let quoi = nom.map(|a| format!(" ({a})")).unwrap_or_default();
+            Err(Erreur(statut, format!("Ligne {n}{quoi} : {msg}. Rien n'a été enregistré.")))
+        }
     }
 }
 
@@ -94,38 +122,55 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
         if !m.contains_key("quantite") && !m.contains_key("nombre") {
             return Err(Erreur(StatusCode::BAD_REQUEST, format!("Ligne {n} : quantité obligatoire")));
         }
-        let cols: Vec<&str> = m.keys().map(String::as_str).collect();
-        let sql = format!(
-            "insert into mouvement as t ({cols}) select {rcols} from json_populate_record(null::mouvement, $1::text::json) r
-             returning (row_to_json(t)::jsonb || jsonb_build_object('_article',
-                 (select a.code || ' – ' || a.designation from article a where a.id = t.article_id),
-                 '_unite', (select a.unite_stock from article a where a.id = t.article_id),
-                 '_reception', (select r.code from reception r where r.id = t.reception_id),
-                 '_magasin', (select m.code || coalesce(' – ' || m.libelle, '') from magasin m where m.id = t.magasin_destination_id)))::text",
-            cols = cols.join(", "),
-            rcols = cols.iter().map(|c| format!("r.{c}")).collect::<Vec<_>>().join(", "),
-        );
-        let texte = Value::Object(m).to_string();
-        match tx.query_one(&sql, &[&texte]).await {
-            Ok(r) => crees.push(r.get::<_, String>(0)),
-            Err(e) => {
-                // La transaction est abandonnée : aucune ligne du colis n'est enregistrée.
-                let article: Option<String> = match l.get("article_id").and_then(Value::as_i64) {
-                    Some(id) => etat
-                        .pool
-                        .get()
-                        .await?
-                        .query_opt("select code || ' – ' || designation from article where id = $1", &[&id])
-                        .await?
-                        .map(|r| r.get(0)),
-                    None => None,
-                };
-                let Erreur(statut, msg) = Erreur::from(e);
-                let quoi = article.map(|a| format!(" ({a})")).unwrap_or_default();
-                return Err(Erreur(statut, format!("Ligne {n}{quoi} : {msg}. Rien n'a été enregistré.")));
-            }
-        }
+        crees.push(inserer(&etat, &tx, m, n).await?.to_string());
     }
     tx.commit().await?;
     Ok(json_brut(format!("[{}]", crees.join(",")), StatusCode::CREATED))
+}
+
+/// En-tête et lignes d'un bon préparé depuis le stock.
+const BON: &[&str] = &["uf_id", "sejour", "prescripteur", "magasin_destination_id", "fournisseur_id", "motif"];
+const LIGNE_BON: &[&str] = &[
+    "article_id", "quantite", "conditionnement_id", "nombre", "magasin_source_id", "emplacement_source_id", "proprietaire_id",
+    "lot", "numero_serie", "peremption", "iud",
+];
+
+/// `POST /api/bon` `{ type, uf_id | magasin_destination_id | fournisseur_id, motif…, lignes: [{ article_id, quantite,
+/// magasin_source_id, lot… }] }` : sortie, transfert, retour fournisseur ou destruction de plusieurs articles, sous un
+/// seul numéro. Tout ou rien.
+pub async fn preparer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
+    let refus = |msg: &str| Erreur(StatusCode::BAD_REQUEST, msg.into());
+    let genre = corps.get("type").and_then(Value::as_str).unwrap_or_default();
+    if !["sortie", "transfert", "retour_fournisseur", "destruction"].contains(&genre) {
+        return Err(refus("Type de bon inconnu"));
+    }
+    let lignes = corps.get("lignes").and_then(Value::as_array).cloned().unwrap_or_default();
+    if lignes.is_empty() {
+        return Err(refus("Le bon ne contient aucune ligne"));
+    }
+    let mut c = etat.pool.get().await?;
+    let tx = c.transaction().await?;
+    tx.execute("select set_config('stocks.utilisateur', $1, true)", &[&"poste local"]).await?;
+    let mut crees: Vec<Value> = Vec::with_capacity(lignes.len());
+    for (i, l) in lignes.iter().enumerate() {
+        let mut m = Map::new();
+        m.insert("type".into(), genre.into());
+        for (source, cles) in [(&corps, BON), (l, LIGNE_BON)] {
+            for k in cles {
+                if let Some(v) = source.get(*k).map(valeur).filter(|v| !v.is_null()) {
+                    m.insert((*k).to_string(), v);
+                }
+            }
+        }
+        // Le premier mouvement ouvre le bon, les suivants s'y ajoutent.
+        if let Some(bon) = crees.first().and_then(|p| p.get("bon_id")) {
+            m.insert("bon_id".into(), bon.clone());
+        }
+        crees.push(inserer(&etat, &tx, m, i + 1).await?);
+    }
+    // Numéro du bon, lu après coup : il vient d'être attribué par le premier mouvement.
+    let bon: String = tx.query_one("select code from bon where id = $1", &[&crees[0]["bon_id"].as_i64()]).await?.get(0);
+    crees[0]["_bon"] = bon.into();
+    tx.commit().await?;
+    Ok(json_brut(Value::Array(crees).to_string(), StatusCode::CREATED))
 }

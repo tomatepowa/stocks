@@ -11,6 +11,7 @@ mod reception;
 mod referentiels;
 mod registre;
 mod schema;
+mod tarifs;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -63,6 +64,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("004_receptions", include_str!("../migrations/004_receptions.sql")),
     ("005_bons", include_str!("../migrations/005_bons.sql")),
     ("006_numeros_mouvements", include_str!("../migrations/006_numeros_mouvements.sql")),
+    ("007_tarifs", include_str!("../migrations/007_tarifs.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {
@@ -116,6 +118,8 @@ async fn main() -> Result<()> {
         .route("/api/article/{id}/sources", get(referentiels::sources))
         .route("/api/article/{id}/reprendre", post(referentiels::reprendre))
         .route("/api/reception", post(reception::recevoir))
+        .route("/api/bon", post(reception::preparer))
+        .route("/api/tarifs", get(tarifs::lister).post(tarifs::appliquer))
         .route("/api/achats", get(commandes::a_commander))
         .route("/api/commandes", post(commandes::creer))
         .route("/api/commandes/attendues", get(commandes::attendues))

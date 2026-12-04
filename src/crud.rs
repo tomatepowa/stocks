@@ -250,6 +250,10 @@ pub async fn lister(
             ("_en_stock", "article") => Some(
                 "exists (select 1 from stock s where s.article_id = t.id and s.magasin_id = $::text::bigint and s.quantite > 0)",
             ),
+            ("_en_stock_lieu", "article") => Some(
+                "exists (select 1 from stock s where s.article_id = t.id and s.quantite > 0
+                          and s.magasin_id in (select magasins_commandes_ensemble($::text::bigint)))",
+            ),
             ("_lieu", "commande" | "reception" | "stock" | "article_magasin") => {
                 Some("t.magasin_id in (select magasins_commandes_ensemble($::text::bigint))")
             }
@@ -498,11 +502,14 @@ fn nettoyer(e: &Entite, corps: Value) -> Result<Map<String, Value>, Erreur> {
     Ok(out)
 }
 
-async fn ecrire(etat: &Etat, sql: &str, corps: &Map<String, Value>, id: Option<i64>) -> Result<Option<String>, Erreur> {
+async fn ecrire(etat: &Etat, sql: &str, corps: &Map<String, Value>, id: Option<i64>, prix_confirme: bool) -> Result<Option<String>, Erreur> {
     let mut c = etat.pool.get().await?;
     let tx = c.transaction().await?;
     // Pas encore d'authentification : l'auteur du journal est le poste local.
     tx.execute("select set_config('stocks.utilisateur', $1, true)", &[&"poste local"]).await?;
+    if prix_confirme {
+        tx.execute("select set_config('stocks.prix_confirme', 'oui', true)", &[]).await?;
+    }
     let corps = Value::Object(corps.clone()).to_string();
     let ligne = match id {
         Some(id) => tx.query_opt(sql, &[&corps, &id]).await?,
@@ -536,11 +543,11 @@ pub async fn creer(
         cols = cols.join(", "),
         rcols = cols.iter().map(|c| format!("r.{c}")).collect::<Vec<_>>().join(", "),
     );
-    let ligne = ecrire(&etat, &sql, &corps, None).await?.ok_or_else(introuvable)?;
+    let ligne = ecrire(&etat, &sql, &corps, None, false).await?.ok_or_else(introuvable)?;
     Ok(json_brut(ligne, StatusCode::CREATED))
 }
 
-/// `PUT /api/e/{entite}/{id}` : modifie les champs envoyés.
+/// `PUT /api/e/{entite}/{id}` : modifie les champs envoyés. `_prix_confirme` : tarif très différent de l'ancien, vérifié.
 pub async fn modifier(
     State(etat): State<Arc<Etat>>,
     Path((nom, id)): Path<(String, i64)>,
@@ -550,6 +557,7 @@ pub async fn modifier(
     if schema::mode(e.nom) != "normal" {
         return Err(Erreur(StatusCode::METHOD_NOT_ALLOWED, "Ces fiches ne se modifient pas".into()));
     }
+    let prix_confirme = corps.get("_prix_confirme") == Some(&json!(true));
     let corps = nettoyer(e, corps)?;
     let cols: Vec<&str> = corps.keys().map(|k| k.as_str()).collect();
     let sql = format!(
@@ -559,7 +567,7 @@ pub async fn modifier(
         cols = cols.join(", "),
         rcols = cols.iter().map(|c| format!("r.{c}")).collect::<Vec<_>>().join(", "),
     );
-    let ligne = ecrire(&etat, &sql, &corps, Some(id)).await?.ok_or_else(introuvable)?;
+    let ligne = ecrire(&etat, &sql, &corps, Some(id), prix_confirme).await?.ok_or_else(introuvable)?;
     Ok(json_brut(ligne, StatusCode::OK))
 }
 

@@ -8,6 +8,8 @@ const dateFr = (v) => (v ? afficher({ genre: "date" }, v.slice(0, 10)) : "");
 const nombreSaisi = (v) => (v.trim() ? Number(v.replace(/\s/g, "").replace(",", ".")) : null);
 /** Prix dans une case de saisie : au centime pour un conditionnement, jusqu'à quatre décimales à l'unité. */
 const prixSaisie = (n, contenance = 1) => (n === null ? "" : Number(n).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: Number(contenance) > 1 ? 2 : 4, useGrouping: false }));
+/** Prix affiché d'un conditionnement (au centime) ou d'une unité de stock (jusqu'à quatre décimales). */
+const prixVendu = (n, contenance) => (Number(contenance) > 1 ? euros(n) : prixFin(n));
 const prixFin = (n) => `${Number(n).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 4 })} €`;
 
 /** Écart entre un prix saisi et le prix connu, tous deux pour `contenance` unités de stock : « +0,50 € (+4 %) ».
@@ -20,10 +22,6 @@ function ecartPrix(prix, connu, contenance = 1, quoi = "Tarif") {
   return `<span class="ecart-prix ${d > 0 ? "hausse" : "baisse"}" title="${quoi} : ${prixFin(connu)}">${signe}${Math.abs(d) >= 0.1 ? euros(Math.abs(d)) : prixFin(Math.abs(d))}${connu
     ? ` (${signe}${pct.toLocaleString("fr-FR", { maximumFractionDigits: pct < 10 ? 1 : 0 })} %)` : ""}</span>`;
 }
-
-/** Sous un prix saisi qui n'est pas le tarif : en faire le tarif du fournisseur, sans quitter la commande. */
-const boutonTarif = (commun) => `<button type="button" class="lien-tarif" title="Ce prix devient le tarif du fournisseur${commun ? ", pour tous les établissements" : ", pour cet établissement"}">Changer le tarif</button>`;
-const changerTarif = (id, prix) => api(`/api/e/article_fournisseur/${id}`, { method: "PUT", body: JSON.stringify({ prix_unitaire_ht: prix }) });
 
 const pluriel = (n, mot) => `${nf.format(n)} ${mot}${n > 1 ? "s" : ""}`;
 
@@ -130,7 +128,7 @@ async function chargerAchats(proposer = false) {
   if (!r.lignes.length) {
     zone.innerHTML = `<p class="vide">${a.q ? "Aucun article pour cette recherche." : a.vue === "besoins"
       ? "Rien à commander : aucun article sous son point de commande. « Tout le catalogue » montre les autres."
-      : "Aucun article chez ce fournisseur pour cet établissement. Ajoutez ses prix sur sa fiche."}</p>`;
+      : `Aucun article chez ce fournisseur pour cet établissement. <a href="#tarifs?fournisseur_id=${a.fournisseur}">Saisir ses tarifs</a>`}</p>`;
     dessinerPanier();
     return;
   }
@@ -157,17 +155,6 @@ async function chargerAchats(proposer = false) {
     });
     // Case vidée ou illisible : le tarif revient.
     prix.addEventListener("change", () => { prix.value = prixSaisie(prixAchat(l.id, l.offre), l.offre.contenance); });
-    $(".ac-ecart", tr).addEventListener("click", async (ev) => {
-      if (!ev.target.closest("button")) return;
-      const o = l.offre, x = a.panier.get(l.id), nouveau = +(prixAchat(l.id, o) / Number(o.contenance)).toFixed(4);
-      try { await changerTarif(o.tarif_id, nouveau); } catch (err) { alert(err.message); return; }
-      o.prix = nouveau;
-      if (x && x.offre.fournisseur_id === o.fournisseur_id) x.offre = o;
-      a.prix.delete(clePrix(l.id, o));
-      if (choix) choix.innerHTML = choixFournisseurAchat(l, l.offres);
-      majMontantAchat(tr, l);
-      dessinerPanier();
-    });
     for (const el of [entree, prix]) {
       el.addEventListener("focus", () => el.select());
       // Entrée ou flèches : ligne suivante ou précédente, pour saisir à la volée.
@@ -235,12 +222,12 @@ function ligneAchat(l) {
     <td class="num"><input type="text" class="ac-prix" inputmode="decimal" value="${prixSaisie(prixAchat(l.id, l.offre), l.offre.contenance)}" placeholder="inconnu" aria-label="Prix HT de ${esc(l.designation)}">
       <div class="ac-ecart">${ecartAchat(l)}</div></td>
     <td class="num ac-montant">${x ? euros(montantAchat(x)) : ""}</td>`
-    : `<td colspan="4"><span class="discret">Aucun fournisseur.</span> <a href="#article_fournisseur/nouveau?article_id=${l.id}">Ajouter un prix</a></td>`}</tr>`;
+    : `<td colspan="4"><span class="discret">Aucun fournisseur.</span> <a href="#article/${l.id}?section=fournisseurs-et-prix">Ajouter un prix</a></td>`}</tr>`;
 }
 
 function ecartAchat(l) {
   const o = l.offre, ecart = ecartPrix(prixAchat(l.id, o), tarifAchat(o), o.contenance, `Tarif ${esc(o.fournisseur)}`);
-  return ecart || (o.prix === null && etat.achats.prix.has(clePrix(l.id, o))) ? `${ecart} ${boutonTarif(o.tarif_commun)}` : "";
+  return ecart && `${ecart}<div class="discret">cette commande seulement</div>`;
 }
 
 /** Quantité du panier en unités de stock. */
@@ -280,6 +267,7 @@ function dessinerPanier() {
 
 async function creerCommandes(valider) {
   const a = etat.achats;
+  if (valider && !confirmerPrix([...a.panier.values()].map((x) => ({ nom: x.article.designation, prix: prixAchat(x.article.id, x.offre), connu: tarifAchat(x.offre) })), "Commander à ces prix ?")) return;
   for (const b of $$("#ac-panier button")) b.disabled = true;
   const corps = {
     magasin_id: Number(a.magasin), etablissement_id: Number(a.etab), commande_id: a.commande ? a.commande.id : null, valider,
@@ -376,7 +364,7 @@ async function dessinerCommande(id) {
       <td class="num">${prepa ? `<input type="text" inputmode="decimal" class="cd-qte" value="${unites(l, l.quantite)}" aria-label="Quantité">` : unites(l, l.quantite)}${soit(l, l.quantite)}</td>
       ${prepa ? "" : `<td class="num">${Number(l.recu) ? `<a href="#commande_ligne/${l.id}" title="Voir les réceptions">${unites(l, l.recu)}</a>${soit(l, l.recu)}` : ""}</td>
         <td class="num">${l.soldee && Number(l.recu) < Number(l.quantite) ? `<span class="badge petit gris">soldé</span>` : Number(l.reste) ? `<b class="ac-bas">${unites(l, l.reste)}</b>${soit(l, l.reste)}` : "✓"}</td>`}
-      <td class="num">${prepa ? `<input type="text" inputmode="decimal" class="cd-prix" value="${prixSaisie(prixCond(l, l.prix_unitaire), l.contenance)}" aria-label="Prix HT"><div>${ecart(l, l.prix_unitaire, l.tarif)}${l.tarif_id && l.prix_unitaire !== null && l.prix_unitaire !== l.tarif ? ` ${boutonTarif(l.tarif_commun)}` : ""}</div>`
+      <td class="num">${prepa ? `<input type="text" inputmode="decimal" class="cd-prix" value="${prixSaisie(prixCond(l, l.prix_unitaire), l.contenance)}" aria-label="Prix HT"><div>${ecart(l, l.prix_unitaire, l.tarif)}</div>`
         : `${l.prix_unitaire === null ? "" : euros(l.prix_unitaire * l.contenance)}${ecartRecu(l) ? `<br><span class="discret" title="Prix constaté à la réception">reçu à ${euros(l.valeur_recue * l.contenance)}</span> ${ecartRecu(l)}` : ""}`}</td>
       <td class="num">${euros(l.quantite * l.prix_unitaire)}</td>
       ${prepa ? `<td><button type="button" class="discret icone" title="Retirer de la commande">✕</button></td>` : ""}</tr>`).join("")}</tbody></table>`
@@ -388,6 +376,7 @@ async function dessinerCommande(id) {
     b.addEventListener("click", () => faire(async () => {
       const question = ACTIONS_COMMANDE[b.dataset.action][1];
       if (question && !confirm(question)) return;
+      if (b.dataset.action === "valider" && !confirmerPrix(c.lignes.map((l) => ({ nom: l.designation, prix: prixCond(l, l.prix_unitaire), connu: prixCond(l, l.tarif) })), "Valider la commande à ces prix ?")) return;
       await api(`/api/commandes/${id}/${b.dataset.action}`, { method: "POST", body: "{}" });
       etat.nav.cle = null;
       await pageFiche(id);
@@ -412,7 +401,6 @@ async function dessinerCommande(id) {
         await api(url, { method: "PUT", body: JSON.stringify({ prix_unitaire: p === null ? l.tarif : +(p / Number(l.contenance)).toFixed(4) }) });
         await dessinerCommande(id);
       }));
-      if ($(".lien-tarif", tr)) $(".lien-tarif", tr).addEventListener("click", () => faire(async () => { await changerTarif(l.tarif_id, l.prix_unitaire); await dessinerCommande(id); }));
       $("button.icone", tr).addEventListener("click", () => faire(async () => { await api(url, { method: "DELETE" }); await dessinerCommande(id); }));
     }
   }

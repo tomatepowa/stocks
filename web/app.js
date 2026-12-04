@@ -115,6 +115,7 @@ function activerCombo(div, contexte = () => ({}), surChoix = null) {
       options = r.lignes; courant = -1; dessiner(r.total);
     } catch { /* liste laissée telle quelle */ }
   };
+  texte.addEventListener("rempli", () => { libelle = texte.value; });
   texte.addEventListener("focus", () => { texte.select(); chercher(); });
   texte.addEventListener("input", () => { clearTimeout(minuterie); minuterie = setTimeout(chercher, 200); });
   texte.addEventListener("keydown", (ev) => {
@@ -162,7 +163,7 @@ function creerALaVolee(nom, initiales) {
         <form class="saisie-rapide" novalidate>
           <div class="grille">${champs}</div>
           <p class="apercu-volee"></p>
-          <div class="actions"><button type="submit" class="principal">Créer et choisir</button>
+          <div class="actions"><button type="submit" class="principal">Créer</button>
             <button type="button" class="fermer">Annuler</button><span class="message-volee"></span></div>
         </form></div>`;
     document.body.appendChild(voile);
@@ -379,6 +380,8 @@ const OUTILS = {
   parametres: ["Back-office", "⚙", "Types de produits, réglages globaux, compteurs."],
   societes: ["Sociétés des référentiels", "◎", "Titulaires CIP et fabricants LPP, à reprendre comme fournisseurs."],
   achats: ["Préparer des commandes", "＋", "Articles à commander et catalogues, une commande par fournisseur."],
+  tarifs: ["Tarifs des fournisseurs", "€", "Tous les prix d'un fournisseur, à mettre à jour ensemble."],
+  a_verifier: ["Conditionnements à vérifier", "?", "Boîtes déduites de la BDPM.", "#conditionnement?origine=bdpm"],
   receptionner: ["Réceptionner un colis", "▤", "Plusieurs références d'un même bon de livraison, en une fois."],
   vue_stock: ["Vue du stock", "▦", "Stock par établissement, magasin et lot, valorisé, péremptions."],
   plan: ["Plan de la structure", "⌗", "Établissements, PUI, magasins et circuits, d'un coup d'œil."],
@@ -389,10 +392,10 @@ const OUTILS = {
   admin_pui: ["Administration de la PUI", "℞", "Contrôle des stupéfiants, magasins sécurisés, écarts."],
   import: ["Import de catalogues", "⇪", "Fichiers des centrales, colonne par colonne."],
   attendues: ["Livraisons attendues", "◷", "Commandes validées qui restent à livrer.", "#commande?etape=Recevoir&_attendue=oui"],
-  retour_fournisseur: ["Retour au fournisseur", "↩", "Renvoyer un produit livré.", "#mouvement/nouveau?etape=Recevoir&type=retour_fournisseur"],
-  transfert: ["Transfert entre magasins", "⇆", "Réserve, frigo, armoires, autres sites.", "#mouvement/nouveau?etape=Stocker&type=transfert"],
-  destruction: ["Destruction", "✕", "Périmés, casse.", "#mouvement/nouveau?etape=Stocker&type=destruction"],
-  sortie: ["Sortie vers un service", "→", "Délivrer à une UF, au besoin pour un séjour.", "#mouvement/nouveau?etape=Distribuer&type=sortie"],
+  retour_fournisseur: ["Retour au fournisseur", "↩", "Renvoyer un produit livré.", "#preparer?type=retour_fournisseur"],
+  transfert: ["Transfert entre magasins", "⇆", "Réserve, frigo, armoires, autres sites.", "#preparer?type=transfert"],
+  destruction: ["Destruction", "✕", "Périmés, casse.", "#preparer?type=destruction"],
+  sortie: ["Sortie vers un service", "→", "Délivrer à une UF, au besoin pour un séjour.", "#preparer?type=sortie"],
   retour_service: ["Retour d'un service", "←", "Reprendre ce qu'une UF renvoie.", "#mouvement/nouveau?etape=Distribuer&type=retour_service"],
   armoires: ["Armoires à remplir", "▥", "Articles sous leur seuil dans les services.", "#article_magasin?etape=Distribuer&_lieu=&_a_remplir=lieu"],
   bons_sortie: ["Bons de sortie", "▭", "Délivrances aux services, par numéro.", "#bon?etape=Distribuer&type=sortie"],
@@ -452,7 +455,7 @@ function fermerPanneau() {
 /** Étape en cours : celle du lien suivi, sinon celle où la page est rangée. */
 function marquerMenu(nom, etape) {
   etat.nomCourant = nom;
-  const g = etape || (nom && ([...(etat.groupes || [])].find(([, l]) => l.some((e) => e.nom === nom)) || [])[0]);
+  const g = etape || (HORS_MENU.has(nom) && nom !== "commande_ligne" && "Référentiels") || (nom && ([...(etat.groupes || [])].find(([, l]) => l.some((e) => e.nom === nom)) || [])[0]);
   for (const b of $$("#espaces button")) b.classList.toggle("actif", !!g && b.dataset.groupe === g);
 }
 
@@ -659,6 +662,7 @@ async function pageListe() {
   // Les mouvements s'ouvrent sur le circuit d'approvisionnement.
   if (!m.vu && e.champs.some((x) => x.col === "circuit")) { m.vu = true; m.filtres.circuit ??= "approvisionnement"; }
   etat.fiche = null;
+  const action = actionListe(e.nom, m.filtres);
   $("#page").innerHTML = `
     <div class="bandeau-type" style="--teinte: ${teinte(e)}">${pastille(e)}<div><strong>${esc(e.pluriel)}</strong>
       <span>${esc(description(e))}</span></div></div>
@@ -668,8 +672,9 @@ async function pageListe() {
       <button type="button" id="bouton-filtres" class="filtres-bouton">Filtres</button>
       <span class="compte" id="compte"></span>
       <span class="espace"></span>
+      ${action ? `<a class="bouton principal" href="${action[1]}">${action[0]}</a>` : ""}
       ${["mouvement", "reception"].includes(e.nom) ? `<a class="bouton" href="#receptionner" title="Plusieurs références d'un même bon de livraison">Réceptionner un colis</a>` : ""}
-      ${["reception", "bon"].includes(e.nom) ? "" : e.mode === "lecture" ? `<span class="compte">Calculé par la base</span>` : `<button type="button" class="principal" id="nouveau">Nouveau</button>`}
+      ${["reception", "bon"].includes(e.nom) ? "" : e.mode === "lecture" ? `<span class="compte">Calculé par la base</span>` : `<button type="button" class="${action ? "" : "principal"}" id="nouveau">Nouveau</button>`}
     </div>
     ${ongletsCircuit(e, m)}
     <div class="puces-filtres" id="puces-filtres"></div>
@@ -1083,12 +1088,13 @@ async function pageFiche(id, valeursInitiales = {}) {
     : e.nom === "article" ? ligne : await api(`/api/e/article/${ligne.article_id}`);
   const gestes = article ? `<a class="bouton" href="#achats?vue=catalogue&q=${encodeURIComponent(article.code)}" title="Commander cet article">Commander</a>
     <a class="bouton" href="#receptionner?article=${encodeURIComponent(article.code)}" title="Réceptionner cet article">Réceptionner</a>
-    <button type="button" data-mouvement="sortie" title="Délivrer à un service (UF)">Délivrer</button>` : "";
+    <a class="bouton" href="#preparer?type=sortie&article=${encodeURIComponent(article.code)}" title="Délivrer à un service (UF)">Délivrer</a>` : "";
   const mouvement = !nouveau && MOUVEMENT_RAPIDE.includes(e.nom) ? `${gestes}<details class="plus-actions mouvement-rapide">
       <summary title="Saisir un mouvement pour cette fiche">${article ? "Autre mouvement" : "Mouvement"} ▾</summary><div class="menu-actions">
       ${TYPES_RAPIDES.filter(([k]) => !article || !["reception", "sortie"].includes(k)).map(([k, l]) => `<button type="button" data-mouvement="${k}">${esc(l)}</button>`).join("")}</div></details>` : "";
   const extra = mouvement + (nouveau ? "" : {
     article: `<button type="button" id="sources" title="Comparer et reprendre les données des centrales">Centrales</button>`,
+    fournisseur: `<a class="bouton" href="#achats?fournisseur_id=${ligne && ligne.id}">Commander</a><a class="bouton" href="#tarifs?fournisseur_id=${ligne && ligne.id}" title="Tous ses prix, à mettre à jour ensemble">Tarifs</a>`,
     etablissement: `<button type="button" id="referencer" title="Créer les articles-sites manquants">Référencer des articles</button>`,
   }[e.nom] || "");
   $("#page").innerHTML = `
@@ -1121,6 +1127,7 @@ async function pageFiche(id, valeursInitiales = {}) {
       <div id="message"></div>
     </div>
     <div id="impacts" class="impacts" hidden></div>
+    ${e.nom === "article" && !nouveau ? `<div id="parcours-article" class="parcours-article" hidden></div>` : ""}
     ${["commande", "reception", "bon"].includes(e.nom) ? `<div id="bloc-${e.nom}" class="prix-connus"></div>` : ""}
     ${e.nom === "article_fournisseur" ? `<div id="prix-connus" class="prix-connus" hidden></div>` : ""}
     <form id="formulaire" class="sections feuille" novalidate style="--teinte: ${teinte(e)}">${themes}</form>
@@ -1185,6 +1192,7 @@ async function pageFiche(id, valeursInitiales = {}) {
       if (t.sous) { $("#sous-titre").textContent = t.sous; $("#sous-titre").hidden = false; }
     });
   }
+  if (e.nom === "article" && ligne) dessinerParcoursArticle(ligne);
   if (e.nom === "commande") dessinerCommande(ligne.id);
   if (e.nom === "reception") dessinerReception(ligne);
   if (e.nom === "bon") dessinerBon(ligne);
@@ -1620,10 +1628,13 @@ async function dessinerRattachement() {
     ent = cible;
     v = fiche;
   }
-  let fil = `<a href="#${e.nom}">${esc(e.pluriel)}</a>`;
+  // Prix, conditionnement, seuil… : un morceau d'article, rangé sous lui.
+  const morceau = e.nom in MORCEAUX_ARTICLE;
+  let fil = morceau ? `<a href="#article">Articles</a>` : `<a href="#${e.nom}">${esc(e.pluriel)}</a>`;
   for (const { entite, fiche } of chaine) {
     fil += `<span class="sep">›</span><a href="#${entite.nom}/${fiche.id}" title="${esc(entite.libelle)}"><small>${esc(entite.libelle)}</small> ${esc(fiche._etiquette)}</a>`;
   }
+  if (morceau) fil += `<span class="sep">›</span>${esc(e.libelle)}`;
   $("#fil").innerHTML = fil;
 
   let puces = "";
@@ -1745,7 +1756,12 @@ async function enregistrer(ev) {
   ev.preventDefault();
   const e = etat.courant;
   try {
-    const corps = JSON.stringify(lireFormulaire());
+    const saisie = lireFormulaire();
+    if (e.nom === "article_fournisseur" && etat.fiche && prixSuspect(saisie.prix_unitaire_ht, etat.fiche.prix_unitaire_ht)) {
+      if (!confirmerPrix([{ nom: "Prix unitaire", prix: Number(saisie.prix_unitaire_ht), connu: Number(etat.fiche.prix_unitaire_ht) }], "Ce tarif servira à toutes les prochaines commandes. Est-ce bien le bon prix ?")) return;
+      saisie._prix_confirme = true;
+    }
+    const corps = JSON.stringify(saisie);
     const ligne = etat.fiche
       ? await api(`/api/e/${e.nom}/${etat.fiche.id}`, { method: "PUT", body: corps })
       : await api(`/api/e/${e.nom}`, { method: "POST", body: corps });
@@ -1842,6 +1858,7 @@ function remplirCombo(col, id, libelle, form = $("#formulaire")) {
   if (!div) return;
   $("input[type=hidden]", div).value = id ?? "";
   $(".combo-texte", div).value = libelle ?? "";
+  $(".combo-texte", div).dispatchEvent(new Event("rempli"));
   if (id) cacheEtiquettes.set(`${div.dataset.cible}/${id}`, libelle);
 }
 
@@ -2782,7 +2799,7 @@ function afficherImpacts() {
       ? `<strong>Désactiver cette fiche</strong> concerne ${nf.format(total)} fiche${total > 1 ? "s" : ""} qui en dépendent :`
       : `<strong>Modification en cours.</strong> ${nf.format(total)} fiche${total > 1 ? "s" : ""} dépendent de celle-ci et seront concernées :`}</div>
     <ul>${parBloc}</ul>`;
-  for (const b of $$("[data-onglet-impact]", zone)) b.addEventListener("click", () => allerSection(`s-${b.dataset.ongletImpact.replace(/[^a-z0-9]/gi, "-")}`));
+  for (const b of $$("[data-onglet-impact]", zone)) b.addEventListener("click", () => allerSection((etat.courant.nom === "article" && MORCEAUX_ARTICLE[b.dataset.ongletImpact.split(".")[0]]) || `s-${b.dataset.ongletImpact.replace(/[^a-z0-9]/gi, "-")}`));
 }
 
 // ------------------------------------------------------------------ Fiches liées et historique, à la suite de la fiche
@@ -2810,11 +2827,15 @@ async function chargerLies(ligne) {
     const titre = precise ? `${autre.pluriel} (${autre.champs.find((c) => c.col === col).libelle.toLowerCase()})` : autre.pluriel;
     return { cle: `${autre.nom}.${col}`, autre, col, titre, ...resultats[i] };
   });
-  const pleins = etat.blocs.filter((b) => b.total > 0);
-  const vides = etat.blocs.filter((b) => b.total === 0 && b.autre.mode !== "lecture");
+  // Fiche article : prix, conditionnements, sites et magasins sont regroupés (voir article.js) ; les lots se lisent dans le stock.
+  const regroupe = (b) => e.nom === "article" && (b.autre.nom in MORCEAUX_ARTICLE || b.autre.nom === "lot");
+  const pleins = etat.blocs.filter((b) => b.total > 0 && !regroupe(b));
+  const vides = etat.blocs.filter((b) => b.total === 0 && b.autre.mode !== "lecture" && !regroupe(b) && !["commande_ligne", "mouvement"].includes(b.autre.nom));
   const idSection = (b) => `s-${b.cle.replace(/[^a-z0-9]/gi, "-")}`;
+  const groupees = e.nom === "article" ? await sectionsArticle(ligne) : "";
+  if (etat.fiche !== ligne) return;
 
-  let html = "";
+  let html = groupees;
   if (e.nom === "etablissement") {
     html += `<section class="lie" id="s-structure" data-sommaire="Structure"><header class="lie-tete">
       <h2>Structure</h2><span class="compte">pôles, services, UF et magasins</span></header><div class="lie-corps" id="lie-structure"><p class="vide">…</p></div></section>`;
@@ -2826,7 +2847,7 @@ async function chargerLies(ligne) {
         <span class="espace"></span>
         ${b.lignes.length > LIGNES_VISIBLES ? `<button type="button" class="petit discret deplier">Afficher ${plus ? "les " + b.lignes.length + " premières" : "les " + b.lignes.length}</button>` : ""}
         ${plus ? `<a class="bouton petit voir-tout" href="#${b.autre.nom}" data-cle="${b.cle}">Ouvrir les ${nf.format(b.total)} dans la liste</a>` : ""}
-        ${b.autre.mode === "lecture" ? "" : `<a class="bouton petit" href="#${b.autre.nom}/nouveau?${b.col}=${ligne.id}">＋ Ajouter</a>`}</header>
+        ${b.autre.mode === "lecture" || (e.nom === "article" && ["commande_ligne", "mouvement"].includes(b.autre.nom)) ? "" : `<a class="bouton petit" href="#${b.autre.nom}/nouveau?${b.col}=${ligne.id}">＋ Ajouter</a>`}</header>
       <div class="lie-corps" data-cle="${b.cle}">${await tableau(b.autre, b.lignes.slice(0, LIGNES_VISIBLES), b.col)}</div></section>`;
   }
   if (vides.length) {
@@ -2837,6 +2858,7 @@ async function chargerLies(ligne) {
     <span class="compte">qui a créé ou modifié la fiche, et quoi</span></header><div class="lie-corps" id="lie-historique"><p class="vide">…</p></div></section>`;
   const zone = $("#lies");
   zone.innerHTML = html;
+  if (groupees) lierSectionsArticle(zone, ligne);
 
   const filtrer = (b) => { etat.memo[b.autre.nom] = { filtres: { [b.col]: String(ligne.id) }, q: "", tri: null, panneau: false }; };
   for (const corps of $$(".lie-corps[data-cle]", zone)) {
