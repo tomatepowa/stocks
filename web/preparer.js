@@ -214,16 +214,12 @@ function majBon(form) {
 }
 
 function activerScanBon(form) {
-  const entree = $("#pb-scan"), msg = $(".scan-message", form);
-  const dire = (t, genre = "") => { msg.className = `scan-message ${genre}`; msg.textContent = t; };
-  entree.addEventListener("keydown", async (ev) => {
-    if (ev.key !== "Enter") return;
-    const lu = lireCodeScanne(entree.value);
-    if (!lu.code) return;
-    entree.select();
-    const articles = await api(`/api/codes/trouver?code=${encodeURIComponent(lu.code)}&magasin_id=${etat.lieu.id}`);
-    if (articles.length !== 1) { dire(articles.length ? "Code porté par plusieurs articles : choisissez l'article dans la liste." : `Code ${lu.code} : aucun article ne le porte.`, "erreur"); return; }
-    const a = articles[0];
+  const barre = $(".scan-barre", form);
+  ecouterScan(barre, async (lu, dire) => {
+    const depuis = form.elements.depuis.value;
+    const a = await articleScanne(barre, lu, dire, { magasin: etat.lieu.id, stock: depuis ? { magasin_id: depuis } : { _lieu: etat.lieu.id }, sortie: true,
+      deja: new Set($$("tbody tr", form).filter((x) => x._p).map((x) => x._p.article.id)) });
+    if (!a) return;
     let tr = $$("tbody tr", form).find((x) => x._p && x._p.article.id === a.id);
     if (!tr) {
       for (const x of $$("tbody tr", form)) if (!x._p) x.remove();
@@ -246,13 +242,13 @@ function activerScanBon(form) {
     tr._p.ouvert = false;
     majBon(form);
     dire(`${a.code} – ${a.designation}${lu.lot ? ` · lot ${lu.lot}` : ""} · ${enUnites(quantiteBon(tr), tr._p.article.unite_stock)}`, "ok");
-    entree.value = "";
   });
 }
 
 async function enregistrerBon(form) {
   const zone = $("#pb-message"), t = PREPARATIONS[form._type], lignes = [], de = [];
   const dire = (m) => { zone.innerHTML = `<span class="message erreur">${esc(m)}</span>`; };
+  if ($(".scan-choix", form)) return dire("Choisissez d'abord l'article scanné");
   for (const [col, , lib] of t.champs) if (lib.endsWith("*") && !form.elements[col].value.trim()) return dire(`À remplir : ${lib.replace(" *", "").toLowerCase()}`);
   for (const tr of $$("tbody tr", form)) {
     if (!tr._p) continue;

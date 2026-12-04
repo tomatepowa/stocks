@@ -504,6 +504,9 @@ table.bo-roles tbody tr:hover td { background: none; }
 .scan-message { font-size: 12.5px; }
 .scan-message.ok { color: var(--ok); }
 .scan-message.erreur { color: var(--alerte); }
+.scan-choix { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+.scan-choix > span { font-weight: 600; }
+.scan-choix button { height: auto; min-height: 28px; text-align: left; white-space: normal; }
 /* Code officiel avec bulle : la hiérarchie (ATC, arborescence LPP) au survol ou au focus. */
 .infobulle { position: relative; cursor: help; border-bottom: 1px dotted var(--accent); outline: none; }
 .code-officiel { font-family: var(--mono); font-size: 12px; color: var(--accent-fonce); }

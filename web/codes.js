@@ -226,30 +226,89 @@ function lireCodeScanne(texte) {
   return r;
 }
 
+/** Écoute une barre « Scanner » : chaque code lu est traité à son tour par `traiter(lu, dire)`. Le champ se vide aussitôt :
+ *  les boîtes scannées pendant un traitement (ou un choix d'article) attendent, et leurs erreurs restent affichées. */
+function ecouterScan(barre, traiter) {
+  const entree = $("input", barre), msg = $(".scan-message", barre);
+  let file = Promise.resolve(), attente = 0, erreurs = [];
+  const dire = (t, genre = "") => {
+    if (genre === "erreur") erreurs.push(t);
+    msg.className = `scan-message ${erreurs.length ? "erreur" : genre}`;
+    msg.textContent = [...erreurs, genre === "erreur" ? "" : t].filter(Boolean).join(" · ");
+  };
+  entree.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter") return;
+    ev.preventDefault();
+    const texte = entree.value, lu = { ...lireCodeScanne(texte), texte };
+    if (!lu.code) return;
+    entree.value = "";
+    if (!attente++) { erreurs = []; dire(""); }
+    file = file.then(async () => {
+      try { if (barre.isConnected) await traiter(lu, dire); } catch (err) { dire(err.message, "erreur"); }
+      attente--;
+    });
+  });
+}
+
+/** Article que désigne un code scanné ; null si aucun, ou si l'on renonce. Quand plusieurs le portent (référentiels
+ *  différents), on garde ceux qui sont attendus, puis (en sortie) ceux qui ont le lot lu ou du stock, puis celui déjà
+ *  saisi (`deja`) ; s'il en reste plusieurs, on choisit. `stock` : filtre du stock regardé ; `attendus`, `deja` : ids. */
+async function articleScanne(barre, lu, dire, { magasin, stock, sortie, attendus = new Set(), deja = new Set() }) {
+  const url = `/api/codes/trouver?code=${encodeURIComponent(lu.code)}`;
+  let articles = await api(magasin ? `${url}&magasin_id=${magasin}` : url);
+  if (!articles.length && magasin) articles = await api(url);
+  if (!articles.length) {
+    const entree = $("input", barre);
+    dire(`Code ${lu.code} : aucun article ne le porte. Ajoutez-le sur la fiche article (section Codes-barres).`, "erreur");
+    if (!entree.value) { entree.value = lu.texte; entree.select(); }
+    return null;
+  }
+  const garder = (test) => { const l = articles.filter(test); if (l.length) articles = l; };
+  garder((a) => attendus.has(a.id));
+  if (articles.length > 1 && stock) {
+    await Promise.all(articles.map(async (a) => {
+      a.stock = (await api(`/api/e/stock?${new URLSearchParams({ article_id: a.id, ...stock })}`)).filter((s) => Number(s.quantite) > 0);
+    }));
+    if (sortie) {
+      garder((a) => a.stock.length);
+      if (lu.lot) garder((a) => a.stock.some((s) => s.lot === lu.lot));
+    }
+  }
+  garder((a) => deja.has(a.id));
+  return articles.length > 1 ? choisirArticleScanne(barre, lu, dire, articles) : articles[0];
+}
+
+/** Plusieurs articles possibles : un bouton chacun sous la barre. Le champ garde la main (la douchette valide par Entrée). */
+async function choisirArticleScanne(barre, lu, dire, articles) {
+  const unites = await Promise.all(articles.map((a) => a.stock && api(`/api/e/article/${a.id}`).then((x) => x.unite_stock)));
+  return new Promise((fini) => {
+    const zone = document.createElement("div");
+    zone.className = "scan-choix";
+    zone.innerHTML = `<span>Le code ${esc(lu.code)} désigne plusieurs articles. Lequel ?</span>${articles.map((a, i) => `<button type="button" data-i="${i}"><b>${esc(a.code)}</b> ${esc(a.designation)}
+      <span class="discret">${esc(a.referentiel)}${a.stock ? ` · stock ${esc(enUnites(a.stock.reduce((n, s) => n + Number(s.quantite), 0), unites[i]))}` : ""}</span></button>`).join("")}
+      <button type="button" class="discret">Ne pas compter</button>`;
+    barre.append(zone);
+    for (const b of $$("button", zone)) b.addEventListener("click", () => {
+      zone.remove();
+      $("input", barre).focus();
+      if (!b.dataset.i) dire(`Code ${lu.code} non compté`, "erreur");
+      fini(b.dataset.i ? articles[b.dataset.i] : null);
+    });
+  });
+}
+
 /** Barre « Scanner » au-dessus d'un formulaire de mouvement : article, lot, péremption, série et IUD. */
 function activerScan(form) {
   if (form.previousElementSibling?.classList.contains("scan-barre")) return;
   form.insertAdjacentHTML("beforebegin", `<div class="scan-barre"><label for="scan-${form.id || "rapide"}">Scanner</label>
     <input type="text" id="scan-${form.id || "rapide"}" placeholder="Code-barres, EAN, CIP ou DataMatrix (IUD) — Entrée" autocomplete="off">
     <span class="scan-message"></span></div>`);
-  const barre = form.previousElementSibling, entree = $("input", barre), msg = $(".scan-message", barre);
-  const dire = (t, genre = "") => { msg.className = `scan-message ${genre}`; msg.textContent = t; };
-  entree.addEventListener("keydown", async (ev) => {
-    if (ev.key !== "Enter") return;
-    ev.preventDefault();
-    dire("");
-    const lu = lireCodeScanne(entree.value);
-    if (!lu.code) return;
-    const magasin = (form.elements.magasin_source_id && form.elements.magasin_source_id.value) || (form.elements.magasin_destination_id && form.elements.magasin_destination_id.value) || "";
-    let articles = await api(`/api/codes/trouver?code=${encodeURIComponent(lu.code)}${magasin ? `&magasin_id=${magasin}` : ""}`);
-    if (!articles.length && magasin) articles = await api(`/api/codes/trouver?code=${encodeURIComponent(lu.code)}`);
-    if (!articles.length) { dire(`Code ${lu.code} : aucun article ne le porte. Ajoutez-le sur la fiche article (section Codes-barres).`, "erreur"); entree.select(); return; }
-    let a = articles[0];
-    if (articles.length > 1) {
-      const choix = prompt(`Ce code est porté par plusieurs articles :\n${articles.map((x, i) => `${i + 1}. ${x.etiquette} (${x.referentiel})`).join("\n")}\nNuméro de l'article :`, "1");
-      a = articles[Number(choix) - 1];
-      if (!a) return;
-    }
+  const barre = form.previousElementSibling, msg = $(".scan-message", barre);
+  ecouterScan(barre, async (lu, dire) => {
+    const val = (n) => (form.elements[n] && form.elements[n].value) || "";
+    const source = val("magasin_source_id"), magasin = source || val("magasin_destination_id");
+    const a = await articleScanne(barre, lu, dire, { magasin, stock: magasin && { magasin_id: magasin }, sortie: !!source, deja: new Set([Number(val("article_id"))]) });
+    if (!a) return;
     remplirCombo("article_id", a.id, a.etiquette, form);
     if (form.elements.gtin && lu.gtin) form.elements.gtin.value = lu.gtin;
     if (form.elements.iud && lu.gs1) form.elements.iud.value = lu.gs1;
@@ -278,7 +337,6 @@ function activerScan(form) {
       dire(`${a.code} – ${a.designation}${lu.lot ? ` · lot ${lu.lot}` : ""}${lu.peremption ? ` · périme le ${afficher({ genre: "date" }, lu.peremption)}` : ""}${lu.serie ? ` · n° ${lu.serie}` : ""}`, "ok");
     }
     form.dispatchEvent(new Event("input"));
-    entree.value = "";
   });
 }
 

@@ -445,6 +445,7 @@ function totalReception(form) {
 
 async function enregistrerReception(form) {
   const zone = $("#rc-message");
+  if ($(".scan-choix")) { zone.innerHTML = `<span class="message erreur">Choisissez d'abord l'article scanné, en haut du colis.</span>`; return; }
   const lignes = lignesReception(form).map((tr) => {
     const v = (n) => { const el = $(`[name=${n}]`, tr); return el ? el.value.trim() : ""; };
     const cond = v("unite") !== "stock" ? Number(v("unite")) || null : null;
@@ -514,24 +515,12 @@ function activerScanReception(form) {
   form.insertAdjacentHTML("beforebegin", `<div class="scan-barre"><label for="rc-scan">Scanner</label>
     <input type="text" id="rc-scan" placeholder="Code-barres, EAN, CIP ou DataMatrix — Entrée ; chaque boîte scannée s'ajoute au colis" autocomplete="off">
     <span class="scan-message"></span></div>`);
-  const entree = $("#rc-scan"), msg = $(".scan-message", entree.parentElement);
-  const dire = (t, genre = "") => { msg.className = `scan-message ${genre}`; msg.textContent = t; };
-  entree.addEventListener("keydown", async (ev) => {
-    if (ev.key !== "Enter") return;
-    ev.preventDefault();
-    dire("");
-    const lu = lireCodeScanne(entree.value);
-    if (!lu.code) return;
-    const magasin = form.elements.magasin_destination_id.value;
-    let articles = await api(`/api/codes/trouver?code=${encodeURIComponent(lu.code)}${magasin ? `&magasin_id=${magasin}` : ""}`);
-    if (!articles.length && magasin) articles = await api(`/api/codes/trouver?code=${encodeURIComponent(lu.code)}`);
-    if (!articles.length) { dire(`Code ${lu.code} : aucun article ne le porte. Ajoutez-le sur la fiche article (section Codes-barres).`, "erreur"); entree.select(); return; }
-    let a = articles[0];
-    if (articles.length > 1) {
-      const choix = prompt(`Ce code est porté par plusieurs articles :\n${articles.map((x, i) => `${i + 1}. ${x.etiquette} (${x.referentiel})`).join("\n")}\nNuméro de l'article :`, "1");
-      a = articles[Number(choix) - 1];
-      if (!a) return;
-    }
+  const barre = form.previousElementSibling;
+  ecouterScan(barre, async (lu, dire) => {
+    const magasin = form.elements.magasin_destination_id.value, lieu = lieuDuMagasin(magasin);
+    const a = await articleScanne(barre, lu, dire, { magasin, stock: lieu && { _lieu: lieu.id }, attendus: articlesAttendus(form),
+      deja: new Set(lignesReception(form).filter((tr) => !ligneProposee(tr)).map((tr) => Number($("input[name=article_id]", tr).value))) });
+    if (!a) return;
     const commande = await scannerCommande(form, a, lu, dire);
     if (commande) {
       const tr = commande.tr;
@@ -540,7 +529,6 @@ function activerScanReception(form) {
         tr.scrollIntoView({ block: "nearest" });
         form.dispatchEvent(new Event("input"));
         dire(`${a.code} – ${a.designation}${lu.lot ? ` · lot ${lu.lot}` : ""} · ${$(".rc-etat", $$("tbody tr", form).find((t) => t._ligne && t._ligne.id === tr._ligne.id)).textContent}`, "ok");
-        entree.value = "";
       }
       return;
     }
@@ -566,8 +554,16 @@ function activerScanReception(form) {
     tr.classList.remove("rc-flash"); void tr.offsetWidth; tr.classList.add("rc-flash");
     dire(`${a.code} – ${a.designation}${lu.lot ? ` · lot ${lu.lot}` : ""}${lu.peremption ? ` · périme le ${afficher({ genre: "date" }, lu.peremption)}` : ""}${meme ? ` · ${$("[name=quantite]", tr).value} au total` : ""}`, "ok");
     form.dispatchEvent(new Event("input"));
-    entree.value = "";
   });
+}
+
+/** Articles qu'il reste à recevoir : lignes de commande du colis pas encore complètes, et commandes qui peuvent le rejoindre. */
+function articlesAttendus(form) {
+  const chargees = commandesChargees(form);
+  return new Set([
+    ...$$("tbody tr", form).filter((tr) => tr._ligne && Number(tr._ligne.reste) - compteLigne(form, tr._ligne.id) > 1e-6).map((tr) => tr._ligne),
+    ...commandesPossibles(form).filter((c) => !chargees.has(c.id)).flatMap((c) => c.lignes.filter((l) => Number(l.reste) > 0)),
+  ].map((l) => l.article_id));
 }
 
 /** Article scanné attendu sur une commande : compté sur sa ligne (la commande rejoint le colis au besoin).
