@@ -721,6 +721,8 @@ table.registre td.ecart { color: var(--alerte); font-weight: 700; }
 .ac-lignes td { vertical-align: middle; }
 .ac-lignes th:nth-child(2) { width: 20%; }
 .ac-lignes th:nth-child(3) { width: 33%; }
+.ac-lignes:not(.ta-lignes) th:nth-child(3) { width: 92px; }
+.ac-lignes:not(.ta-lignes) th:nth-child(4) { width: 30%; }
 .ac-lignes td:first-child a { color: inherit; text-decoration: none; font-weight: 550; }
 .ac-lignes td:first-child a:hover { text-decoration: underline; }
 .ac-lignes select { width: 100%; }
@@ -1082,3 +1084,40 @@ body.defile .sommaire { padding: 5px 0 6px; }
 .sa-table th.num, .ac-lignes th.num, .ta-relire th.num { text-align: right; }
 .ac-vue .segments { width: max-content; }
 .pb-unite:empty { display: none; }
+
+/* ================================================================== Évolution du stock (minigraphes) */
+button.ev-mini { display: inline-flex; align-items: center; vertical-align: middle; width: 78px; height: 24px; padding: 1px 2px; border: 1px solid transparent; border-radius: var(--rayon-petit); background: none; cursor: zoom-in; }
+button.ev-mini:hover, button.ev-mini:focus-visible { border-color: var(--trait-fort); background: #fff; }
+.ev-mini svg { display: block; }
+.ev-trait { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ev-mini .ev-trait { stroke-width: 1.5; }
+.ev-aire { fill: var(--accent); opacity: .1; }
+.ev-mini circle { fill: var(--accent); }
+.ev-mini.fixe .ev-trait { stroke: var(--trait-fort); }
+.ev-mini.fixe circle { fill: var(--fg-pale); }
+.ev-mini.fixe .ev-aire { fill: var(--fg-pale); }
+.ligne-champs .vs-duree { min-width: 0; }
+select.ev-duree { width: auto; height: 26px; padding: 0 6px; font-size: 12px; }
+.vs-duree select.ev-duree { height: 32px; }
+.ac-lignes th select.ev-duree { width: 80px; }
+dialog.question.ev-fenetre { width: min(880px, calc(100% - 32px)); padding: 14px 18px; }
+.ev-barre { display: flex; align-items: center; gap: 10px; margin: 4px 0 8px; }
+.ev-barre .espace { flex: 1; }
+.ev-bilan { display: flex; flex-wrap: wrap; gap: 4px 26px; min-height: 58px; }
+.ev-bilan div { display: grid; align-content: start; }
+.ev-bilan span, .ev-bilan small { font-size: 12px; color: var(--fg-doux); }
+.ev-bilan b { font-size: 16px; line-height: 1.25; }
+.ev-bilan p { flex-basis: 100%; margin: 0; font-size: 12px; }
+.ev-cadre { position: relative; min-height: 200px; margin-top: 6px; }
+.ev-cadre.charge { opacity: .5; }
+.ev-cadre svg { display: block; width: 100%; touch-action: pan-y; }
+.ev-cadre svg:focus { outline: none; }
+.ev-cadre svg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.ev-cadre text { font-size: 11.5px; fill: var(--fg-doux); }
+.ev-grille { stroke: #e8e4dc; }
+.ev-seuil { stroke: #b4530a; opacity: .6; }
+.ev-cadre .ev-seuil-nom { fill: var(--fg); paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+.ev-viseur line { stroke: var(--fg-pale); }
+.ev-viseur circle { fill: var(--accent); stroke: #fff; stroke-width: 2; }
+.ev-bulle { position: absolute; top: 6px; display: grid; padding: 5px 9px; background: #fff; border: 1px solid var(--trait); border-radius: var(--rayon-petit); box-shadow: 0 3px 10px rgba(31, 30, 28, .14); pointer-events: none; white-space: nowrap; font-size: 12px; color: var(--fg-doux); }
+.ev-bulle b { font-size: 14px; color: var(--fg); }

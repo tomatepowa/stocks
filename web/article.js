@@ -24,7 +24,7 @@ async function dessinerParcoursArticle(a) {
   zone.innerHTML = carte("#s-achat", "Acheter", o ? (o.prix === null ? "Prix à saisir" : prixVendu(o.prix * o.contenance, o.contenance)) : "Aucun fournisseur",
       o ? `${esc(o.conditionnement || u)} · ${esc(o.fournisseur)}${x.offres.length > 1 ? ` et ${x.offres.length - 1} autre${x.offres.length > 2 ? "s" : ""}` : ""}` : "à ajouter ci-dessous", !o)
     + carte(`#commande_ligne?article_id=${a.id}`, "En commande", Number(x.en_commande) ? q(x.en_commande) : "Rien d'attendu", Number(x.besoin) > 0 ? `à commander : ${q(x.besoin)}` : "pas de besoin d'après les seuils", Number(x.besoin) > 0)
-    + carte("#s-sites", `En stock · ${esc(lieu.nom)}`, q(stock), [x.mini !== null ? `mini ${nf.format(Number(x.mini))}` : "", x.point !== null ? `commander à ${nf.format(Number(x.point))}` : "", x.maxi !== null ? `maxi ${nf.format(Number(x.maxi))}` : ""].filter(Boolean).join(" · ") || "aucun seuil",
+    + carte("#s-sites", `En stock · ${esc(lieu.nom)}`, `${q(stock)} ${minigraphe({ article_id: a.id, lieu_id: lieu.id }, `${a.designation} · ${lieu.nom}`, u)}`, [x.mini !== null ? `mini ${nf.format(Number(x.mini))}` : "", x.point !== null ? `commander à ${nf.format(Number(x.point))}` : "", x.maxi !== null ? `maxi ${nf.format(Number(x.maxi))}` : ""].filter(Boolean).join(" · ") || "aucun seuil",
       x.mini !== null && stock <= Number(x.mini))
     + carte(`#mouvement?article_id=${a.id}&circuit=distribution`, "Distribué en 30 jours", q(sorties), jours === null ? "aucune sortie" : `reste ${pluriel(jours, "jour")} de stock`);
   zone.title = lieu.nom;
@@ -39,7 +39,7 @@ async function sectionsArticle(a) {
     lire("article_site"), lire("article_magasin"), lire("stock"), lire("valorisation")]);
   const u = a.unite_stock || "unité", jour = aujourdhuiIso();
   const section = (id, titre, n, teinteDe, aide, ajouts, corps) => `<section class="lie" id="${id}" data-sommaire="${titre}" data-court="${titre.split(" et ")[0]}" data-nombre="${n || ""}" data-teinte="${teinte(etat.entites[teinteDe])}" style="--teinte: ${teinte(etat.entites[teinteDe])}">
-      <header class="lie-tete"><h2>${titre}</h2><span class="compte">${aide}</span><span class="espace"></span>${ajouts.map(([nom, lib]) => `<button type="button" class="petit" data-ajouter="${nom}">＋ ${lib}</button>`).join("")}</header>
+      <header class="lie-tete"><h2>${titre}</h2><span class="compte">${aide}</span><span class="espace"></span>${id === "s-sites" ? choixDuree() : ""}${ajouts.map(([nom, lib]) => `<button type="button" class="petit" data-ajouter="${nom}">＋ ${lib}</button>`).join("")}</header>
       <div class="lie-corps">${corps}</div></section>`;
   const table = (tetes, lignes, vide) => (lignes ? `<div class="tableau"><table class="sa-table"><thead><tr>${tetes.map((t) => `<th${t[0] === "#" ? ` class="num"` : ""}>${t.replace("#", "")}</th>`).join("")}</tr></thead><tbody>${lignes}</tbody></table></div>` : `<p class="vide">${vide}</p>`);
   const nombre = (v) => (v === null || v === undefined ? "" : nf.format(Number(v)));
@@ -79,11 +79,11 @@ async function sectionsArticle(a) {
   const lignesSites = [...etabs.values()].sort((x, y) => (y.id === ici) - (x.id === ici) || x.lib.localeCompare(y.lib)).map((e) => {
     const s = e.site, n = s ? locaux.filter((c) => s[c] !== null).length : 0, v = pump.find((p) => p.etablissement_id === e.id), total = [...e.magasins.values()].reduce((t, m) => t + m.q, 0);
     return `<tr class="sa-etab" ${s ? `data-lien="article_site/${s.id}"` : ""}><td><b>${esc(decouper(e.lib)[1])}</b>${s && s.code_local ? ` <span class="discret">code ${esc(s.code_local)}</span>` : ""}${n ? ` <span class="badge petit">${pluriel(n, "réglage")} propre${n > 1 ? "s" : ""}</span>` : ""}${s && !s.actif ? ` <span class="badge petit gris">Inactif</span>` : ""}</td>
-        <td class="num"><b>${total ? nombre(total) : ""}</b></td><td colspan="3"></td><td></td><td class="num">${v ? `PUMP ${prixFin(v.pump)}` : ""}</td></tr>`
+        <td class="num"><b>${total ? nombre(total) : ""}</b></td><td>${minigraphe({ article_id: a.id, etablissement_id: e.id }, `${a.designation} · ${decouper(e.lib)[1]}`, u)}</td><td colspan="3"></td><td></td><td class="num">${v ? `PUMP ${prixFin(v.pump)}` : ""}</td></tr>`
       + [...e.magasins.values()].sort((x, y) => x.lib.localeCompare(y.lib)).map((m) => {
         const t = m.seuil || {}, prochain = m.lots.filter((l) => l.peremption).sort((x, y) => x.peremption.localeCompare(y.peremption))[0], bas = t.actif && (t.point_commande ?? t.stock_mini) !== null && m.q <= Number(t.point_commande ?? t.stock_mini);
         return `<tr data-lien="${m.seuil ? `article_magasin/${t.id}` : `article_magasin/nouveau?article_id=${a.id}&magasin_id=${m.id}`}"><td class="sa-magasin">${esc(decouper(m.lib)[1])}${t.emplacement_principal_id ? ` <span class="discret">${esc(decouper(t._l_emplacement_principal_id)[0] || decouper(t._l_emplacement_principal_id)[1])}</span>` : ""}</td>
-          <td class="num${bas ? " ac-bas" : ""}">${nombre(m.q)}</td><td class="num">${nombre(t.stock_mini)}</td><td class="num">${nombre(t.point_commande)}</td><td class="num">${nombre(t.stock_maxi)}</td>
+          <td class="num${bas ? " ac-bas" : ""}">${nombre(m.q)}</td><td>${minigraphe({ article_id: a.id, magasin_id: m.id }, `${a.designation} · ${decouper(m.lib)[1]}`, u)}</td><td class="num">${nombre(t.stock_mini)}</td><td class="num">${nombre(t.point_commande)}</td><td class="num">${nombre(t.stock_maxi)}</td>
           <td>${prochain ? `<span class="${classePeremption(prochain.peremption)}">${dateFr(prochain.peremption)}</span> <span class="discret">lot ${esc(prochain.lot || "?")}</span>` : ""}</td><td></td></tr>`;
       }).join("");
   }).join("");
@@ -93,7 +93,7 @@ async function sectionsArticle(a) {
     + section("s-conditionnements", "Conditionnements et codes-barres", conds.length + codes.length, "conditionnement", "comment il se compte et se scanne", [["conditionnement", "Conditionnement"], ["code_barre", "Code-barres"]],
       table(["Conditionnement", `#Contient (${esc(u)})`, "Codes-barres", "Utilisé pour", "Propre à"], lignesConds))
     + section("s-sites", "Établissements et magasins", etabs.size, "article_site", "qui l'utilise, où il est rangé, quand le commander", [["article_site", "Établissement"], ["article_magasin", "Seuil"]],
-      table(["Établissement et magasin", `#Stock (${esc(u)})`, "#Mini", "#Commander à", "#Maxi", "Prochain à périmer", "#"], lignesSites, "Aucun établissement ne l'a référencé."));
+      table(["Établissement et magasin", `#Stock (${esc(u)})`, "Évolution", "#Mini", "#Commander à", "#Maxi", "Prochain à périmer", "#"], lignesSites, "Aucun établissement ne l'a référencé."));
 }
 
 function lierSectionsArticle(zone, a) {

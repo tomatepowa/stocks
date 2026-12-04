@@ -359,6 +359,7 @@ async function demarrer() {
   document.body.classList.toggle("nav-repliee", prefs.lire("navRepliee", false));
   $("#aller").addEventListener("click", ouvrirPalette);
   activerAdresses();
+  activerEvolutions();
   window.addEventListener("beforeunload", (ev) => { if (etat.modifie) { ev.preventDefault(); ev.returnValue = ""; } });
   window.addEventListener("scroll", () => requestAnimationFrame(suivreSommaire), { passive: true });
   for (const ev of ["wheel", "touchmove", "mousedown", "keydown"]) window.addEventListener(ev, () => { etat.sectionDemandee = null; }, { passive: true });
@@ -671,6 +672,7 @@ async function pageListe() {
       <button type="button" id="bouton-filtres" class="filtres-bouton">Filtres</button>
       <span class="compte" id="compte"></span>
       <span class="espace"></span>
+      ${e.nom === "stock" ? choixDuree() : ""}
       ${action ? `<a class="bouton principal" href="${action[1]}">${action[0]}</a>` : ""}
       ${["mouvement", "reception"].includes(e.nom) ? `<a class="bouton" href="#receptionner" title="Plusieurs références d'un même bon de livraison">Réceptionner un colis</a>` : ""}
       ${["reception", "bon"].includes(e.nom) ? "" : e.mode === "lecture" ? `<span class="compte">Calculé par la base</span>` : `<button type="button" class="${action ? "" : "principal"}" id="nouveau">Nouveau</button>`}
@@ -837,6 +839,7 @@ async function tableau(e, lignes, sauf, tri = null, principal = false) {
         const per = x.col === "peremption" ? ` ${classePeremption(l.peremption)}` : "";
         return v ? `<span class="cell-sous${per}" title="${esc(x.libelle)}">${esc(v)}</span>` : "";
       }).join("");
+      if (e.nom === "stock" && c.col === "quantite") contenu += ` ${minigraphe({ article_id: l.article_id, magasin_id: l.magasin_id }, `${decouper(l._l_article_id)[1]} · ${decouper(l._l_magasin_id)[1]}, tous lots`)}`;
       if (c.col === titre) {
         contenu += cases.filter((x) => x.col === "actif" ? l.actif === false : l[x.col] === true)
           .map((x) => ` <span class="badge petit${x.col === "actif" ? "" : " alerte"}">${esc(x.col === "actif" ? "Inactif" : x.badge || x.libelle)}</span>`).join("");
@@ -2188,11 +2191,13 @@ async function dessinerResumeStock() {
     if (e.nom !== "article_magasin") detail = [...parMagasin].map(([k, q]) => `${esc(decouper(k)[0] || k)} ${nf.format(q)}`).join(" · ");
   }
   const prochain = lignes.filter((l) => l.peremption).sort((a, b) => a.peremption.localeCompare(b.peremption))[0];
+  const serie = { article_id: ctx.article, ...(e.nom === "article_magasin" ? { magasin_id: ctx.magasin } : ctx.etab ? { etablissement_id: ctx.etab } : {}) };
+  const courbe = minigraphe(serie, $("#titre-texte") ? $("#titre-texte").textContent : "Stock", unite);
   zone.hidden = false;
   zone.innerHTML = total
-    ? `<strong>En stock : ${nf.format(total)} ${esc(unite)}</strong>${detail ? ` <span>(${detail})</span>` : ""}
+    ? `<strong>En stock : ${nf.format(total)} ${esc(unite)}</strong>${courbe}${detail ? ` <span>(${detail})</span>` : ""}
        ${prochain ? `<span class="prochain ${classePeremption(prochain.peremption)}">${etatPeremption(prochain.peremption) === "perime" ? "Périmé" : "Prochain à périmer"} : lot ${esc(prochain.lot || "?")} au ${afficher({ genre: "date" }, prochain.peremption)}, ${nf.format(Number(prochain.quantite))}</span>` : ""}`
-    : `<strong>Aucun stock</strong>`;
+    : `<strong>Aucun stock</strong>${courbe}`;
 }
 
 // ------------------------------------------------------------------ Fiche en lecture

@@ -19,6 +19,7 @@ async function pageVueStock() {
       <label class="case"><input type="checkbox" id="vs-stup" ${v.stup ? "checked" : ""}> Stupéfiants seulement</label>
       <label class="case"><input type="checkbox" id="vs-peri" ${v.perissables ? "checked" : ""}> Périmés ou à moins de ${moisAlerte()} mois</label>
       <span class="espace"></span>
+      <label class="filtre vs-duree"><span>Courbes sur</span>${choixDuree()}</label>
       <button type="button" id="vs-tout">Tout déplier</button><button type="button" id="vs-rien">Tout replier</button>
     </div>
     <div id="vs-resume" class="cartes-resume"></div>
@@ -63,9 +64,13 @@ function dessinerVueStock(toutes) {
     perimes: ls.filter((l) => etatPeremption(l.peremption) === "perime").length,
     proches: ls.filter((l) => etatPeremption(l.peremption) === "proche").length,
   });
-  const chiffres = (ls) => {
+  // Courbe de la valeur, sauf si la recherche ne retient qu'une partie du stock de chaque magasin.
+  const ouLieu = !lieu ? {} : lieu.type === "pui" ? { pui_id: lieu.pui_id } : { type: "economat", etablissement_id: lieu.etablissement_id };
+  const filtres = { ...(v.nature && { nature: v.nature }), ...(v.proprietaire && { proprietaire_id: v.proprietaire }), ...(v.stup && { stup: "oui" }) };
+  const courbe = (ou, titre) => (texte || v.perissables || !ou ? "" : minigraphe({ valeur: { filtres, ou: { ...ouLieu, ...ou } } }, `Valeur du stock · ${titre}`, "€"));
+  const chiffres = (ls, ou, nom) => {
     const b = bilan(ls);
-    return `<span class="vs-chiffres"><span>${b.articles} article${b.articles > 1 ? "s" : ""}</span>
+    return `<span class="vs-chiffres">${courbe(ou, nom)}<span>${b.articles} article${b.articles > 1 ? "s" : ""}</span>
       <b title="${b.sansPump ? "Certaines lignes n'ont pas encore de PUMP" : "Valeur au PUMP du propriétaire"}">${eur(b.valeur)}${b.sansPump ? "*" : ""}</b>
       ${b.perimes ? `<span class="badge petit alerte">${b.perimes} périmé${b.perimes > 1 ? "s" : ""}</span>` : ""}
       ${b.proches ? `<span class="badge petit attention">${b.proches} à moins de ${moisAlerte()} mois</span>` : ""}</span>`;
@@ -73,7 +78,7 @@ function dessinerVueStock(toutes) {
 
   const total = bilan(lignes);
   $("#vs-resume").innerHTML = `
-    <div class="carte-chiffre"><strong>${eur(total.valeur)}</strong><span>valeur du stock${total.sansPump ? " (hors lignes sans PUMP)" : ""}</span></div>
+    <div class="carte-chiffre"><strong>${eur(total.valeur)} ${courbe({}, lieu ? lieu.nom : "tous les lieux")}</strong><span>valeur du stock${total.sansPump ? " (hors lignes sans PUMP)" : ""}</span></div>
     <div class="carte-chiffre"><strong>${total.articles}</strong><span>articles en ${lignes.length} ligne${lignes.length > 1 ? "s" : ""}</span></div>
     <div class="carte-chiffre ${total.perimes ? "alerte" : ""}"><strong>${total.perimes}</strong><span>lignes périmées</span></div>
     <div class="carte-chiffre"><strong>${total.proches}</strong><span>lignes à moins de ${moisAlerte()} mois</span></div>`;
@@ -83,7 +88,7 @@ function dessinerVueStock(toutes) {
   // Par défaut : PUI et établissements dépliés ; un filtre déplie tout.
   const ouvert = (cle, niveau) => (ouverts ? ouverts.has(cle) : niveau < 2) || !!texte || v.perissables || v.stup;
   const grouper = (ls, cle) => [...ls.reduce((m, l) => m.set(cle(l), [...(m.get(cle(l)) || []), l]), new Map())];
-  const lignesHtml = (ls) => `<table class="vs-lignes"><tbody>${ls.map((l) => {
+  const lignesHtml = (ls) => `<table class="vs-lignes"><tbody>${ls.map((l, i) => {
     const p = etatPeremption(l.peremption);
     const autre = l.proprietaire_id !== l.etablissement_id;
     return `<tr><td><a href="#article/${l.article_id}"><b class="cell-code">${esc(l.article)}</b> ${esc(l.designation)}</a>
@@ -91,11 +96,12 @@ function dessinerVueStock(toutes) {
         ${autre ? `<span class="badge petit" title="Gardé ici pour ${esc(l.proprietaire_nom)}">à ${esc(l.proprietaire)}</span>` : ""}</td>
       <td class="court">${l.lot ? `lot ${esc(l.lot)}` : ""}${l.numero_serie ? ` n° ${esc(l.numero_serie)}` : ""}</td>
       <td class="court vs-per ${p}">${l.peremption ? afficher({ genre: "date" }, l.peremption) : ""}</td>
+      <td class="num vs-courbe">${i && ls[i - 1].article_id === l.article_id ? "" : minigraphe({ article_id: l.article_id, magasin_id: l.magasin_id }, `${l.designation} · ${l.magasin_libelle}, tous lots`, l.unite)}</td>
       <td class="num">${nf.format(Number(l.quantite))} <span class="discret">${esc(l.unite)}</span></td>
       <td class="num">${l.pump === null ? `<span class="discret">sans PUMP</span>` : eur(Number(l.quantite) * Number(l.pump))}</td></tr>`;
   }).join("")}</tbody></table>`;
-  const noeud = (cle, niveau, titre, ls, dedans) => `<details class="vs-n${niveau}" data-cle="${cle}" ${ouvert(cle, niveau) ? "open" : ""}>
-    <summary><span class="vs-titre">${titre}</span>${chiffres(ls)}</summary><div class="vs-dedans">${dedans}</div></details>`;
+  const noeud = (cle, niveau, titre, ls, dedans, ou, nom) => `<details class="vs-n${niveau}" data-cle="${cle}" ${ouvert(cle, niveau) ? "open" : ""}>
+    <summary><span class="vs-titre">${titre}</span>${chiffres(ls, ou, nom)}</summary><div class="vs-dedans">${dedans}</div></details>`;
 
   const html = grouper(lignes, (l) => l.pui_id ? `pui${l.pui_id}` : "economat").map(([cp, lp]) => {
     const t = lp[0].pui_id ? `${pastille(fichier("pui"))} <a href="#pui/${lp[0].pui_id}">${esc(lp[0].pui)}</a> ${esc(lp[0].pui_libelle)}`
@@ -110,9 +116,9 @@ function dessinerVueStock(toutes) {
         const dedans = parEmp.length === 1 && !parEmp[0][0] ? lignesHtml(lm) : parEmp.map(([cx, lx]) => noeud(`${cp}-m${cm}-x${cx}`, 3,
           cx ? `${pastille(fichier("emplacement"))} <a href="#emplacement/${cx}">${esc(lx[0].emplacement)}</a> ${esc(lx[0].emplacement_libelle || "")}`
             : `<span class="discret">Sans emplacement</span>`, lx, lignesHtml(lx))).join("");
-        return noeud(`${cp}-m${cm}`, 2, tm, lm, dedans);
-      }).join(""));
-    }).join(""));
+        return noeud(`${cp}-m${cm}`, 2, tm, lm, dedans, { magasin_id: cm }, m.magasin_libelle);
+      }).join(""), { pui_id: lp[0].pui_id, etablissement_id: ce }, le[0].etablissement_nom);
+    }).join(""), { pui_id: lp[0].pui_id }, lp[0].pui_libelle || "Économat");
   }).join("");
   $("#vs-arbre").innerHTML = html;
   // Seuls les dépliages faits à la main sont retenus (pas ceux qu'impose un filtre).

@@ -5,6 +5,7 @@
 
 mod commandes;
 mod crud;
+mod evolution;
 mod officiel;
 mod rapports;
 mod reception;
@@ -130,6 +131,8 @@ async fn main() -> Result<()> {
         .route("/api/rappel", get(rapports::rappel))
         .route("/api/cessions", get(rapports::cessions))
         .route("/api/vue_stock", get(rapports::vue_stock))
+        .route("/api/evolution", post(evolution::quantites))
+        .route("/api/evolution/valeur", get(evolution::valeur))
         .route("/api/officiel", get(officiel::imports))
         .route(
             "/api/officiel/import",

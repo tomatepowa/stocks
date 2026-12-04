@@ -134,7 +134,7 @@ async function chargerAchats(proposer = false) {
   }
   const aCommander = r.lignes.filter((l) => a.panier.has(l.id)).length;
   zone.innerHTML = `${proposer ? `<p class="discret ac-bilan">${pluriel(r.total, "article")} chez ce fournisseur, ${aCommander
-      ? `${nf.format(aCommander)} avec une quantité proposée d'après les seuils` : "aucun sous son seuil de commande"}.</p>` : ""}<div class="tableau principal"><table class="ac-lignes"><thead><tr><th>Article</th><th>Stock</th><th>Fournisseur et conditionnement</th>
+      ? `${nf.format(aCommander)} avec une quantité proposée d'après les seuils` : "aucun sous son seuil de commande"}.</p>` : ""}<div class="tableau principal"><table class="ac-lignes"><thead><tr><th>Article</th><th>Stock</th><th>${choixDuree()}</th><th>Fournisseur et conditionnement</th>
       <th class="num">Commander</th><th class="num">Prix HT</th><th class="num">Montant HT</th></tr></thead><tbody>${r.lignes.map(ligneAchat).join("")}</tbody></table></div>
     ${r.total > r.lignes.length ? `<p class="discret">${nf.format(r.lignes.length)} articles affichés sur ${nf.format(r.total)} : précisez la recherche.</p>` : ""}`;
   for (const tr of $$("tbody tr", zone)) {
@@ -216,6 +216,7 @@ function ligneAchat(l) {
       ${l.stupefiant ? `<span class="badge petit alerte">stup.</span>` : ""}<br><span class="discret"><b class="cell-code">${esc(l.code)}</b>${deja ? ` · déjà ${nf.format(Number(deja.nombre))} dans la commande` : ""}</span></td>
     <td><b class="${Number(l.besoin) > 0 ? "ac-bas" : ""}">${nf.format(Number(l.stock))}</b> ${esc(l.unite)}${Number(l.en_commande) ? ` <span class="badge petit">+ ${nf.format(Number(l.en_commande))} en commande</span>` : ""}
       ${seuils ? `<br><span class="discret">${seuils}</span>` : ""}</td>
+    <td>${minigraphe({ article_id: l.id, lieu_id: a.magasin }, l.designation, l.unite)}</td>
     ${l.offre ? `<td>${offres.length > 1 ? `<select title="Fournisseurs et leurs prix">${choixFournisseurAchat(l, offres)}</select>` : esc(l.offre.fournisseur)}
       <div class="discret ac-cond">${conditionnementAchat(l)}</div></td>
     <td class="num"><input type="text" class="ac-qte" inputmode="decimal" value="${x ? String(x.nombre).replace(".", ",") : ""}" aria-label="Quantité à commander de ${esc(l.designation)}"><div class="soit">${unitesAchat(x)}</div></td>
