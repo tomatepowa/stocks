@@ -650,6 +650,7 @@ table.registre td.ecart { color: var(--alerte); font-weight: 700; }
 .onglets-circuit .discret { margin-left: 8px; font-size: 12px; }
 
 /* Réception d'un colis : une ligne par référence. */
+.rc-tete { align-items: flex-end; }
 .rc-tete .filtre { flex: 1 1 240px; }
 .rc-lignes { width: 100%; }
 .rc-lignes td { vertical-align: middle; padding: 4px 6px; }
@@ -703,12 +704,17 @@ table.registre td.ecart { color: var(--alerte); font-weight: 700; }
 .ac-tete .ac-vue { flex: 0 0 auto; }
 .ac-lignes tbody tr { cursor: default; }
 .ac-lignes td { vertical-align: middle; }
-.ac-lignes th:nth-child(2) { width: 27%; }
-.ac-lignes th:nth-child(3) { width: 25%; }
+.ac-lignes th:nth-child(2) { width: 20%; }
+.ac-lignes th:nth-child(3) { width: 33%; }
 .ac-lignes td:first-child a { color: inherit; text-decoration: none; font-weight: 550; }
 .ac-lignes td:first-child a:hover { text-decoration: underline; }
-.ac-lignes select { width: 100%; max-width: 260px; }
+.ac-lignes select { width: 100%; }
 .ac-lignes td.num input, .cd-lignes td.num input { width: 64px; text-align: right; }
+.ac-lignes td.num input.ac-prix, .cd-lignes td.num input.cd-prix { width: 78px; }
+.ac-bilan { margin: 0 0 6px; }
+.ecart-prix { font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.ecart-prix.hausse { color: var(--alerte); }
+.ecart-prix.baisse { color: var(--ok); }
 .ac-bas { color: #b4530a; }
 .ac-panier { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 10px; padding: 8px 12px;
   background: #fff; border: 1px solid var(--trait-fort); border-top: 3px solid var(--accent); border-radius: var(--rayon) var(--rayon) 0 0; box-shadow: 0 -4px 14px rgba(31, 30, 28, .10); }

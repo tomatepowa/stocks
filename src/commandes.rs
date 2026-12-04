@@ -79,7 +79,8 @@ pub async fn a_commander(
                    and ($3::bigint is null or exists (select 1 from offre o where o.article_id = a.id and o.fournisseur_id = $3))
                    and ($4::text is null or concat_ws(' ', a.code, a.designation, a.dci, a.cip13, a.gtin,
                         (select string_agg(o.reference_fournisseur, ' ') from offre o where o.article_id = a.id)) ilike '%' || $4 || '%')),
-            choisies as (select * from lignes where $5 or besoin > 0 order by designation, id limit $6)
+            -- Liste trop longue : ce qui est à commander passe d'abord.
+            choisies as (select * from lignes where $5 or besoin > 0 order by besoin > 0 desc, designation, id limit $6)
             select json_build_object(
                 'total', (select count(*) from lignes where $5 or besoin > 0),
                 'lignes', (select coalesce(json_agg(json_build_object(
@@ -87,6 +88,9 @@ pub async fn a_commander(
                     'stupefiant', l.liste in ('stupefiant', 'assimile_stupefiant'),
                     'stock', l.stock, 'en_commande', l.en_commande, 'sorties', l.sorties,
                     'mini', l.mini, 'maxi', l.maxi, 'point', l.point, 'besoin', l.besoin,
+                    'lot', tracabilite_effective(l.id, $2, 'lot_entree'),
+                    'serie', tracabilite_effective(l.id, $2, 'serie_entree'),
+                    'peremption', tracabilite_effective(l.id, $2, 'peremption_entree'),
                     'offres', (select coalesce(json_agg(json_build_object(
                             'fournisseur_id', o.fournisseur_id, 'fournisseur', f.raison_sociale,
                             'minimum', f.minimum_commande, 'franco', f.franco_port,
@@ -106,7 +110,7 @@ pub async fn a_commander(
 }
 
 /// `POST /api/commandes` `{ magasin_id, etablissement_id, valider, lignes: [{ article_id, fournisseur_id,
-/// conditionnement_id, nombre }] }` : une commande par fournisseur (stupéfiants à part si c'est le réglage).
+/// conditionnement_id, nombre, prix_unitaire }] }` (prix vide : celui du fournisseur) : une commande par fournisseur (stupéfiants à part si c'est le réglage).
 /// `commande_id` : complète cette commande en préparation au lieu d'en créer ; un article déjà présent voit sa
 /// quantité augmentée. Tout passe ou rien.
 pub async fn creer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
@@ -157,23 +161,29 @@ pub async fn creer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> R
             }
         };
         for l in lignes {
-            let nombre = match l.get("nombre") {
-                Some(Value::Number(n)) => n.to_string(),
-                Some(Value::String(s)) => s.trim().replace(',', "."),
-                _ => return Err(refus("Quantité manquante sur une ligne")),
+            let decimal = |cle: &str| match l.get(cle) {
+                Some(Value::Number(n)) => Some(n.to_string()),
+                Some(Value::String(s)) if !s.trim().is_empty() => Some(s.trim().replace(',', ".")),
+                _ => None,
             };
+            let nombre = decimal("nombre").ok_or_else(|| refus("Quantité manquante sur une ligne"))?;
             if nombre.parse::<f64>().is_err() {
                 return Err(refus(format!("Quantité illisible : {nombre}")));
             }
+            let prix = decimal("prix_unitaire");
+            if let Some(p) = prix.as_ref().filter(|p| p.parse::<f64>().is_err()) {
+                return Err(refus(format!("Prix illisible : {p}")));
+            }
             tx.execute(
-                "insert into commande_ligne (commande_id, article_id, conditionnement_id, nombre)
-                 values ($1, $2, $3, $4::text::numeric)
+                "insert into commande_ligne (commande_id, article_id, conditionnement_id, nombre, prix_unitaire)
+                 values ($1, $2, $3, $4::text::numeric, $5::text::numeric)
                  on conflict (commande_id, article_id) do update
                     set nombre = case when commande_ligne.conditionnement_id is not distinct from excluded.conditionnement_id
                                       then commande_ligne.nombre + excluded.nombre
                                       else excluded.nombre + commande_ligne.quantite / excluded.contenance end,
-                        conditionnement_id = excluded.conditionnement_id",
-                &[&commande, &id(l, "article_id"), &id(l, "conditionnement_id"), &nombre],
+                        conditionnement_id = excluded.conditionnement_id,
+                        prix_unitaire = coalesce($5::text::numeric, commande_ligne.prix_unitaire)",
+                &[&commande, &id(l, "article_id"), &id(l, "conditionnement_id"), &nombre, &prix],
             )
             .await?;
         }
@@ -217,6 +227,8 @@ const COMMANDE_JSON: &str = "json_build_object(
             'reference', l.reference_fournisseur, 'cip13', a.cip13,
             'conditionnement_id', l.conditionnement_id, 'conditionnement', k.libelle, 'contenance', l.contenance,
             'nombre', l.nombre, 'quantite', l.quantite, 'prix_unitaire', l.prix_unitaire,
+            'tarif', (select p.prix_unitaire_ht from prix_en_vigueur(l.article_id, c.fournisseur_id, c.etablissement_id) p),
+            'stupefiant', coalesce(a.liste in ('stupefiant', 'assimile_stupefiant'), false),
             'recu', commande_recu(l.id), 'reste', commande_reste(l), 'soldee', l.soldee,
             'valeur_recue', (select sum(v.quantite * v.prix_unitaire) / sum(v.quantite) from mouvement v where v.commande_ligne_id = l.id and v.type = 'reception'),
             'lot', tracabilite_effective(a.id, c.etablissement_id, 'lot_entree'),
