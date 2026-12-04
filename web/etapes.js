@@ -47,9 +47,10 @@ function dessinerLieu() {
     etat.nav = { cle: null };
     delete etat.achats; delete etat.reception; delete etat.registre; delete etat.adminPui; delete etat.vueStock;
     // Une liste ou une commande de l'ancien lieu n'a plus de sens ici ; une fiche de référentiel, si.
-    const nom = etat.hash.slice(1).split(/[/?]/)[0];
-    if (etat.hash.includes("?") || nom === "receptionner" || LISTES_DU_LIEU.has(nom)) {
-      const but = `#${LISTES_DU_LIEU.has(nom) || nom === "receptionner" || nom === "achats" ? nom : "accueil"}`;
+    const [nom, id] = etat.hash.slice(1).split("?")[0].split("/");
+    const fiche = id && id !== "nouveau" && !LISTES_DU_LIEU.has(nom) && nom !== "receptionner";
+    if (!fiche && (etat.hash.includes("?") || nom === "receptionner" || LISTES_DU_LIEU.has(nom))) {
+      const but = `#${nom}`;
       if (etat.hash !== but) { location.hash = but; return; }
     }
     router();
@@ -72,7 +73,7 @@ const FILTRES_SPECIAUX = {
 function filtresAdresse(nom, requete = "") {
   const f = LISTES_DU_LIEU.has(nom) && etat.lieu ? { _lieu: String(etat.lieu.id) } : {};
   Object.assign(f, Object.fromEntries(new URLSearchParams(requete)));
-  delete f.etape;
+  delete f.etape; delete f.q; delete f.tri;
   for (const k of Object.keys(f)) if (f[k] === "lieu") f[k] = etat.lieu ? String(etat.lieu.id) : "";
   for (const k of Object.keys(f)) if (f[k] === "") delete f[k];
   return f;
@@ -91,8 +92,10 @@ function parametresListe(filtres) {
 function preparerListe(nom, requete, ancien) {
   if (etat.hash === ancien && etat.memo[nom]) return;  // même page redessinée
   if (requete) {
-    etat.memo[nom] = { filtres: filtresAdresse(nom, requete), q: "", tri: null, panneau: false, vu: true, passage: true,
-      etape: new URLSearchParams(requete).get("etape") };
+    if (etat.memo[nom] && requeteListe(nom) === requete) return;  // retour sur la liste telle qu'on l'a laissée
+    const p = new URLSearchParams(requete), tri = p.get("tri");
+    etat.memo[nom] = { filtres: filtresAdresse(nom, requete), q: p.get("q") || "", panneau: false, vu: true, passage: true, etape: p.get("etape"),
+      tri: tri && etat.entites[nom].champs.some((c) => c.col === tri.replace("-", "")) ? { col: tri.replace("-", ""), sens: tri[0] === "-" ? -1 : 1 } : null };
   } else if (etat.memo[nom] && etat.memo[nom].passage) {
     const [avant, id] = (ancien || "").slice(1).split("?")[0].split("/");
     if (avant !== nom || !id) delete etat.memo[nom];

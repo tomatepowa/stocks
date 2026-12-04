@@ -5,14 +5,19 @@
 
 const VUES_PLAN = [["notions", "Les notions"], ["groupe", "Le groupe"], ["etablissement", "Un établissement"], ["circuit", "Circuit d'une PUI"]];
 
+const REGLAGES_PLAN = { vue: "notions", par: "pui", etab: "", pui: "" };
+const noterPlan = () => noterReglages("plan", etat.plan, REGLAGES_PLAN);
+
 async function pagePlan() {
-  const p = (etat.plan ??= { vue: "notions", par: "pui" });
+  const p = lireReglages("plan", (etat.plan ??= { ...REGLAGES_PLAN }), REGLAGES_PLAN);
+  if (!VUES_PLAN.some(([k]) => k === p.vue)) p.vue = "notions";
+  noterPlan();
   $("#page").innerHTML = `
     <div class="tete-liste"><h1>Plan de la structure</h1>
       <nav class="plan-vues">${VUES_PLAN.map(([k, l]) => `<button type="button" data-vue="${k}" class="${p.vue === k ? "actif" : ""}">${esc(l)}</button>`).join("")}</nav></div>
     <div id="plan"></div>`;
   for (const b of $$(".plan-vues button")) {
-    b.addEventListener("click", () => { p.vue = b.dataset.vue; pagePlan(); });
+    b.addEventListener("click", () => { p.vue = b.dataset.vue; noterPlan(); pagePlan(); });
   }
   const vue = { notions: planNotions, groupe: planGroupe, etablissement: planEtablissement, circuit: planCircuit }[p.vue];
   try { await vue($("#plan")); } catch (err) { $("#plan").innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; }
@@ -75,7 +80,7 @@ function planNotions(zone) {
           boite("famille", "Famille", { sous: "Classement, compte comptable." })
           + boite("article", "Article", { sous: "La fiche produit.", dedans:
             boite("article_site", "Article-site", { sous: "Réglages d'un établissement.", classe: "mini" })
-            + boite("article_magasin", "Article-magasin", { sous: "Dotation d'un magasin.", classe: "mini" })
+            + boite("article_magasin", "Seuils de stock", { sous: "Mini, maxi et point de commande par magasin.", classe: "mini" })
             + boite("article_fournisseur", "Prix fournisseur", { classe: "mini" })
             + boite("lot", "Lot", { sous: "Une péremption par lot.", classe: "mini" }) }) })}
         ${boite("mouvement", "Mouvement", { sous: "Seul moyen de faire bouger le stock ; ne se modifie pas." })}
@@ -139,7 +144,7 @@ async function planGroupe(zone) {
     }
   }
   zone.innerHTML = html;
-  for (const b of $$("[data-par]", zone)) b.addEventListener("click", () => { p.par = b.dataset.par; planGroupe(zone); });
+  for (const b of $$("[data-par]", zone)) b.addEventListener("click", () => { p.par = b.dataset.par; noterPlan(); planGroupe(zone); });
 }
 
 // ------------------------------------------------------------------ Un établissement
@@ -198,7 +203,7 @@ async function planEtablissement(zone) {
             <div class="plan-ailleurs">${ailleurs.map((m) => `<a class="plan-puce" href="#magasin/${m.id}">${esc(m.code)}</a>`).join("")}</div>` : ""}
         </section>
       </div>` })}`;
-  $("#plan-etab").addEventListener("change", (ev) => { p.etab = ev.target.value; planEtablissement(zone); });
+  $("#plan-etab").addEventListener("change", (ev) => { p.etab = ev.target.value; noterPlan(); planEtablissement(zone); });
 }
 
 // ------------------------------------------------------------------ Circuit d'une PUI
@@ -270,7 +275,7 @@ async function planCircuit(zone) {
         <div class="plan-bande-cols" style="${colonnes}">${titres.map((t) => `<h4>${esc(t)}</h4>`).join("")}</div></div>
       ${bandes}
     </div></div>`;
-  $("#plan-pui").addEventListener("change", (ev) => { p.pui = ev.target.value; planCircuit(zone); });
+  $("#plan-pui").addEventListener("change", (ev) => { p.pui = ev.target.value; noterPlan(); planCircuit(zone); });
   const circuit = $(".plan-circuit", zone);
   const tracer = () => {
     if (!circuit.isConnected) { window.removeEventListener("resize", tracer); return; }

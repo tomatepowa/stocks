@@ -1,6 +1,8 @@
 // Adresses lisibles : /articles/MED000005, /commandes/CDE000022, /receptions/REC000012. Les liens des pages
 // s'écrivent « #fichier/id » ; l'adresse affichée est la même en clair, à copier, à enregistrer ou à taper (singulier,
-// pluriel, majuscules et zéros du numéro sont indifférents ; /sorties/SOR000003 vaut /bons/SOR000003).
+// pluriel, majuscules et zéros du numéro sont indifférents ; /sorties/SOR000003 vaut /bons/SOR000003). Une fiche sans code
+// prend ceux de ce qu'elle relie (/seuils-de-stock/MED000005-CHE-MAG01). Filtres, recherche, tri, section regardée et
+// réglages des pages outils suivent « ? » : une adresse copiée rouvre la même vue.
 "use strict";
 
 /** Pages qui ne sont pas des fichiers, et leur dessin. */
@@ -22,7 +24,8 @@ function pageNommee(mot) {
   if (/^(sortie|transfert|deplacement|retour|destruction|inventaire)s?/.test(n)) return "bon";
   const e = fichiers.find((x) => n === normaliser(x.pluriel)) || fichiers.find((x) => n === normaliser(x.nom));
   return (e && e.nom) || Object.keys(PAGES).find((p) => normaliser(p) === n)
-    || (fichiers.find((x) => n === normaliser(x.libelle)) || {}).nom || mot;
+    || (fichiers.find((x) => n === normaliser(x.libelle)) || {}).nom
+    || (fichiers.find((x) => n.length > 3 && normaliser(x.pluriel).startsWith(n)) || {}).nom || mot;  // « seuils »
 }
 
 /** Adresse demandée, sous sa forme interne « #fichier/id?filtres » (vide : accueil). */
@@ -40,6 +43,51 @@ function poserAdresse(interne) {
   history.replaceState(null, "", nom ? `/${e ? enSegment(e.pluriel) : encodeURIComponent(nom.replace(/_/g, "-"))}${suite}` : "/");
   etat.hash = interne;
   etat.href = location.href;
+}
+
+/** Change ce qui suit « ? » dans l'adresse, sans redessiner la page. */
+function noterRequete(requete) {
+  const but = etat.hash.split("?")[0] + (requete ? `?${requete}` : "");
+  if (but !== etat.hash) poserAdresse(but);
+}
+
+/** Réglages d'une page outil écrits dans l'adresse ; ceux qui n'y sont pas prennent leur valeur par défaut.
+ *  Adresse sans réglage (menu) : la page garde les siens. */
+function lireReglages(page, reglages, defauts) {
+  const p = new URLSearchParams(etat.hash.split("?")[1] || "");
+  if (!Object.keys(defauts).some((k) => p.has(k))) return reglages;
+  for (const [k, d] of Object.entries(defauts)) reglages[k] = !p.has(k) ? d : typeof d === "boolean" ? p.get(k) === "oui" : p.get(k);
+  return reglages;
+}
+
+/** Écrit dans l'adresse les réglages d'une page outil qui diffèrent de leur valeur par défaut. */
+function noterReglages(page, reglages, defauts) {
+  if (etat.hash.slice(1).split(/[/?]/)[0] !== page) return;  // page quittée entre-temps
+  const p = new URLSearchParams();
+  for (const [k, d] of Object.entries(defauts)) {
+    const v = reglages[k] ?? "";
+    if (String(v) !== String(d)) p.set(k, typeof d === "boolean" ? (v ? "oui" : "non") : v);
+  }
+  noterRequete(p.toString());
+}
+
+/** Filtres, recherche et tri d'une liste, tels qu'ils s'écrivent dans l'adresse (vide : liste d'origine). */
+function requeteListe(nom) {
+  const m = etat.memo[nom], defauts = filtresAdresse(nom), p = new URLSearchParams();
+  if (etat.entites[nom].champs.some((c) => c.col === "circuit")) defauts.circuit = "approvisionnement";
+  const cles = [...new Set([...Object.keys(defauts), ...Object.keys(m.filtres)])];
+  const change = cles.some((k) => String(defauts[k] ?? "") !== String(m.filtres[k] ?? ""));
+  if (!change && !m.q.trim() && !m.tri && !m.etape) return "";
+  if (m.etape) p.set("etape", m.etape);
+  for (const k of cles) p.set(k, m.filtres[k] ?? "");
+  if (m.q.trim()) p.set("q", m.q.trim());
+  if (m.tri) p.set("tri", (m.tri.sens < 0 ? "-" : "") + m.tri.col);
+  return p.toString();
+}
+
+function noterListe(nom) {
+  const [page, id] = etat.hash.slice(1).split("?")[0].split("/");
+  if (page === nom && !id) noterRequete(requeteListe(nom));
 }
 
 /** Dernière partie de l'adresse (code ou numéro de la fiche). */

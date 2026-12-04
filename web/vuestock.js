@@ -4,8 +4,10 @@
 
 const NATURES_STOCK = () => [["", "Tous types"], ...(etat.natures || []).map((n) => [n.code, n.libelle])];
 
+const REGLAGES_VUE_STOCK = { lieu: "", nature: "", proprietaire: "", texte: "", stup: false, perissables: false };
+
 async function pageVueStock() {
-  const v = (etat.vueStock ??= { lieu: (etat.lieu || {}).id || "", nature: "", proprietaire: "", texte: "", stup: false, perissables: false, ouverts: null });
+  const v = lireReglages("vue_stock", (etat.vueStock ??= { ...REGLAGES_VUE_STOCK, lieu: (etat.lieu || {}).id || "", ouverts: null }), REGLAGES_VUE_STOCK);
   $("#page").innerHTML = `
     <div class="tete-liste"><h1>Vue du stock</h1><span class="compte">Par PUI, établissement, magasin et emplacement ; valeur au PUMP du propriétaire</span></div>
     <div class="ligne-champs vs-filtres">
@@ -44,6 +46,7 @@ function memoriserOuverts() {
 
 function dessinerVueStock(toutes) {
   const v = etat.vueStock;
+  noterReglages("vue_stock", v, REGLAGES_VUE_STOCK);
   const texte = v.texte.trim().toLowerCase();
   const lieu = v.lieu && etat.lieux.find((l) => String(l.id) === String(v.lieu));
   const lignes = toutes.filter((l) => (!lieu || (lieu.type === "pui" ? l.pui_id === lieu.pui_id : l.type === "economat" && l.etablissement_id === lieu.etablissement_id))

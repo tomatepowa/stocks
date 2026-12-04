@@ -35,12 +35,13 @@ async function pageAchats() {
   etat.modifie = false;
   const requete = new URLSearchParams(etat.hash.split("?")[1] || "");
   const a = (etat.achats ??= { magasin: "", etab: "", panier: new Map(), prix: new Map() });
-  Object.assign(a, { fournisseur: requete.get("fournisseur_id") || "", vue: "besoins", q: "", commande: null });
+  Object.assign(a, { fournisseur: requete.get("fournisseur_id") || "", vue: "besoins", q: requete.get("q") || "", commande: null });
   viderPanier();
   if (requete.get("commande")) {
     a.commande = await api(`/api/commandes/${requete.get("commande")}`);
     Object.assign(a, { magasin: a.commande.magasin_id, etab: a.commande.etablissement_id, fournisseur: a.commande.fournisseur_id, vue: "catalogue" });
   } else if (a.fournisseur) a.vue = "catalogue";
+  if (["besoins", "catalogue"].includes(requete.get("vue"))) a.vue = requete.get("vue");
   // Magasin demandé, sinon celui du lieu de travail.
   if (!a.commande) {
     const possibles = await api("/api/e/magasin?_livrable=oui&actif=true");
@@ -59,7 +60,7 @@ async function pageAchats() {
       <div class="filtre"><span>Fournisseur</span>${await comboHtml("ac-fournisseur", "fournisseur", a.fournisseur, { placeholder: "Tous les fournisseurs" })}</div>`}
       <div class="filtre ac-vue"><span>Articles</span><div class="segments"><button type="button" data-vue="besoins">À commander</button><button type="button" data-vue="catalogue">Tout le catalogue</button></div></div>
       <button type="button" id="ac-charger" title="Tous ses articles, avec la quantité à commander d'après les seuils de stock" hidden>Charger tous ses articles</button>
-      <label class="filtre"><span>Rechercher</span><input type="search" id="ac-q" placeholder="Nom, code, CIP, référence…" autocomplete="off"></label>
+      <label class="filtre"><span>Rechercher</span><input type="search" id="ac-q" value="${esc(a.q)}" placeholder="Nom, code, CIP, référence…" autocomplete="off"></label>
     </div>
     <div id="ac-liste"></div>
     <div class="ac-panier" id="ac-panier" hidden></div>`;
@@ -100,6 +101,8 @@ function viderPanier() {
 /** `proposer` : quantités d'après les seuils, même dans le catalogue (« Charger tous ses articles »). */
 async function chargerAchats(proposer = false) {
   const a = etat.achats, zone = $("#ac-liste");
+  noterReglages("achats", { ...(a.commande ? { commande: a.commande.id } : { magasin_id: a.magasin, fournisseur_id: a.fournisseur }), vue: a.vue, q: a.q },
+    { commande: "", magasin_id: (etat.lieu || {}).id || "", fournisseur_id: "", vue: a.commande || a.fournisseur ? "catalogue" : "besoins", q: "" });
   $("#ac-charger").hidden = !a.fournisseur;
   for (const b of $$("[data-vue]")) b.classList.toggle("actif", b.dataset.vue === a.vue);
   if (!a.magasin) { zone.innerHTML = `<p class="vide">Aucun magasin ne reçoit de fournisseurs.</p>`; return; }
@@ -406,7 +409,8 @@ async function dessinerCommande(id) {
 // ------------------------------------------------------------------ Bon de commande (imprimer ou PDF)
 
 async function pageBonCommande() {
-  const { id } = await api(`/api/e/commande/${encodeURIComponent(codeAdresse())}`);
+  const { id, code } = await api(`/api/e/commande/${encodeURIComponent(codeAdresse())}`);
+  poserAdresse(`#bon_commande/${encodeURIComponent(code)}`);
   const c = await api(`/api/commandes/${id}`);
   const adresse = (x) => [x.adresse, [x.code_postal, x.commune].filter(Boolean).join(" ")].filter(Boolean).map(esc).join("<br>");
   const f = c.fournisseur, e = c.etablissement;

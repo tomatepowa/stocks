@@ -368,7 +368,7 @@ pub async fn lister(
 }
 
 /// `POST /api/etablissement/{id}/referencer` `{nature?, famille_id?}` : crée les articles-sites
-/// manquants pour les articles actifs des référentiels de l'établissement (la dotation se règle par magasin).
+/// manquants pour les articles actifs des référentiels de l'établissement (les seuils de stock se règlent par magasin).
 pub async fn referencer(
     State(etat): State<Arc<Etat>>,
     Path(id): Path<i64>,
@@ -407,18 +407,30 @@ pub async fn route_inconnue() -> Erreur {
     Erreur(StatusCode::NOT_FOUND, "Adresse inconnue".into())
 }
 
-/// Identifiant d'une fiche d'après son code, sans tenir compte des majuscules ni des zéros du numéro
-/// (« med5 » : MED000005).
+/// Code comparé sans tenir compte des majuscules ni des zéros des numéros (« med5 » : MED000005).
+fn souple(expr: &str) -> String {
+    format!(r"regexp_replace(upper({expr}), '(^|[^0-9])0+([0-9])', '\1\2', 'g')")
+}
+
+/// Identifiant d'une fiche d'après son code ou, si elle n'en a pas, d'après ceux de ce qu'elle relie (`Entite::adresse`).
 async fn id_du_code(c: &deadpool_postgres::Object, e: &Entite, code: &str) -> Result<i64, Erreur> {
-    if e.champ("code").is_none() {
+    let adresse = e.adresse();
+    if adresse.is_empty() {
         return Err(introuvable());
     }
+    // Une adresse composée commence par le code de l'article : on ne compare que les fiches de cet article.
+    let article = if e.champ("code").is_none() && e.champ("article_id").is_some() {
+        format!("t.article_id in (select a.id from article a where starts_with({}, {} || '-')) and", souple("$1"), souple("a.code"))
+    } else {
+        String::new()
+    };
     let lignes = c
         .query(
             &format!(
-                r"select id, upper(code) = upper($1) from {} where regexp_replace(upper(code), '0*([0-9]+)$', '\1')
-                      = regexp_replace(upper($1), '0*([0-9]+)$', '\1') order by 2 desc limit 2",
-                e.table
+                "select t.id, upper({adresse}) = upper($1::text) from {} t where {article} {} = {} order by 2 desc limit 2",
+                e.table,
+                souple(&adresse),
+                souple("$1")
             ),
             &[&code],
         )
@@ -437,8 +449,16 @@ pub async fn lire(
     Path((nom, cle)): Path<(String, String)>,
 ) -> Result<Response, Erreur> {
     let e = entite(&nom)?;
+    // Ce qui désigne la fiche dans l'adresse de sa page ; rien si une autre fiche y répondrait aussi.
+    let adresse = match e.adresse() {
+        a if a.is_empty() || e.champ("code").is_some() => if a.is_empty() { "null".into() } else { a },
+        a => {
+            let (col, meme) = if e.champ("article_id").is_some() { (", t.article_id", "o.article_id = t.article_id and") } else { ("", "") };
+            format!("(select case when count(*) = 1 then min(o.a) end from (select {a} as a {col} from {} t) o where {meme} o.a = {a})", e.table)
+        }
+    };
     let sql = format!(
-        "select row_to_json(x)::text from (select t.*, {etiq} as _etiquette {derives} from {table} t where t.id = $1) x",
+        "select row_to_json(x)::text from (select t.*, {etiq} as _etiquette, {adresse} as _adresse {derives} from {table} t where t.id = $1) x",
         etiq = e.etiquette,
         table = e.table,
         derives = colonnes_derivees(e),

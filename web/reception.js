@@ -327,7 +327,7 @@ function marquerMagasinLigne(form, tr) {
 
 /** Choisit le magasin d'arrivée d'une ligne dont le magasin n'a pas été fixé à la main, parmi les
  *  magasins du même établissement qui peuvent recevoir l'article :
- *  1. un magasin où l'article est géré (fiche article-magasin), le magasin par défaut en premier ;
+ *  1. un magasin où l'article est géré (seuils de stock), le magasin par défaut en premier ;
  *  2. un magasin dédié : coffre pour un stupéfiant, magasin dont le rôle porte le nom de la nature
  *     de l'article (réserve des DMI pour un DMI), frigo pour un produit réfrigéré ou congelé ;
  *  3. le magasin par défaut s'il peut le recevoir ; sinon le seul possible (économat…) ;

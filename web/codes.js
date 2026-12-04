@@ -134,7 +134,7 @@ function ouvrirRechercheOfficielle(form) {
 
 /** Articles de référentiels différents qui portent un même code : regroupés en « produits ». */
 async function pageCodes() {
-  const v = (etat.codes ??= { q: "" });
+  const v = lireReglages("codes", (etat.codes ??= { q: "" }), { q: "" });
   $("#page").innerHTML = `
     <div class="tete-liste"><h1>Vue unifiée des codes</h1>
       <span class="compte">Un même produit (GTIN, EAN, CIP, UCD, IUD-ID) déclaré dans plusieurs référentiels</span></div>
@@ -144,6 +144,7 @@ async function pageCodes() {
   let jeton = 0;
   const dessiner = async () => {
     const mien = ++jeton;
+    noterReglages("codes", v, { q: "" });
     const lignes = await api(`/api/codes_unifies${v.q.trim() ? `?q=${encodeURIComponent(v.q.trim())}` : ""}`);
     if (mien !== jeton) return;
     // Regroupement : deux articles reliés par un code commun forment un même produit.
@@ -286,7 +287,7 @@ function activerScan(form) {
 /** Titulaires d'AMM (CIP) et fabricants (LPP) : on coche, on crée les fiches fournisseurs (nom seul :
  *  les référentiels ne donnent ni adresse ni SIRET, à compléter ensuite). */
 async function pageSocietes() {
-  const v = (etat.societes ??= { q: "", masquer: true });
+  const v = lireReglages("societes", (etat.societes ??= { q: "", masquer: true }), { q: "", masquer: true });
   $("#page").innerHTML = `
     <div class="tete-liste"><h1>Sociétés des référentiels officiels</h1>
       <span class="compte">Titulaires d'AMM (BDPM) et fabricants de la LPP, à reprendre comme fournisseurs</span></div>
@@ -302,6 +303,7 @@ async function pageSocietes() {
   let lignes = [], jeton = 0;
   const dessiner = async () => {
     const mien = ++jeton;
+    noterReglages("societes", v, { q: "", masquer: true });
     const l = await api(`/api/officiel/societes?limite=400${v.q.trim() ? `&q=${encodeURIComponent(v.q.trim())}` : ""}`);
     if (mien !== jeton) return;
     lignes = v.masquer ? l.filter((x) => !x.fournisseur_id) : l;

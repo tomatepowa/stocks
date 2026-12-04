@@ -355,6 +355,7 @@ async function demarrer() {
   activerAdresses();
   window.addEventListener("beforeunload", (ev) => { if (etat.modifie) { ev.preventDefault(); ev.returnValue = ""; } });
   window.addEventListener("scroll", () => requestAnimationFrame(suivreSommaire), { passive: true });
+  for (const ev of ["wheel", "touchmove", "mousedown", "keydown"]) window.addEventListener(ev, () => { etat.sectionDemandee = null; }, { passive: true });
   let minuterieTaille;
   window.addEventListener("resize", () => { clearTimeout(minuterieTaille); minuterieTaille = setTimeout(dessinerSommaire, 150); });
   document.addEventListener("keydown", raccourcis);
@@ -560,7 +561,7 @@ function router() {
   // Même fichier, autre fiche (liste latérale, ‹ ›) : on garde la section regardée.
   const avant = (ancien || "").slice(1).split("?")[0].split("/");
   const garder = !!id && id !== "nouveau" && avant[0] === nom && !!avant[1] && avant[1] !== "nouveau";
-  etat.sectionAGarder = garder ? (etat.sectionVue || {})[nom] : null;
+  etat.sectionAGarder = new URLSearchParams(requete || "").get("section") || (garder ? (etat.sectionVue || {})[nom] : null);
   // Une commande se prépare depuis les catalogues, pas sur une fiche vide.
   if (nom === "commande" && id === "nouveau") { poserAdresse(`#achats${requete ? `?${requete}` : ""}`); router(); return; }
   if (!nom) { marquerMenu(null); pageAccueil(); return; }
@@ -711,6 +712,7 @@ async function pageListe() {
 
 async function chargerListe() {
   const e = etat.courant, m = memo(e);
+  noterListe(e.nom);
   const p = parametresListe(m.filtres);
   if (m.q.trim()) p.set("q", m.q.trim());
   let lignes, total;
@@ -1045,12 +1047,14 @@ function marquerRedefinis(form) {
 async function pageFiche(id, valeursInitiales = {}) {
   const e = etat.courant, adresse = etat.hash;
   let ligne = null;
+  etat.sectionsPretes = false;
+  etat.sectionDemandee = null;
   if (id) {
     try { ligne = await api(`/api/e/${e.nom}/${encodeURIComponent(id)}`); }
     catch (err) { $("#page").innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; return; }
     if (etat.hash !== adresse) return;  // une autre page a été demandée entre-temps
     // L'adresse montre le code de la fiche plutôt que son identifiant interne.
-    if (ligne.code && !/^\d+$/.test(ligne.code)) poserAdresse(`#${e.nom}/${encodeURIComponent(ligne.code)}`);
+    if (ligne._adresse && !/^\d+$/.test(ligne._adresse)) poserAdresse(`#${e.nom}/${encodeURIComponent(ligne._adresse)}`);
     document.title = ligne._etiquette;
     noterRecent(e, ligne);
   } else if (e.nom === "mouvement" && valeursInitiales.bon_id) {
@@ -1248,6 +1252,7 @@ function replierSommaire(nav) {
 function allerSection(id, doux = true) {
   const s = document.getElementById(id);
   if (!s) return;
+  etat.sectionDemandee = id;
   // L'en-tête se replie d'abord : la section s'arrête juste sous sa taille finale.
   if (s.getBoundingClientRect().top > 200) document.body.classList.add("defile");
   const tete = $(".tete");
@@ -1269,10 +1274,14 @@ function suivreSommaire() {
   let courante = sections[0];
   for (const s of sections) if (s.getBoundingClientRect().top <= limite) courante = s;
   if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4 && sections.length) courante = sections[sections.length - 1];
+  // Section demandée (sommaire, adresse) : elle reste la courante, même trop basse pour monter sous l'en-tête,
+  // jusqu'à ce qu'on fasse défiler la page soi-même.
+  courante = sections.find((s) => s.id === etat.sectionDemandee) || courante;
   for (const a of $$("a", nav)) a.classList.toggle("actif", !!courante && a.dataset.cible === courante.id);
   const plus = $(".sommaire-plus summary", nav);
   if (plus) plus.classList.toggle("actif", !!$(".menu-actions a.actif", nav));
   if (courante && etat.courant) (etat.sectionVue ??= {})[etat.courant.nom] = scrollY > 10 ? courante.id : null;
+  if (courante && etat.sectionsPretes) noterRequete(scrollY > 10 ? `section=${enSegment(courante.dataset.sommaire)}` : "");
 }
 
 // ------------------------------------------------------------------ Sources externes (centrales…)
@@ -2101,7 +2110,7 @@ async function ouvrirMouvementRapide(type) {
   });
 }
 
-/** En-tête d'un article, d'un article-site ou d'un article-magasin : quantité en stock, répartition
+/** En-tête d'un article, d'un article-site ou d'un seuil de stock : quantité en stock, répartition
  *  et prochain lot à périmer. */
 async function dessinerResumeStock() {
   const zone = $("#resume-stock"), e = etat.courant, f = etat.fiche;
@@ -2154,7 +2163,7 @@ const IDENTITE = {
   famille: ["#689f38", "FAM", "Famille d'articles, commune au groupe ou propre à un référentiel."],
   article: ["#2e7d32", "ART", "Fiche produit : ce qu'est l'article, pour tous les établissements qui partagent son référentiel."],
   article_site: ["#00897b", "SITE", "Un article référencé dans un établissement, avec ses réglages locaux."],
-  article_magasin: ["#00695c", "DOT", "Un article tenu dans un magasin : dotation et emplacement habituel."],
+  article_magasin: ["#00695c", "SEU", "Stock mini, stock maxi et point de commande d'un article dans un magasin, avec son emplacement habituel."],
   risque_service: ["#c62828", "RISQ", "Médicament à risque dans un service, en plus de la liste de la PUI."],
   article_code_externe: ["#00838f", "CODE", "Code d'un article chez une centrale ou une autre source."],
   conditionnement: ["#558b2f", "COND", "Conditionnement d'un article (boîte, carton…) et son contenu en unités de stock, commun ou propre à un fournisseur."],
@@ -2359,10 +2368,13 @@ async function afficherStructure(vue) {
 
 /** Réglages du pharmacien gérant : contrôle des stupéfiants, magasins sécurisés, écarts à régulariser. */
 async function pageAdminPui() {
+  const voulu = lireReglages("admin_pui", { pui: etat.adminPui || "" }, { pui: "" });
+  etat.adminPui = voulu.pui;
   const puis = await api("/api/e/pui");
   if (!puis.length) { $("#page").innerHTML = `<h1>Administration de la PUI</h1><p class="vide">Aucune PUI.</p>`; return; }
   const pui = puis.find((p) => String(p.id) === String(etat.adminPui || (etat.lieu && etat.lieu.pui_id))) || puis[0];
   etat.adminPui = pui.id;
+  noterReglages("admin_pui", { pui: pui.id }, { pui: "" });
   const magasins = await api(`/api/e/magasin?pui_id=${pui.id}&limit=2000`);
   const ici = new Set(magasins.map((m) => m.id));
   const hors = (await api("/api/e/mouvement?hors_regle=true&limit=1000"))
@@ -2398,7 +2410,7 @@ async function pageAdminPui() {
     <h2 class="sous-titre-page">Mouvements hors règle à régulariser <span class="compte">${hors.length}</span></h2>
     <div id="admin-hors">${hors.length ? await tableau(etat.entites.mouvement, hors, null) : `<p class="vide">Aucun écart.</p>`}</div>`;
   lierLignes($("#admin-hors"), "mouvement");
-  $("#admin-pui").addEventListener("change", (ev) => { etat.adminPui = ev.target.value; pageAdminPui(); });
+  $("#admin-pui").addEventListener("change", (ev) => { noterReglages("admin_pui", { pui: ev.target.value }, { pui: "" }); pageAdminPui(); });
   const enregistrer = async (corps, ok) => {
     try {
       await api(`/api/e/pui/${pui.id}`, { method: "PUT", body: JSON.stringify(corps) });
@@ -2427,12 +2439,13 @@ async function pageAdminPui() {
 // ------------------------------------------------------------------ Registre des stupéfiants
 
 /** Registre déduit des mouvements : périmètre (PUI, établissement ou magasin), période, article facultatif. */
+const REGLAGES_REGISTRE = { pui: "", etab: "", magasin: "", mois: "", article: "" };
 async function pageRegistre() {
-  const r = (etat.registre ??= {});
+  const r = lireReglages("registre", (etat.registre ??= {}), REGLAGES_REGISTRE);
   const [puis, etabs] = await Promise.all([api("/api/e/pui"), api("/api/e/etablissement?actif=true")]);
   if (!r.pui && !r.magasin && !r.etab && puis.length) r.pui = String((etat.lieu && etat.lieu.pui_id) || puis[0].id);
   const auj = new Date();
-  r.mois ??= `${auj.getFullYear()}-${String(auj.getMonth() + 1).padStart(2, "0")}`;
+  r.mois ||= `${auj.getFullYear()}-${String(auj.getMonth() + 1).padStart(2, "0")}`;
   $("#page").innerHTML = `
     <div class="tete-liste sans-impression"><h1>Registre des stupéfiants</h1></div>
     <div class="ligne-champs sans-impression">
@@ -2482,6 +2495,7 @@ async function chargerRegistre() {
 
 async function dessinerRegistre() {
   const zone = $("#registre");
+  noterReglages("registre", etat.registre, REGLAGES_REGISTRE);
   let d;
   try { d = await chargerRegistre(); } catch (err) { zone.innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; return; }
   if (!d) { zone.innerHTML = `<p class="vide">Choisissez une PUI, un établissement ou un magasin.</p>`; return; }
@@ -2559,8 +2573,9 @@ async function exporterRegistre() {
 // ------------------------------------------------------------------ Rappel de lot
 
 /** Rappel de lot : où le lot est encore en stock (à bloquer), et chaque délivrance (patients à retrouver). */
+const REGLAGES_RAPPEL = { lot: "", code: "" };
 async function pageRappel() {
-  const r = (etat.rappel ??= { lot: "", code: "" });
+  const r = lireReglages("rappel", (etat.rappel ??= { ...REGLAGES_RAPPEL }), REGLAGES_RAPPEL);
   $("#page").innerHTML = `
     <div class="tete-liste sans-impression"><h1>Rappel de lot</h1>
       <span class="compte">Tous les articles qui portent ce code (GTIN, CIP, UCD) ou ce n° de lot</span></div>
@@ -2583,6 +2598,7 @@ async function pageRappel() {
 
 async function dessinerRappel() {
   const r = etat.rappel, zone = $("#rappel");
+  noterReglages("rappel", r, REGLAGES_RAPPEL);
   const p = new URLSearchParams({ lot: r.lot });
   if (r.code) p.set("code", r.code);
   let d;
@@ -2620,10 +2636,11 @@ async function dessinerRappel() {
 // ------------------------------------------------------------------ Cessions entre établissements
 
 /** Cessions : marchandise passée d'un établissement propriétaire à un autre, valorisée au PUMP du cédant. */
+const REGLAGES_CESSIONS = { mois: "", etab: "" };
 async function pageCessions() {
-  const r = (etat.cessions ??= {});
+  const r = lireReglages("cessions", (etat.cessions ??= {}), REGLAGES_CESSIONS);
   const auj = new Date();
-  r.mois ??= `${auj.getFullYear()}-${String(auj.getMonth() + 1).padStart(2, "0")}`;
+  r.mois ||= `${auj.getFullYear()}-${String(auj.getMonth() + 1).padStart(2, "0")}`;
   const etabs = await api("/api/e/etablissement?actif=true");
   $("#page").innerHTML = `
     <div class="tete-liste sans-impression"><h1>Cessions entre établissements</h1>
@@ -2653,6 +2670,7 @@ async function chargerCessions() {
 
 async function dessinerCessions() {
   const zone = $("#cessions");
+  noterReglages("cessions", etat.cessions, REGLAGES_CESSIONS);
   let d;
   try { d = await chargerCessions(); } catch (err) { zone.innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; return; }
   if (!d.lignes.length) { zone.innerHTML = `<p class="vide">Aucune cession ce mois-ci.</p>`; return; }
@@ -2796,10 +2814,15 @@ async function chargerLies(ligne) {
 
   dessinerSommaire();
   afficherImpacts();
-  historique($("#lie-historique"));
-  if (e.nom === "etablissement") afficherStructure($("#lie-structure"));
-  if (etat.sectionAGarder && document.getElementById(etat.sectionAGarder)) allerSection(etat.sectionAGarder, false);
+  // Chargés avant de rejoindre une section : leur hauteur compte.
+  await Promise.all([historique($("#lie-historique")), e.nom === "etablissement" && afficherStructure($("#lie-structure"))]);
+  if (etat.fiche !== ligne) return;
+  // Section demandée par l'adresse (« ?section=lots »), ou regardée sur la fiche précédente.
+  const voulue = etat.sectionAGarder && (document.getElementById(etat.sectionAGarder)
+    || $$("#page [data-sommaire]").find((s) => enSegment(s.dataset.sommaire) === etat.sectionAGarder));
+  if (voulue) allerSection(voulue.id, false);
   etat.sectionAGarder = null;
+  etat.sectionsPretes = true;
 }
 
 async function historique(vue) {

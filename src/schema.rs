@@ -628,8 +628,8 @@ pub static ENTITES: &[Entite] = &[
     Entite {
         nom: "article_magasin",
         table: "article_magasin",
-        libelle: "Article dans un magasin",
-        pluriel: "Articles des magasins",
+        libelle: "Seuil de stock",
+        pluriel: "Seuils de stock",
         groupe: "Stock",
         etiquette: "(select m.code from magasin m where m.id = t.magasin_id) \
                     || ' / ' || (select a.code || ' – ' || a.designation from article a where a.id = t.article_id)",
@@ -639,9 +639,9 @@ pub static ENTITES: &[Entite] = &[
             c("article_id", "Article", Ref("article")).req().l().s("Rattachement"),
             c("emplacement_principal_id", "Emplacement principal", Ref("emplacement")).l().s("Rattachement").aide("Adresse habituelle de rangement et de prélèvement, proposée à la réception et au prélèvement. Facultatif."),
             c("actif", "Actif", Booleen).s("Rattachement"),
-            c("stock_mini", "Stock mini", Decimal).l().s("Dotation"),
-            c("stock_maxi", "Stock maxi", Decimal).l().s("Dotation"),
-            c("point_commande", "Point de commande", Decimal).l().s("Dotation"),
+            c("stock_mini", "Stock mini", Decimal).l().s("Seuils"),
+            c("stock_maxi", "Stock maxi", Decimal).l().s("Seuils"),
+            c("point_commande", "Point de commande", Decimal).l().s("Seuils"),
         ],
     },
     Entite {
@@ -863,6 +863,37 @@ pub fn trouver(nom: &str) -> Option<&'static Entite> {
 }
 
 impl Entite {
+    /// Expression SQL (alias `t`) qui désigne une fiche dans l'adresse de sa page : son code, sinon les codes de ce
+    /// qu'elle relie, l'article d'abord (MED000005-CHE-MAG01). Vide : seul l'identifiant la désigne.
+    pub fn adresse(&self) -> String {
+        if self.champ("code").is_some() {
+            return "t.code".into();
+        }
+        let code = |table: &str, col: &str| format!("(select k.code from {table} k where k.id = t.{col})");
+        let article = code("article", "article_id");
+        let suite = |parties: &[String]| format!("concat_ws('-', {article}, {})", parties.join(", "));
+        let expr = match self.nom {
+            "article_site" | "valorisation" => suite(&[code("etablissement", "etablissement_id")]),
+            "article_magasin" => suite(&[code("magasin", "magasin_id")]),
+            "article_fournisseur" => suite(&[code("fournisseur", "fournisseur_id"), code("etablissement", "etablissement_id")]),
+            "article_code_externe" => suite(&[code("source_externe", "source_id")]),
+            "risque_service" => suite(&[code("service", "service_id")]),
+            "commande_ligne" => suite(&[code("commande", "commande_id")]),
+            "conditionnement" => suite(&["t.libelle".into(), code("fournisseur", "fournisseur_id")]),
+            "code_barre" => suite(&["t.valeur".into()]),
+            "lot" => suite(&["t.lot".into()]),
+            "stock" => suite(&[code("magasin", "magasin_id"), "t.lot".into()]),
+            "magasin_partage" => format!("concat_ws('-', {}, {})", code("magasin", "magasin_id"), code("etablissement", "etablissement_id")),
+            "etablissement_referentiel" => {
+                format!("concat_ws('-', {}, t.nature, {})", code("etablissement", "etablissement_id"), code("referentiel", "referentiel_id"))
+            }
+            "compteur" => format!("concat_ws('-', t.entite, nullif(t.variante, ''), {})", code("etablissement", "etablissement_id")),
+            "forme_conditionnement" => "t.libelle".into(),
+            _ => return String::new(),
+        };
+        format!("trim(both '-' from regexp_replace({expr}, '[^[:alnum:]]+', '-', 'g'))")
+    }
+
     pub fn champ(&self, col: &str) -> Option<&Champ> {
         self.champs.iter().find(|c| c.col == col)
     }
