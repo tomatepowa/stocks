@@ -5,10 +5,12 @@
 const NATURES_STOCK = () => [["", "Tous types"], ...(etat.natures || []).map((n) => [n.code, n.libelle])];
 
 async function pageVueStock() {
-  const v = (etat.vueStock ??= { nature: "", proprietaire: "", texte: "", stup: false, perissables: false, ouverts: null });
+  const v = (etat.vueStock ??= { lieu: (etat.lieu || {}).id || "", nature: "", proprietaire: "", texte: "", stup: false, perissables: false, ouverts: null });
   $("#page").innerHTML = `
     <div class="tete-liste"><h1>Vue du stock</h1><span class="compte">Par PUI, établissement, magasin et emplacement ; valeur au PUMP du propriétaire</span></div>
     <div class="ligne-champs vs-filtres">
+      <label class="filtre"><span title="Une pharmacie avec ses armoires, ou un économat">Lieu</span><select id="vs-lieu"><option value="">Tous</option>${
+        (etat.lieux || []).map((l) => `<option value="${l.id}" ${String(l.id) === String(v.lieu) ? "selected" : ""}>${esc(l.nom)}</option>`).join("")}</select></label>
       <label class="filtre"><span>Type de produit</span><select id="vs-nature">${NATURES_STOCK().map(([k, l]) => `<option value="${k}" ${v.nature === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       <label class="filtre"><span>Propriétaire</span><select id="vs-prop"><option value="">Tous</option></select></label>
       <label class="filtre"><span>Article ou lot</span><input type="search" id="vs-texte" value="${esc(v.texte)}" placeholder="Code, désignation, lot…"></label>
@@ -24,6 +26,7 @@ async function pageVueStock() {
   const props = [...new Map(lignes.map((l) => [l.proprietaire_id, `${l.proprietaire} – ${l.proprietaire_nom}`]))].sort((a, b) => a[1].localeCompare(b[1]));
   $("#vs-prop").innerHTML += props.map(([id, nom]) => `<option value="${id}" ${String(v.proprietaire) === String(id) ? "selected" : ""}>${esc(nom)}</option>`).join("");
   const redessiner = () => dessinerVueStock(lignes);
+  $("#vs-lieu").addEventListener("change", (ev) => { v.lieu = ev.target.value; redessiner(); });
   $("#vs-nature").addEventListener("change", (ev) => { v.nature = ev.target.value; redessiner(); });
   $("#vs-prop").addEventListener("change", (ev) => { v.proprietaire = ev.target.value; redessiner(); });
   $("#vs-texte").addEventListener("input", (ev) => { v.texte = ev.target.value; redessiner(); });
@@ -42,7 +45,9 @@ function memoriserOuverts() {
 function dessinerVueStock(toutes) {
   const v = etat.vueStock;
   const texte = v.texte.trim().toLowerCase();
-  const lignes = toutes.filter((l) => (!v.nature || l.nature === v.nature)
+  const lieu = v.lieu && etat.lieux.find((l) => String(l.id) === String(v.lieu));
+  const lignes = toutes.filter((l) => (!lieu || (lieu.type === "pui" ? l.pui_id === lieu.pui_id : l.type === "economat" && l.etablissement_id === lieu.etablissement_id))
+    && (!v.nature || l.nature === v.nature)
     && (!v.proprietaire || String(l.proprietaire_id) === String(v.proprietaire))
     && (!v.stup || ["stupefiant", "assimile_stupefiant"].includes(l.liste))
     && (!v.perissables || etatPeremption(l.peremption))

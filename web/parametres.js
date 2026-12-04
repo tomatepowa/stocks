@@ -40,15 +40,18 @@ function aujourdhuiIso() {
 const dateReference = () => etat.dateRef || aujourdhuiIso();
 const moisAlerte = () => Number(parametre("alerte_peremption_mois", 3)) || 0;
 
+/** Premier jour après le délai d'alerte : un lot qui périme avant est « bientôt périmé ». */
+function limitePeremption() {
+  const [a, m, j] = dateReference().split("-").map(Number);
+  const l = new Date(a, m - 1 + moisAlerte(), j + 1);
+  return `${l.getFullYear()}-${String(l.getMonth() + 1).padStart(2, "0")}-${String(l.getDate()).padStart(2, "0")}`;
+}
+
 /** Péremption vue à la date de référence : « perime », « proche » (dans le délai d'alerte) ou « ». */
 function etatPeremption(date) {
   if (!date) return "";
-  const ref = dateReference();
-  if (date < ref) return "perime";
-  const [a, m, j] = ref.split("-").map(Number);
-  const limite = new Date(a, m - 1 + moisAlerte(), j);
-  const lim = `${limite.getFullYear()}-${String(limite.getMonth() + 1).padStart(2, "0")}-${String(limite.getDate()).padStart(2, "0")}`;
-  return date <= lim ? "proche" : "";
+  if (date < dateReference()) return "perime";
+  return date < limitePeremption() ? "proche" : "";
 }
 const classePeremption = (date) => (etatPeremption(date) ? `per-${etatPeremption(date)}` : "");
 

@@ -8,7 +8,7 @@
 
 async function pageReception() {
   etat.modifie = false;
-  const r = (etat.reception ??= { magasin: "", fournisseur: "" });
+  const r = (etat.reception ??= { magasin: (etat.lieu || {}).id || "", fournisseur: "" });
   $("#page").innerHTML = `
     <div class="tete-liste"><h1>Réception d'un colis</h1>
       <span class="compte">Plusieurs références d'un même bon de livraison, enregistrées ensemble</span></div>
@@ -37,6 +37,7 @@ async function pageReception() {
       // Les lignes dont le magasin n'a pas été choisi à part suivent le magasin par défaut.
       if (div.dataset.col === "magasin_destination_id") {
         for (const tr of $$("tr", corps)) if (!tr.dataset.magasinChoisi) placerLigneReception(form, tr);
+        dessinerAttendues(form);
       } else {
         // Colis d'un autre fournisseur : ses commandes n'ont plus rien à y faire.
         for (const tr of $$("tr", corps)) if (tr._cde && String(tr._cde.fournisseur_id) !== String(id)) tr.remove();
@@ -67,10 +68,12 @@ async function pageReception() {
 
 const commandesChargees = (form) => new Set($$("tbody tr", form).filter((tr) => tr._cde).map((tr) => tr._cde.id));
 
-/** Commandes qui peuvent rejoindre ce colis : du même fournisseur et pour le même établissement. */
+/** Commandes qui peuvent rejoindre ce colis : du même fournisseur, pour le même établissement et le lieu où l'on reçoit. */
 function commandesPossibles(form) {
   const f = form.elements.fournisseur_id.value, deja = $$("tbody tr", form).find((tr) => tr._cde);
-  return (form._attendues || []).filter((c) => (!f || String(c.fournisseur_id) === f) && (!deja || deja._cde.etablissement_id === c.etablissement_id));
+  const lieu = lieuDuMagasin(form.elements.magasin_destination_id.value);
+  return (form._attendues || []).filter((c) => (!f || String(c.fournisseur_id) === f) && (!deja || deja._cde.etablissement_id === c.etablissement_id)
+    && (!lieu || lieu.magasins.has(c.magasin_id) || (deja && deja._cde.id === c.id)));
 }
 
 function dessinerAttendues(form) {

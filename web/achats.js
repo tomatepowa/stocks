@@ -12,17 +12,18 @@ const pluriel = (n, mot) => `${nf.format(n)} ${mot}${n > 1 ? "s" : ""}`;
 async function pageAchats() {
   etat.modifie = false;
   const requete = new URLSearchParams(location.hash.split("?")[1] || "");
-  const a = (etat.achats ??= { magasin: prefs.lire("achatsMagasin", ""), etab: "", panier: new Map() });
+  const a = (etat.achats ??= { magasin: "", etab: "", panier: new Map() });
   Object.assign(a, { fournisseur: requete.get("fournisseur_id") || "", vue: "besoins", q: "", commande: null });
   a.panier.clear();
   if (requete.get("commande")) {
     a.commande = await api(`/api/commandes/${requete.get("commande")}`);
     Object.assign(a, { magasin: a.commande.magasin_id, etab: a.commande.etablissement_id, fournisseur: a.commande.fournisseur_id, vue: "catalogue" });
   } else if (a.fournisseur) a.vue = "catalogue";
-  // Magasin retenu la dernière fois, s'il existe encore ; sinon le premier qui reçoit des fournisseurs.
+  // Magasin demandé, sinon celui du lieu de travail.
   if (!a.commande) {
     const possibles = await api("/api/e/magasin?_livrable=oui&actif=true");
-    const voulu = requete.get("magasin_id") || a.magasin;
+    const voulu = requete.get("magasin_id") || (etat.lieu || {}).id;
+    a.etab = "";
     a.magasin = (possibles.find((m) => String(m.id) === String(voulu)) || possibles[0] || { id: "" }).id;
   }
   const fixe = a.commande;
@@ -44,7 +45,6 @@ async function pageAchats() {
     activerCombo($(".combo[data-col=ac-magasin]"), () => ({ actif: "true", _livrable: "oui" }), async (id) => {
       if (!id) return;
       a.magasin = id; a.etab = ""; a.panier.clear();
-      prefs.ecrire("achatsMagasin", id);
       await choisirEtablissementAchats();
       recharger();
     });

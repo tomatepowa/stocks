@@ -748,14 +748,17 @@ a.bouton.principal:hover { background: var(--accent-fonce); }
 .marque { display: inline-flex; align-items: center; gap: 8px; color: var(--fg); text-decoration: none; margin-right: 6px; }
 .marque-logo { width: 26px; height: 26px; border-radius: 8px; background: linear-gradient(135deg, #2b5f8a, #2e7d32); color: #fff;
   display: grid; place-items: center; font-weight: 800; font-size: 14px; }
-.marque-nom { display: flex; flex-direction: column; line-height: 1.05; font-weight: 750; font-size: 14px; }
-.marque-nom small { font-weight: 400; font-size: 10.5px; color: var(--fg-pale); max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .espaces { display: flex; align-items: stretch; height: 100%; }
 .espaces button { height: 100%; border: 0; border-radius: 0; background: transparent; padding: 0 11px; color: var(--fg-doux); font-weight: 550;
   box-shadow: inset 0 -3px 0 transparent; gap: 4px; }
 .espaces button:hover, .espaces button.ouvert { color: var(--fg); background: #f6f4ef; }
 .espaces button.actif { color: var(--fg); box-shadow: inset 0 -3px 0 var(--accent); }
-.espaces .chevron { font-size: 9px; color: var(--fg-pale); }
+/* Les étapes se suivent ; les référentiels et les réglages sont à côté du parcours. */
+.espaces .pas { position: relative; }
+.espaces .pas + .pas::before { content: "›"; position: absolute; left: -3px; top: 50%; transform: translateY(-54%); color: var(--trait-fort); font-size: 17px; }
+.espaces .pas + .hors-parcours { margin-left: 8px; border-left: 1px solid var(--trait); }
+.espaces .hors-parcours { font-weight: 400; }
+.lieu { width: 210px; min-height: 30px; padding: 3px 6px; font-weight: 600; background: var(--accent-fond); border-color: #c4d6e6; text-overflow: ellipsis; }
 .espaces .espace-tout { display: none; font-size: 16px; }
 .aller { height: 30px; min-width: 250px; margin-left: 8px; border: 1px solid var(--trait); border-radius: 999px; background: #f6f4ef;
   color: var(--fg-pale); justify-content: flex-start; gap: 8px; padding: 0 6px 0 12px; }
@@ -766,7 +769,8 @@ kbd { font: 600 10.5px var(--mono); color: var(--fg-doux); background: #fff; bor
 .date-ref span { white-space: nowrap; }
 #etat-serveur { display: inline-flex; align-items: center; gap: 5px; }
 #etat-serveur::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
-@media (max-width: 1250px) { .marque-nom small, .date-ref span, #etat-serveur { display: none; } .aller { min-width: 170px; } }
+@media (max-width: 1400px) { .date-ref { margin-right: 0; } #etat-serveur { display: none; } .aller { min-width: 170px; } }
+@media (max-width: 1300px) { .date-ref span { display: none; } }
 @media (max-width: 1060px) { .espaces button[data-groupe]:not(.espace-tout) { display: none; } .espaces .espace-tout { display: inline-flex; } }
 
 /* Panneau d'un espace : des tuiles, avec ce que contient chaque fichier. */
@@ -808,19 +812,33 @@ kbd { font: 600 10.5px var(--mono); color: var(--fg-doux); background: #fff; bor
 .pal-vide { padding: 8px 12px; margin: 0; font-size: 13px; }
 .pal-pied { display: flex; gap: 16px; padding: 6px 16px; border-top: 1px solid var(--trait); font-size: 11.5px; color: var(--fg-pale); background: #faf9f6; }
 
-/* Accueil */
-.accueil { max-width: 1180px; margin: 0 auto; }
-.accueil-tete { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 22px 0 18px; }
-.accueil-tete h1 { font-size: 26px; letter-spacing: -.01em; }
-.aller.grand { height: 46px; width: min(640px, 100%); font-size: 15px; background: #fff; box-shadow: 0 4px 16px rgba(31, 30, 28, .08); margin: 0; padding: 0 10px 0 18px; }
-.aller.grand .aller-texte { font-size: 15px; }
+/* Accueil : le parcours du produit, et ce qui attend à chaque étape */
+.accueil { max-width: 1400px; margin: 0 auto; }
+.accueil-titre { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+.accueil-titre h1 { font-size: 22px; }
+.accueil-titre span { color: var(--fg-doux); font-size: 15px; }
+.parcours { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 18px; margin-bottom: 18px; }
+.etape { position: relative; display: flex; flex-direction: column; background: #fff; border: 1px solid var(--trait); border-radius: 12px; padding: 12px; min-width: 0; }
+.etape:not(:last-child)::after { content: "›"; position: absolute; right: -15px; top: 8px; font-size: 22px; line-height: 1; color: var(--fg-pale); }
+.etape h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 15px; }
+.etape-no { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; }
+.etape-compteurs { flex: 1; display: flex; flex-direction: column; gap: 2px; margin: 0 -6px 10px; }
+.compteur { display: grid; grid-template-columns: 38px minmax(0, 1fr); align-items: baseline; gap: 8px; padding: 5px 6px; border-radius: 7px; color: var(--fg); text-decoration: none; }
+.compteur:hover { background: var(--accent-fond); }
+.compteur b { font-size: 20px; line-height: 1.1; text-align: right; font-variant-numeric: tabular-nums; }
+.compteur span { font-size: 13px; line-height: 1.25; }
+.compteur.alerte b { color: var(--alerte); }
+.compteur.rien, .compteur.attente { color: var(--fg-doux); }
+.compteur.rien b { font-weight: 400; }
+.etape-actions { display: grid; gap: 6px; }
+.etape-actions a.bouton { justify-content: center; padding: 0 6px; font-size: 13px; }
+.etape-actions a.premier { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.etape-actions a.premier:hover { background: var(--accent-fonce); }
+@media (max-width: 1060px) { .parcours { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); } .etape::after { display: none; } }
 .accueil-recents h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--fg-pale); margin: 6px 0; }
 .recents { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 6px; margin-bottom: 16px; }
 .recents .pal-ligne { background: #fff; border: 1px solid #e6e1d8; }
 .recents .pal-ligne:hover { border-color: var(--accent); }
-.accueil-plan { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
-.accueil-plan .plan-groupe { background: #fff; border: 1px solid #e6e1d8; border-radius: 14px; padding: 12px 12px 8px; }
-.accueil-plan .tuiles { grid-template-columns: 1fr; }
 
 /* ================================================================== Fiche : en-tête, sommaire, feuille par thèmes */
 .tete { padding: 8px 24px 0; box-shadow: 0 6px 12px -10px rgba(31, 30, 28, .25); border-bottom: 0;
@@ -982,3 +1000,4 @@ body.defile .sommaire { padding: 5px 0 6px; }
 .origine.local { color: #0b6b5c; background: #dcf1ec; }
 .sections:not(.lecture) .champ.redefini > label { color: #0b6b5c; font-weight: 600; }
 .sections:not(.lecture) .champ.redefini select, .sections:not(.lecture) .champ.redefini input:not([type=hidden]) { border-color: #6fbfae; }
+.vs-filtres .filtre { max-width: 165px; }

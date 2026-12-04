@@ -8,7 +8,8 @@
 </head>
 <body>
   <header class="barre">
-    <a class="marque" href="#" title="Accueil"><span class="marque-logo">S</span><span class="marque-nom">Stocks<small class="sous-titre">pharmacie et économat</small></span></a>
+    <a class="marque" href="#" title="Accueil"><span class="marque-logo">S</span></a>
+    <select id="lieu" class="lieu" title="Où je travaille : l'accueil, les listes et les saisies s'ouvrent sur ce lieu" hidden></select>
     <nav class="espaces" id="espaces" aria-label="Menu"></nav>
     <button type="button" class="aller" id="aller" title="Aller à un fichier, un outil ou une fiche (Ctrl+K)">
       <span class="aller-loupe">⌕</span><span class="aller-texte">Aller à… article, CIP, magasin</span><kbd>Ctrl K</kbd></button>
@@ -28,6 +29,7 @@
   <script src="vuestock.js"></script>
   <script src="achats.js"></script>
   <script src="reception.js"></script>
+  <script src="etapes.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

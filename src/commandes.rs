@@ -21,10 +21,10 @@ fn entier(params: &HashMap<String, String>, cle: &str) -> Option<i64> {
     params.get(cle).and_then(|v| v.trim().parse().ok())
 }
 
-/// `GET /api/achats?magasin_id=…&etablissement_id=…[&fournisseur_id=…][&q=…][&catalogue=oui]` : articles à
+/// `GET /api/achats?magasin_id=…&etablissement_id=…[&fournisseur_id=…][&q=…][&catalogue=oui][&compte=oui]` : articles à
 /// commander pour ce magasin et ceux qu'il remplit avec lui (frigo, coffre…). Sans `catalogue`, seulement ceux
 /// sous leur seuil. Chaque article vient avec son stock, ce qui est déjà en commande, ses sorties des 30
-/// derniers jours et les prix en vigueur de ses fournisseurs. Quantités en unités de stock.
+/// derniers jours et les prix en vigueur de ses fournisseurs. Quantités en unités de stock. `compte` : seulement leur nombre.
 pub async fn a_commander(
     State(etat): State<Arc<Etat>>,
     Query(params): Query<HashMap<String, String>>,
@@ -34,6 +34,7 @@ pub async fn a_commander(
     let fournisseur = entier(&params, "fournisseur_id");
     let q = params.get("q").map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
     let catalogue = params.get("catalogue").is_some_and(|v| v == "oui");
+    let limite: i64 = if params.get("compte").is_some_and(|v| v == "oui") { 0 } else { 500 };
     let c = etat.pool.get().await?;
     let t: String = c
         .query_one(
@@ -78,7 +79,7 @@ pub async fn a_commander(
                    and ($3::bigint is null or exists (select 1 from offre o where o.article_id = a.id and o.fournisseur_id = $3))
                    and ($4::text is null or concat_ws(' ', a.code, a.designation, a.dci, a.cip13, a.gtin,
                         (select string_agg(o.reference_fournisseur, ' ') from offre o where o.article_id = a.id)) ilike '%' || $4 || '%')),
-            choisies as (select * from lignes where $5 or besoin > 0 order by designation, id limit 500)
+            choisies as (select * from lignes where $5 or besoin > 0 order by designation, id limit $6)
             select json_build_object(
                 'total', (select count(*) from lignes where $5 or besoin > 0),
                 'lignes', (select coalesce(json_agg(json_build_object(
@@ -97,7 +98,7 @@ pub async fn a_commander(
                               and k.id = coalesce(o.conditionnement_id, conditionnement_defaut(o.article_id, $2, o.fournisseur_id, false))
                         where o.article_id = l.id))
                     order by l.designation, l.id), '[]') from choisies l))::text",
-            &[&magasin, &etab, &fournisseur, &q, &catalogue],
+            &[&magasin, &etab, &fournisseur, &q, &catalogue, &limite],
         )
         .await?
         .get(0);

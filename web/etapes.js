@@ -1,0 +1,207 @@
+// Le parcours du produit : lieu de travail (une pharmacie ou un économat), menu par étapes et accueil « À faire ».
+// Un compteur de l'accueil est le nombre de lignes de la liste qu'il ouvre : même adresse, mêmes filtres.
+"use strict";
+
+// ------------------------------------------------------------------ Lieu de travail
+
+/** Listes ouvertes d'office sur le lieu de travail (filtre « Lieu », à retirer d'un clic). */
+const LISTES_DU_LIEU = new Set(["commande", "stock", "mouvement", "article_magasin"]);
+
+/** Lieux de travail : les magasins livrés par les fournisseurs, regroupés comme pour les commandes (réserve,
+ *  frigo et coffre d'une même pharmacie font un seul lieu). `id` : magasin qui représente le lieu. */
+async function chargerLieux() {
+  const magasins = (await api("/api/e/magasin?_livrable=oui&actif=true")).sort((a, b) => a.id - b.id);
+  const lieux = new Map();
+  for (const m of magasins) {
+    const cle = [m.type, m.etablissement_id, m.pui_id].join("/");
+    if (!lieux.has(cle)) lieux.set(cle, { id: m.id, type: m.type, pui_id: m.pui_id, etablissement_id: m.etablissement_id,
+      site: decouper(m._l_etablissement_id)[1], pui: decouper(m._l_pui_id)[1], magasins: new Set() });
+    lieux.get(cle).magasins.add(m.id);
+  }
+  etat.lieux = [...lieux.values()];
+  for (const l of etat.lieux) {
+    const seul = etat.lieux.filter((x) => x.pui_id === l.pui_id).length === 1;
+    l.nom = l.type === "economat" ? `Économat ${l.site}` : seul ? l.pui : `${l.pui} (${l.site})`;
+  }
+  const voulu = prefs.lire("lieu", null);
+  etat.lieu = etat.lieux.find((l) => l.id === voulu) || etat.lieux[0] || null;
+}
+
+const lieuDuMagasin = (id) => (etat.lieux || []).find((l) => l.magasins.has(Number(id)));
+
+function dessinerLieu() {
+  const el = $("#lieu");
+  const options = (titre, type) => {
+    const l = etat.lieux.filter((x) => x.type === type).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+    return l.length ? `<optgroup label="${titre}">${l.map((x) => `<option value="${x.id}" ${x === etat.lieu ? "selected" : ""}>${esc(x.nom)}</option>`).join("")}</optgroup>` : "";
+  };
+  el.innerHTML = options("Pharmacies", "pui") + options("Économats", "economat");
+  el.hidden = !etat.lieu;
+  el.onchange = () => {
+    if (etat.modifie && !confirm("La saisie en cours n'est pas enregistrée. L'abandonner ?")) { el.value = etat.lieu.id; return; }
+    etat.modifie = false;
+    etat.lieu = etat.lieux.find((l) => String(l.id) === el.value);
+    prefs.ecrire("lieu", etat.lieu.id);
+    // Tout ce qui était réglé sur l'ancien lieu repart sur le nouveau.
+    for (const nom of Object.keys(etat.memo)) if (LISTES_DU_LIEU.has(nom) || etat.memo[nom].passage) delete etat.memo[nom];
+    etat.nav = { cle: null };
+    delete etat.achats; delete etat.reception; delete etat.registre; delete etat.adminPui; delete etat.vueStock;
+    // Une liste ou une commande de l'ancien lieu n'a plus de sens ici ; une fiche de référentiel, si.
+    const nom = location.hash.slice(1).split(/[/?]/)[0];
+    if (location.hash.includes("?") || nom === "reception" || LISTES_DU_LIEU.has(nom)) {
+      const but = `#${LISTES_DU_LIEU.has(nom) || nom === "reception" || nom === "achats" ? nom : ""}`;
+      if (location.hash !== but) { location.hash = but; return; }
+    }
+    router();
+  };
+}
+
+// ------------------------------------------------------------------ Listes ouvertes par une adresse (#fichier?filtre=…)
+
+/** Filtres qui ne sont pas des champs de la fiche : libellé de leur pastille. */
+const FILTRES_SPECIAUX = {
+  _lieu: (v) => `Lieu : ${(lieuDuMagasin(v) || {}).nom || v}`,
+  _attendue: (v) => (v === "retard" ? "Livraison en retard" : "À livrer"),
+  _peremption: (v) => (v === "perime" ? "Périmés" : `Périment dans les ${moisAlerte()} mois`),
+  _rupture: (v) => `En rupture : ${(lieuDuMagasin(v) || {}).nom || v}`,
+  _a_remplir: (v) => `À réapprovisionner par : ${(lieuDuMagasin(v) || {}).nom || v}`,
+  _depuis: () => "Ce mois-ci",
+};
+
+/** Filtres d'une liste ouverte par une adresse. Le lieu de travail s'ajoute, sauf « _lieu= » vide. */
+function filtresAdresse(nom, requete = "") {
+  const f = LISTES_DU_LIEU.has(nom) && etat.lieu ? { _lieu: String(etat.lieu.id) } : {};
+  Object.assign(f, Object.fromEntries(new URLSearchParams(requete)));
+  delete f.etape;
+  for (const k of Object.keys(f)) if (f[k] === "lieu") f[k] = etat.lieu ? String(etat.lieu.id) : "";
+  for (const k of Object.keys(f)) if (f[k] === "") delete f[k];
+  return f;
+}
+
+/** Filtres envoyés au serveur : les périodes relatives deviennent des dates (« Péremptions au » compris). */
+function parametresListe(filtres) {
+  const p = { ...filtres };
+  if (p._peremption) p._peremption = p._peremption === "perime" ? `..${dateReference()}` : `${dateReference()}..${limitePeremption()}`;
+  if (p._depuis) p._depuis = `${aujourdhuiIso().slice(0, 8)}01`;
+  return new URLSearchParams(p);
+}
+
+/** Règle les filtres d'une liste selon son adresse. Ceux qui viennent d'un lien ne durent que le temps d'y
+ *  travailler : gardés au retour d'une fiche, oubliés quand on rouvre la liste par le menu. */
+function preparerListe(nom, requete, ancien) {
+  if (location.hash === ancien && etat.memo[nom]) return;  // même page redessinée
+  if (requete) {
+    etat.memo[nom] = { filtres: filtresAdresse(nom, requete), q: "", tri: null, panneau: false, vu: true, passage: true,
+      etape: new URLSearchParams(requete).get("etape") };
+  } else if (etat.memo[nom] && etat.memo[nom].passage) {
+    const [avant, id] = (ancien || "").slice(1).split("?")[0].split("/");
+    if (avant !== nom || !id) delete etat.memo[nom];
+  }
+}
+
+// ------------------------------------------------------------------ Menu par étapes
+
+/** Étapes du parcours : ce qu'on y fait (fichiers et outils). Le reste va dans les référentiels ou les réglages. */
+const ETAPES = {
+  Commander: ["achats", "commande"],
+  Recevoir: ["reception", "attendues", "retour_fournisseur"],
+  Stocker: ["vue_stock", "stock", "lot", "mouvement", "transfert", "destruction", "article_magasin"],
+  Distribuer: ["sortie", "retour_service", "armoires", "distributions"],
+  "Contrôler": ["registre", "rappel", "admin_pui", "cessions", "valorisation"],
+};
+/** Référentiels : outils ajoutés à chaque rubrique, et fichiers changés de rubrique. */
+const OUTILS_REFERENTIELS = { Articles: ["codes", "import"], Fournisseurs: ["societes"], Structure: ["plan"] };
+const RUBRIQUES = { referentiel: "Articles", magasin_partage: "Structure" };
+const PREMIERS = ["article", "fournisseur", "etablissement"];
+// Fichiers sans entrée de menu : ils se gèrent depuis la fiche de leur parent (ex. : les sites qui utilisent
+// un référentiel, sur la fiche du référentiel).
+const HORS_MENU = new Set(["etablissement_referentiel", "commande_ligne"]);
+
+function groupesMenu() {
+  const entree = (nom) => (etat.entites[nom] ? etat.entites[nom] : entreeOutil(nom));
+  const groupes = new Map(Object.entries(ETAPES).map(([g, noms]) => [g, noms.map(entree)]));
+  const places = new Set([...Object.values(ETAPES).flat(), ...HORS_MENU]);
+  const reste = etat.ordre.filter((nom) => !places.has(nom)).map((nom) => etat.entites[nom]);
+  const rubrique = (e) => RUBRIQUES[e.nom] || (e.groupe === "Achats" ? "Fournisseurs" : e.groupe);
+  const fiches = reste.filter((e) => e.groupe !== "Paramètres");
+  const noms = [...new Set([...Object.keys(OUTILS_REFERENTIELS), ...fiches.map(rubrique)])];
+  groupes.set("Référentiels", noms.flatMap((r) => [
+    ...fiches.filter((e) => rubrique(e) === r).sort((a, b) => PREMIERS.includes(b.nom) - PREMIERS.includes(a.nom)),
+    ...(OUTILS_REFERENTIELS[r] || []).map(entreeOutil)].map((e) => ({ ...e, rubrique: r }))));
+  groupes.set("Réglages", [entreeOutil("parametres"), ...reste.filter((e) => e.groupe === "Paramètres")]);
+  return groupes;
+}
+
+// ------------------------------------------------------------------ Accueil : ce qui attend, étape par étape
+
+/** Pour chaque étape : des compteurs [libellé au singulier, au pluriel, adresse, à surveiller], puis des actions. */
+function travailDuLieu(l) {
+  const pui = l.type === "pui";
+  return {
+    Commander: {
+      compteurs: [["article à commander", "articles à commander", "#achats"],
+        ["commande à valider", "commandes à valider", "#commande?etape=Commander&statut=brouillon"]],
+      actions: [["Préparer des commandes", "#achats"]],
+    },
+    Recevoir: {
+      compteurs: [["livraison attendue", "livraisons attendues", "#commande?etape=Recevoir&_attendue=oui"],
+        ["livraison en retard", "livraisons en retard", "#commande?etape=Recevoir&_attendue=retard", true],
+        ["commande reçue en partie", "commandes reçues en partie", "#commande?etape=Recevoir&statut=partielle"]],
+      actions: [["Réceptionner un colis", "#reception"]],
+    },
+    Stocker: {
+      compteurs: [["article en rupture", "articles en rupture", `#article?etape=Stocker&_rupture=lieu`, true],
+        ["lot périmé à retirer", "lots périmés à retirer", "#stock?etape=Stocker&_peremption=perime", true],
+        ["lot bientôt périmé", "lots bientôt périmés", "#stock?etape=Stocker&_peremption=proche"]],
+      actions: [["Voir le stock", "#vue_stock"]],
+    },
+    Distribuer: {
+      compteurs: [["article à remettre dans les services", "articles à remettre dans les services",
+        `#article_magasin?etape=Distribuer&_lieu=&_a_remplir=lieu`]],
+      actions: [["Sortie vers un service", OUTILS.sortie[3]], ["Retour d'un service", OUTILS.retour_service[3]]],
+    },
+    "Contrôler": {
+      compteurs: [...(pui ? [["écart hors règle ce mois-ci", "écarts hors règle ce mois-ci", "#mouvement?etape=Contrôler&hors_regle=true&_depuis=mois", true]] : []),
+        ["cession ce mois-ci", "cessions ce mois-ci", "#mouvement?etape=Contrôler&cession=true&_depuis=mois"]],
+      actions: [pui ? ["Registre des stupéfiants", "#registre"] : ["Cessions à facturer", "#cessions"]],
+    },
+  };
+}
+
+async function compter(lien, l) {
+  const [nom, requete] = lien.slice(1).split("?");
+  if (nom === "achats") return Number((await api(`/api/achats?magasin_id=${l.id}&etablissement_id=${l.etablissement_id}&compte=oui`)).total);
+  const p = parametresListe(filtresAdresse(nom, requete));
+  p.set("limit", "0");
+  return (await apiListe(`/api/e/${nom}?${p}`)).total;
+}
+
+function pageAccueil() {
+  etat.fiche = null;
+  const l = etat.lieu, r = recents();
+  if (!l) {
+    $("#page").innerHTML = `<div class="accueil"><h1>${esc(parametre("nom_installation", "Stocks pharmacie et économat"))}</h1>
+      <p class="vide">Aucun magasin ne reçoit encore de fournisseurs : créez d'abord la <a href="#plan">structure</a> et ses <a href="#magasin">magasins</a>.</p></div>`;
+    return;
+  }
+  const travail = Object.entries(travailDuLieu(l));
+  $("#page").innerHTML = `<div class="accueil">
+    <div class="accueil-titre"><h1>À faire</h1><span>${esc(l.nom)}</span></div>
+    <div class="parcours">${travail.map(([etape, t], i) => `<section class="etape">
+      <h2><span class="etape-no">${i + 1}</span>${esc(etape)}</h2>
+      <div class="etape-compteurs">${t.compteurs.map(([, libelles, lien, surveiller]) => `<a class="compteur attente" href="${esc(lien)}" data-lien="${esc(lien)}"${surveiller ? " data-surveiller" : ""}>
+        <b>…</b><span>${esc(libelles)}</span></a>`).join("")}</div>
+      <div class="etape-actions">${t.actions.map(([lib, lien], j) => `<a class="bouton${j ? "" : " premier"}" href="${esc(lien)}">${esc(lib)}</a>`).join("")}</div>
+    </section>`).join("")}</div>
+    ${r.length ? `<div class="accueil-recents"><h3>Reprendre</h3><div class="recents">${r.slice(0, 8).map((x, i) => ligneFicheHtml(x.nom, x.id, x.etiquette, i)).join("")}</div></div>` : ""}</div>`;
+  for (const [singulier, libelles, lien] of travail.flatMap(([, t]) => t.compteurs)) {
+    const a = $$(".compteur").find((x) => x.dataset.lien === lien);
+    compter(lien, l).then((n) => {
+      $("b", a).textContent = nf.format(n);
+      $("span", a).textContent = n > 1 ? libelles : singulier;
+      a.classList.remove("attente");
+      a.classList.toggle("rien", !n);
+      a.classList.toggle("alerte", n > 0 && "surveiller" in a.dataset);
+    }).catch((err) => { $("b", a).textContent = "?"; a.title = err.message; });
+  }
+}

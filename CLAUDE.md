@@ -68,6 +68,7 @@ référentiels officiels dans [README.md](README.md).
 | `src/officiel.rs` | Référentiels officiels (ATC, LPP, UCD, CIP), recherche, vue unifiée des codes, sociétés |
 | `src/referentiels.rs` | Catalogues des centrales, comparaison et reprise champ par champ |
 | `web/app.js` | Cœur du front : menu, listes, fiches, combos, mouvements, onglets, impacts |
+| `web/etapes.js` | Parcours du produit : lieu de travail, menu par étapes, accueil « À faire », filtres par adresse |
 | `web/parametres.js`, `codes.js`, `plan.js`, `vuestock.js`, `reception.js` | Back-office, codes et scan GS1, plan de la structure, vue du stock, réception |
 | `web/achats.js` | Préparation des commandes, fiche commande, bon de commande |
 | `outils/groupe_test.py` | Groupe de cliniques de test, chargé par l'API (scénarios 1 et 2) |

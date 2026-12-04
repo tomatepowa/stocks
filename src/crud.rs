@@ -207,14 +207,16 @@ fn colonnes_derivees(e: &Entite) -> String {
 /// `_reception` (magasins) : magasins pouvant recevoir cet article d'un fournisseur.
 /// `_avec_stock` (magasins) : magasins ayant cet article en stock ; `_en_stock` (articles) : articles en
 /// stock dans ce magasin.
-/// En-tête `X-Total` : nombre de lignes sans la limite.
+/// `_lieu` : lignes d'une pharmacie ou d'un économat (magasins commandés ensemble) ; `_attendue`, `_peremption`,
+/// `_rupture`, `_a_remplir`, `_depuis` : travail en attente (accueil).
+/// En-tête `X-Total` : nombre de lignes sans la limite (`limit=0` : seulement ce nombre).
 pub async fn lister(
     State(etat): State<Arc<Etat>>,
     Path(nom): Path<String>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Response, Erreur> {
     let e = entite(&nom)?;
-    let limite = params.get("limit").and_then(|s| s.parse::<i64>().ok()).unwrap_or(5000).clamp(1, 5000);
+    let limite = params.get("limit").and_then(|s| s.parse::<i64>().ok()).unwrap_or(5000).clamp(0, 5000);
     let mut conds: Vec<String> = Vec::new();
     let mut vals: Vec<String> = Vec::new();
     if let Some(q) = params.get("q").filter(|q| !q.trim().is_empty()) {
@@ -248,6 +250,39 @@ pub async fn lister(
             ("_en_stock", "article") => Some(
                 "exists (select 1 from stock s where s.article_id = t.id and s.magasin_id = $::text::bigint and s.quantite > 0)",
             ),
+            ("_lieu", "commande" | "stock" | "article_magasin") => {
+                Some("t.magasin_id in (select magasins_commandes_ensemble($::text::bigint))")
+            }
+            ("_lieu", "mouvement") => Some(
+                "exists (select 1 from magasins_commandes_ensemble($::text::bigint) x(id)
+                          where x.id in (t.magasin_source_id, t.magasin_destination_id))",
+            ),
+            // Commandes à livrer (« oui ») ou dont la livraison est en retard (« retard »).
+            ("_attendue", "commande") => Some(
+                "(t.statut in ('validee', 'partielle') and ($::text <> 'retard' or t.livraison_prevue < current_date))",
+            ),
+            // « du..au » : péremption à partir du premier jour et avant le second, l'un ou l'autre facultatif.
+            ("_peremption", "stock") => Some(
+                "(t.quantite > 0 and t.peremption >= coalesce(nullif(split_part($::text, '..', 1), '')::date, '-infinity')
+                  and t.peremption < coalesce(nullif(split_part($::text, '..', 2), '')::date, 'infinity'))",
+            ),
+            // Articles suivis par un seuil dans ce lieu et dont il ne reste rien d'utilisable.
+            ("_rupture", "article") => Some(
+                "(t.actif and exists (select 1 from article_magasin am where am.article_id = t.id and am.actif
+                          and coalesce(am.point_commande, am.stock_mini) > 0
+                          and am.magasin_id in (select magasins_commandes_ensemble($::text::bigint)))
+                  and not exists (select 1 from stock s where s.article_id = t.id and s.quantite > 0
+                          and (s.peremption is null or s.peremption >= current_date)
+                          and s.magasin_id in (select magasins_commandes_ensemble($::text::bigint))))",
+            ),
+            // Articles sous leur seuil dans les armoires que ce lieu réapprovisionne.
+            ("_a_remplir", "article_magasin") => Some(
+                "(t.actif and exists (select 1 from magasin m where m.id = t.magasin_id and m.actif and m.type = 'service'
+                          and m.magasin_source_id in (select magasins_commandes_ensemble($::text::bigint)))
+                  and coalesce((select sum(s.quantite) from stock s where s.article_id = t.article_id and s.magasin_id = t.magasin_id
+                          and (s.peremption is null or s.peremption >= current_date)), 0) <= coalesce(t.point_commande, t.stock_mini))",
+            ),
+            ("_depuis", "mouvement") => Some("t.le >= $::text::date"),
             _ => None,
         };
         if let Some(modele) = filtre_special {

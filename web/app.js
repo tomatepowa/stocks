@@ -337,7 +337,8 @@ async function demarrer() {
     etat.natures = schema.natures;
     etat.roles = schema.roles_magasin;
     etat.parametres = schema.parametres;
-    $(".barre .sous-titre").textContent = parametre("nom_installation", "pharmacie et économat");
+    document.title = parametre("nom_installation", "Stocks pharmacie et économat");
+    await chargerLieux();
     $("#etat-serveur").textContent = "connecté";
     $("#etat-serveur").title = "Serveur connecté";
   } catch (err) {
@@ -346,6 +347,7 @@ async function demarrer() {
     return;
   }
   dessinerMenu();
+  dessinerLieu();
   activerDateReference();
   document.body.classList.toggle("nav-repliee", prefs.lire("navRepliee", false));
   $("#aller").addEventListener("click", ouvrirPalette);
@@ -365,7 +367,7 @@ async function demarrer() {
 
 // ------------------------------------------------------------------ Menu : espaces en haut, panneaux de tuiles
 
-/** Pages outils : nom → [titre, signe, ce qu'on y fait]. */
+/** Pages outils : nom → [titre, signe, ce qu'on y fait, adresse si ce n'est pas #nom]. */
 const OUTILS = {
   parametres: ["Back-office", "⚙", "Types de produits, réglages globaux, compteurs."],
   societes: ["Sociétés des référentiels", "◎", "Titulaires CIP et fabricants LPP, à reprendre comme fournisseurs."],
@@ -379,38 +381,17 @@ const OUTILS = {
   cessions: ["Cessions entre établissements", "⇄", "Transferts à facturer, valorisés au PUMP du cédant."],
   admin_pui: ["Administration de la PUI", "℞", "Contrôle des stupéfiants, magasins sécurisés, écarts."],
   import: ["Import de catalogues", "⇪", "Fichiers des centrales, colonne par colonne."],
+  attendues: ["Livraisons attendues", "◷", "Commandes validées qui restent à livrer.", "#commande?etape=Recevoir&_attendue=oui"],
+  retour_fournisseur: ["Retour au fournisseur", "↩", "Renvoyer un produit livré.", "#mouvement/nouveau?etape=Recevoir&type=retour_fournisseur"],
+  transfert: ["Transfert entre magasins", "⇆", "Réserve, frigo, armoires, autres sites.", "#mouvement/nouveau?etape=Stocker&type=transfert"],
+  destruction: ["Destruction", "✕", "Périmés, casse.", "#mouvement/nouveau?etape=Stocker&type=destruction"],
+  sortie: ["Sortie vers un service", "→", "Délivrer à une UF, au besoin pour un séjour.", "#mouvement/nouveau?etape=Distribuer&type=sortie"],
+  retour_service: ["Retour d'un service", "←", "Reprendre ce qu'une UF renvoie.", "#mouvement/nouveau?etape=Distribuer&type=retour_service"],
+  armoires: ["Armoires à remplir", "▥", "Articles sous leur seuil dans les services.", "#article_magasin?etape=Distribuer&_lieu=&_a_remplir=lieu"],
+  distributions: ["Sorties et retours", "≡", "Historique de la distribution.", "#mouvement?etape=Distribuer&circuit=distribution"],
 };
-const entreeOutil = (nom) => ({ nom, pluriel: OUTILS[nom][0], outil: true });
-// Fichiers sans entrée de menu : ils se gèrent depuis la fiche de leur parent (ex. : les sites qui utilisent
-// un référentiel, sur la fiche du référentiel).
-const HORS_MENU = new Set(["etablissement_referentiel", "commande_ligne"]);
-
-function groupesMenu() {
-  const groupes = new Map();
-  for (const nom of etat.ordre) {
-    if (HORS_MENU.has(nom)) continue;
-    const e = etat.entites[nom];
-    if (!groupes.has(e.groupe)) groupes.set(e.groupe, []);
-    groupes.get(e.groupe).push(e);
-  }
-  for (const [g, nom] of [["Structure", "etablissement"], ["Articles", "article"], ["Achats", "fournisseur"], ["Stock", "stock"]]) {
-    const l = groupes.get(g), i = l ? l.findIndex((e) => e.nom === nom) : -1;
-    if (i > 0) l.unshift(...l.splice(i, 1));
-  }
-  if (groupes.has("Stock")) groupes.get("Stock").splice(1, 0, entreeOutil("reception"));
-  if (groupes.has("Achats")) {
-    const l = groupes.get("Achats");
-    l.unshift(entreeOutil("achats"), ...l.splice(l.findIndex((e) => e.nom === "commande"), 1), entreeOutil("reception"));
-    l.push(entreeOutil("societes"));
-  }
-  groupes.set("Outils", ["vue_stock", "plan", "registre", "rappel", "codes", "cessions", "admin_pui", "import"].map(entreeOutil));
-  if (groupes.has("Paramètres")) {
-    const p = groupes.get("Paramètres");
-    groupes.delete("Paramètres");
-    groupes.set("Paramètres", [entreeOutil("parametres"), ...p]);
-  }
-  return groupes;
-}
+const entreeOutil = (nom) => ({ nom, pluriel: OUTILS[nom][0], outil: true, lien: OUTILS[nom][3] });
+const lienEntree = (e) => esc(e.lien || `#${e.nom}`);
 
 /** Toutes les destinations du menu, à plat (pour la recherche). */
 const destinations = () => [...etat.groupes].flatMap(([g, l]) => l.map((e) => ({ ...e, groupe: g })));
@@ -418,19 +399,22 @@ const descDestination = (e) => (e.outil ? OUTILS[e.nom][2] : description(e) || "
 
 function tuileHtml(e) {
   const signe = e.outil ? `<span class="pastille-fichier outil">${esc(OUTILS[e.nom][1])}</span>` : pastille(e, "petite");
-  return `<a class="tuile${e.nom === etat.nomCourant ? " actif" : ""}" href="#${e.nom}" style="--teinte: ${e.outil ? "#6b6862" : teinte(e)}">
+  return `<a class="tuile${e.nom === etat.nomCourant ? " actif" : ""}" href="${lienEntree(e)}" style="--teinte: ${e.outil ? "#6b6862" : teinte(e)}">
     ${signe}<span class="tuile-texte"><b>${esc(e.pluriel)}</b><small>${esc(descDestination(e))}</small></span></a>`;
 }
 
 function plansHtml(liste) {
-  return liste.map(([g, entrees]) => `<section class="plan-groupe"><h3>${esc(g)}</h3>
+  // Les référentiels se lisent par rubrique (articles, fournisseurs, structure).
+  const blocs = liste.flatMap(([g, entrees]) => (entrees.some((e) => e.rubrique)
+    ? [...new Set(entrees.map((e) => e.rubrique))].map((r) => [r, entrees.filter((e) => e.rubrique === r)]) : [[g, entrees]]));
+  return blocs.map(([g, entrees]) => `<section class="plan-groupe"><h3>${esc(g)}</h3>
     <div class="tuiles">${entrees.map(tuileHtml).join("")}</div></section>`).join("");
 }
 
 function dessinerMenu() {
   etat.groupes = groupesMenu();
   $("#espaces").innerHTML = `<button type="button" class="espace-tout" data-groupe="*" title="Tout le menu">☰</button>`
-    + [...etat.groupes.keys()].map((g) => `<button type="button" data-groupe="${esc(g)}">${esc(g)}<span class="chevron">▾</span></button>`).join("");
+    + [...etat.groupes.keys()].map((g) => `<button type="button" data-groupe="${esc(g)}" class="${ETAPES[g] ? "pas" : "hors-parcours"}">${esc(g)}</button>`).join("");
   for (const b of $$("#espaces button")) {
     b.addEventListener("click", () => (etat.panneau === b.dataset.groupe ? fermerPanneau() : ouvrirPanneau(b.dataset.groupe)));
     // Panneau déjà ouvert : survoler un autre espace l'affiche (comme une barre de menus).
@@ -442,7 +426,7 @@ function ouvrirPanneau(g) {
   const p = $("#panneau-menu");
   etat.panneau = g;
   const liste = g === "*" ? [...etat.groupes] : [[g, etat.groupes.get(g)]];
-  p.className = `panneau-menu${g === "*" ? " tout" : ""}`;
+  p.className = `panneau-menu${g === "*" || liste[0][1].some((e) => e.rubrique) ? " tout" : ""}`;
   p.innerHTML = `<div class="panneau-dedans">${plansHtml(liste)}
     <div class="panneau-pied"><button type="button" class="lien-aller">⌕ Chercher une fiche ou une page… <kbd>Ctrl K</kbd></button></div></div>`;
   p.hidden = false;
@@ -457,10 +441,11 @@ function fermerPanneau() {
   for (const b of $$("#espaces button")) b.classList.remove("ouvert");
 }
 
-function marquerMenu(nom) {
+/** Étape en cours : celle du lien suivi, sinon celle où la page est rangée. */
+function marquerMenu(nom, etape) {
   etat.nomCourant = nom;
-  const g = nom && [...(etat.groupes || [])].find(([, l]) => l.some((e) => e.nom === nom));
-  for (const b of $$("#espaces button")) b.classList.toggle("actif", !!g && b.dataset.groupe === g[0]);
+  const g = etape || (nom && ([...(etat.groupes || [])].find(([, l]) => l.some((e) => e.nom === nom)) || [])[0]);
+  for (const b of $$("#espaces button")) b.classList.toggle("actif", !!g && b.dataset.groupe === g);
 }
 
 // ------------------------------------------------------------------ Fiches récentes et « Aller à… »
@@ -508,7 +493,7 @@ function ouvrirPalette() {
     res.innerHTML = html || `<p class="vide pal-vide">Rien trouvé.</p>`;
     courant = 0; marquer();
   };
-  const pageHtml = (e) => (i) => `<a class="pal-ligne" href="#${e.nom}" data-i="${i}">${e.outil
+  const pageHtml = (e) => (i) => `<a class="pal-ligne" href="${lienEntree(e)}" data-i="${i}">${e.outil
     ? `<span class="pastille-fichier petite outil">${esc(OUTILS[e.nom][1])}</span>` : pastille(e, "petite")}
     <span class="pal-texte"><b>${esc(e.pluriel)}</b><small>${esc(e.groupe)} · ${esc(descDestination(e))}</small></span></a>`;
   const chercher = async () => {
@@ -538,19 +523,7 @@ function ouvrirPalette() {
   chercher();
 }
 
-// ------------------------------------------------------------------ Accueil
-
-function pageAccueil() {
-  etat.fiche = null;
-  const r = recents();
-  $("#page").innerHTML = `<div class="accueil">
-    <div class="accueil-tete"><h1>${esc(parametre("nom_installation", "Stocks pharmacie et économat"))}</h1>
-      <button type="button" class="aller grand" id="accueil-aller"><span class="aller-loupe">⌕</span>
-        <span class="aller-texte">Aller à un article, un code CIP, un magasin, une page…</span><kbd>Ctrl K</kbd></button></div>
-    ${r.length ? `<div class="accueil-recents"><h3>Reprendre</h3><div class="recents">${r.slice(0, 8).map((x, i) => ligneFicheHtml(x.nom, x.id, x.etiquette, i)).join("")}</div></div>` : ""}
-    <div class="accueil-plan">${plansHtml([...etat.groupes])}</div></div>`;
-  $("#accueil-aller").addEventListener("click", ouvrirPalette);
-}
+// ------------------------------------------------------------------ Clavier et adresses
 
 function raccourcis(ev) {
   const form = $("#formulaire");
@@ -601,12 +574,15 @@ function router() {
   }
   const e = etat.entites[nom];
   if (!e) return;
-  marquerMenu(nom);
+  const initiales = Object.fromEntries(new URLSearchParams(requete || ""));
+  delete initiales.etape;
+  if (!id) preparerListe(nom, requete, ancien);
+  marquerMenu(nom, new URLSearchParams(requete || "").get("etape") || (etat.memo[nom] || {}).etape);
   if (etat.courant !== e) etat.nav = { cle: null };
   etat.courant = e;
   window.scrollTo(0, 0);
   if (!id) pageListe();
-  else if (id === "nouveau") pageFiche(null, Object.fromEntries(new URLSearchParams(requete || "")));
+  else if (id === "nouveau") pageFiche(null, initiales);
   else pageFiche(Number(id));
 }
 
@@ -620,7 +596,7 @@ function decouper(etiq) {
 
 // Filtres : toutes les listes de choix, tous les liens et toutes les cases du fichier.
 const filtrables = (e) => e.champs.filter((c) => ["ref", "choix", "booleen"].includes(c.genre));
-const memo = (e) => (etat.memo[e.nom] ??= { filtres: {}, q: "", tri: null, panneau: false });
+const memo = (e) => (etat.memo[e.nom] ??= { filtres: filtresAdresse(e.nom), q: "", tri: null, panneau: false });
 const optionsFiltre = (c) => (c.genre === "booleen" ? [["true", "Oui"], ["false", "Non"]] : c.extra);
 
 async function filtresHtml(e, m) {
@@ -648,6 +624,9 @@ async function dessinerPucesFiltres() {
   let html = "";
   for (const [col, v] of Object.entries(m.filtres)) {
     const c = e.champs.find((x) => x.col === col);
+    if (FILTRES_SPECIAUX[col]) {
+      html += `<span class="puce-filtre">${esc(FILTRES_SPECIAUX[col](v))}<button type="button" data-retirer="${col}" title="Retirer ce filtre">✕</button></span>`;
+    }
     if (!c || col === "circuit") continue;  // le circuit a ses onglets
     const lib = c.genre === "ref" ? await etiquette(c.extra, v) : afficher(c, c.genre === "booleen" ? v === "true" : v) || (v === "false" ? "Non" : v);
     html += `<span class="puce-filtre"><span>${esc(c.libelle)} :</span> ${esc(lib)}<button type="button" data-retirer="${col}" title="Retirer ce filtre">✕</button></span>`;
@@ -717,7 +696,7 @@ async function pageListe() {
     activerCombo(div, () => ({}), (valeur) => appliquerFiltre(col, valeur, div));
   }
   if ($("#nouveau")) $("#nouveau").addEventListener("click", () => {
-    const f = { ...m.filtres };
+    const f = Object.fromEntries(Object.entries(m.filtres).filter(([k]) => !k.startsWith("_")));
     // Un circuit n'est pas un champ saisi : il propose le type de mouvement le plus courant.
     if (f.circuit) {
       if (!f.type) f.type = { approvisionnement: "reception", distribution: "sortie" }[f.circuit];
@@ -734,7 +713,7 @@ async function pageListe() {
 
 async function chargerListe() {
   const e = etat.courant, m = memo(e);
-  const p = new URLSearchParams(m.filtres);
+  const p = parametresListe(m.filtres);
   if (m.q.trim()) p.set("q", m.q.trim());
   let lignes, total;
   try { ({ lignes, total } = await apiListe(`/api/e/${e.nom}?${p}`)); }
@@ -867,7 +846,7 @@ async function dessinerNavigation() {
   const cle = JSON.stringify([e.nom, m.filtres, m.q]);
   const nav = $("#navigation");
   if (etat.nav.cle !== cle) {
-    const p = new URLSearchParams(m.filtres);
+    const p = parametresListe(m.filtres);
     if (m.q.trim()) p.set("q", m.q.trim());
     p.set("limit", "2000");
     let r;
@@ -2368,7 +2347,7 @@ async function afficherStructure(vue) {
 async function pageAdminPui() {
   const puis = await api("/api/e/pui");
   if (!puis.length) { $("#page").innerHTML = `<h1>Administration de la PUI</h1><p class="vide">Aucune PUI.</p>`; return; }
-  const pui = puis.find((p) => String(p.id) === String(etat.adminPui)) || puis[0];
+  const pui = puis.find((p) => String(p.id) === String(etat.adminPui || (etat.lieu && etat.lieu.pui_id))) || puis[0];
   etat.adminPui = pui.id;
   const magasins = await api(`/api/e/magasin?pui_id=${pui.id}&limit=2000`);
   const ici = new Set(magasins.map((m) => m.id));
@@ -2437,7 +2416,7 @@ async function pageAdminPui() {
 async function pageRegistre() {
   const r = (etat.registre ??= {});
   const [puis, etabs] = await Promise.all([api("/api/e/pui"), api("/api/e/etablissement?actif=true")]);
-  if (!r.pui && !r.magasin && !r.etab && puis.length) r.pui = String(puis[0].id);
+  if (!r.pui && !r.magasin && !r.etab && puis.length) r.pui = String((etat.lieu && etat.lieu.pui_id) || puis[0].id);
   const auj = new Date();
   r.mois ??= `${auj.getFullYear()}-${String(auj.getMonth() + 1).padStart(2, "0")}`;
   $("#page").innerHTML = `
