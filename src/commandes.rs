@@ -94,7 +94,7 @@ pub async fn a_commander(
                     'offres', (select coalesce(json_agg(json_build_object(
                             'fournisseur_id', o.fournisseur_id, 'fournisseur', f.raison_sociale,
                             'minimum', f.minimum_commande, 'franco', f.franco_port,
-                            'reference', o.reference_fournisseur, 'prix', o.prix_unitaire_ht,
+                            'reference', o.reference_fournisseur, 'prix', o.prix_unitaire_ht, 'tarif_id', o.id, 'tarif_commun', o.etablissement_id is null,
                             'conditionnement_id', k.id, 'conditionnement', k.libelle, 'contenance', coalesce(k.quantite, 1))
                             order by o.rang, f.raison_sociale), '[]')
                          from offre o join fournisseur f on f.id = o.fournisseur_id
@@ -227,7 +227,7 @@ const COMMANDE_JSON: &str = "json_build_object(
             'reference', l.reference_fournisseur, 'cip13', a.cip13,
             'conditionnement_id', l.conditionnement_id, 'conditionnement', k.libelle, 'contenance', l.contenance,
             'nombre', l.nombre, 'quantite', l.quantite, 'prix_unitaire', l.prix_unitaire,
-            'tarif', (select p.prix_unitaire_ht from prix_en_vigueur(l.article_id, c.fournisseur_id, c.etablissement_id) p),
+            'tarif', t.prix_unitaire_ht, 'tarif_id', t.id, 'tarif_commun', t.etablissement_id is null,
             'stupefiant', coalesce(a.liste in ('stupefiant', 'assimile_stupefiant'), false),
             'recu', commande_recu(l.id), 'reste', commande_reste(l), 'soldee', l.soldee,
             'valeur_recue', (select sum(v.quantite * v.prix_unitaire) / sum(v.quantite) from mouvement v where v.commande_ligne_id = l.id and v.type = 'reception'),
@@ -236,7 +236,9 @@ const COMMANDE_JSON: &str = "json_build_object(
             'peremption', tracabilite_effective(a.id, c.etablissement_id, 'peremption_entree'))
             order by a.designation, l.id), '[]')
         from commande_ligne l join article a on a.id = l.article_id
-        left join conditionnement k on k.id = l.conditionnement_id where l.commande_id = c.id))";
+        left join conditionnement k on k.id = l.conditionnement_id
+        left join lateral prix_en_vigueur(l.article_id, c.fournisseur_id, c.etablissement_id) t on true
+        where l.commande_id = c.id))";
 
 /// `GET /api/commandes/{id}` : la commande avec ses lignes, ce qui est reçu et ce qui reste à livrer.
 pub async fn detail(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
