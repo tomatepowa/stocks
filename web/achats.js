@@ -210,7 +210,10 @@ async function creerCommandes(valider) {
   $("#ac-liste").innerHTML = `<div class="prix-connus"><div class="prix-connus-tete"><strong>${faites.length} commandes ${valider ? "validées" : "en préparation"}</strong></div>
     <table><thead><tr><th>Commande</th><th>Fournisseur</th><th class="num">Lignes</th><th class="num">Montant HT</th><th></th></tr></thead><tbody>
     ${faites.map((c) => `<tr><td><a href="#commande/${c.id}">${esc(c.code)}</a></td><td>${esc(c.fournisseur)}</td><td class="num">${c.lignes}</td>
-      <td class="num">${euros(c.montant)}</td><td>${valider ? `<a href="#bon_commande/${c.id}">Bon de commande</a>` : ""}</td></tr>`).join("")}</tbody></table></div>`;
+      <td class="num">${euros(c.montant)}</td><td>${valider ? `<a href="#bon_commande/${c.id}">Bon de commande</a>` : ""}</td></tr>`).join("")}</tbody></table>
+    <div class="suite"><span>${valider ? "Bons à envoyer aux fournisseurs, puis :" : "À relire, puis à valider :"}</span>${valider
+      ? `<a class="bouton" href="${esc(OUTILS.attendues[3])}">Livraisons attendues</a>`
+      : `<a class="bouton" href="#commande?etape=Commander&amp;statut=brouillon">Commandes à valider</a>`}</div></div>`;
 }
 
 // ------------------------------------------------------------------ Fiche d'une commande
@@ -222,24 +225,53 @@ const ACTIONS_COMMANDE = {
   annuler: ["Annuler la commande", "Annuler cette commande ? Elle ne pourra pas être rouverte."],
 };
 
+/** Étape en cours d'une commande, parmi : préparation, commandée, livraison, terminée (4 : tout est fait). */
+const ETAPE_COMMANDE = { brouillon: 0, validee: 2, partielle: 2, terminee: 4 };
+const commandeAttendue = (c) => ["validee", "partielle"].includes(c.statut);
+const commandeEnRetard = (c) => commandeAttendue(c) && !!c.livraison_prevue && c.livraison_prevue < aujourdhuiIso();
+const resteALivrer = (c) => c.lignes.filter((l) => Number(l.reste) > 0).length;
+
+/** Frise d'une commande : où elle en est, et quand. */
+function friseCommande(c) {
+  const ici = ETAPE_COMMANDE[c.statut], retard = commandeEnRetard(c), derniere = c.receptions[c.receptions.length - 1];
+  const solde = c.lignes.some((l) => l.soldee && Number(l.recu) < Number(l.quantite));
+  const livraison = c.statut === "partielle" ? `reste ${pluriel(resteALivrer(c), "article")}${retard ? ", en retard" : ""}`
+    : c.statut === "terminee" ? (derniere ? `reçue le ${dateFr(derniere.le)}` : "rien reçu")
+    : c.livraison_prevue ? `${retard ? "en retard, " : ""}prévue le ${dateFr(c.livraison_prevue)}` : "";
+  const etapes = c.statut === "annulee"
+    ? [["En préparation", dateFr(c.cree_le), "fait"], ...(c.validee_le ? [["Commandée", dateFr(c.validee_le), "fait"]] : []), ["Annulée", "", "alerte"]]
+    : [["En préparation", dateFr(c.cree_le)], ["Commandée", dateFr(c.validee_le)], ["Livraison", livraison], ["Terminée", solde && c.statut === "terminee" ? "reste soldé" : ""]]
+      .map(([nom, detail], i) => [nom, detail, i < ici ? "fait" : i > ici ? "" : retard ? "cours retard" : "cours"]);
+  return `<ol class="frise">${etapes.map(([nom, detail, classe]) => `<li class="${classe}"${classe.startsWith("cours") ? ` aria-current="step"` : ""}>
+    <b>${nom}</b><span>${detail}</span></li>`).join("")}</ol>`;
+}
+
+/** La même en tout petit, pour les listes. */
+function avancementCommande(l) {
+  const ici = ETAPE_COMMANDE[l.statut], retard = commandeEnRetard(l);
+  return `${ici === undefined ? "" : `<span class="frise-mini${retard ? " retard" : ""}" aria-hidden="true">${[0, 1, 2, 3].map((i) =>
+    `<i class="${i < ici ? "fait" : i === ici ? "cours" : ""}"></i>`).join("")}</span>`}${esc(choixLibelle("commande", "statut", l.statut))}${retard ? ` <span class="badge petit alerte">en retard</span>` : ""}`;
+}
+
 /** Lignes et actions de la commande, en tête de sa fiche. */
 async function dessinerCommande(id) {
   const zone = $("#bloc-commande");
   const c = await api(`/api/commandes/${id}`);
   if (!zone || !zone.isConnected) return;
-  const prepa = c.statut === "brouillon", attendue = ["validee", "partielle"].includes(c.statut);
+  const prepa = c.statut === "brouillon", attendue = commandeAttendue(c);
   const bouton = (a, classe = "") => `<button type="button" class="${classe}" data-action="${a}">${ACTIONS_COMMANDE[a][0]}</button>`;
   const recu = c.lignes.some((l) => Number(l.recu) > 0);
   const total = c.lignes.reduce((n, l) => n + l.quantite * l.prix_unitaire, 0);
   const unites = (l, q) => nf.format(+(Number(q) / Number(l.contenance)).toFixed(2));
   const ecart = (l) => l.valeur_recue !== null && l.prix_unitaire !== null && Math.abs(l.valeur_recue - l.prix_unitaire) > 0.0001;
-  zone.innerHTML = `<div class="prix-connus-tete cd-tete"><span class="badge ${{ partielle: "attention", annulee: "alerte" }[c.statut] || ""}">${esc(choixLibelle("commande", "statut", c.statut))}</span>
+  zone.innerHTML = `${friseCommande(c)}<div class="prix-connus-tete cd-tete">
       <strong>${pluriel(c.lignes.length, "article")} · ${euros(total)} HT</strong><span class="espace"></span>
-      ${prepa ? `<a class="bouton" href="#achats?commande=${c.id}">＋ Ajouter des articles</a>${c.lignes.length ? bouton("valider", "principal") : ""}` : ""}
-      ${attendue && !recu ? bouton("annuler", "discret") + bouton("reprendre") : ""}
-      ${attendue && recu ? bouton("solder") : ""}
+      ${prepa ? `<a class="bouton${c.lignes.length ? "" : " principal"}" href="#achats?commande=${c.id}">＋ Ajouter des articles</a>${c.lignes.length ? bouton("valider", "principal") : ""}` : ""}
+      ${attendue && !recu ? bouton("annuler", "discret") + bouton("reprendre", "discret") : ""}
+      ${attendue && recu ? bouton("solder", "discret") : ""}
       ${prepa || c.statut === "annulee" ? "" : `<a class="bouton" href="#bon_commande/${c.id}">Bon de commande</a>`}
-      ${attendue ? `<a class="bouton principal" href="#reception/${c.id}">Réceptionner</a>` : ""}</div>
+      ${attendue ? `<a class="bouton principal" href="#reception/${c.id}">${recu ? "Réceptionner le reste" : "Réceptionner"}</a>` : ""}</div>
+    ${c.receptions.length ? `<div class="cd-receptions">Reçu : ${c.receptions.map((r) => `<span>${dateFr(r.le)}${r.document ? `, BL ${esc(r.document)}` : ""} (${pluriel(r.articles, "article")})</span>`).join("")}</div>` : ""}
     ${c.lignes.length ? `<table class="cd-lignes"><thead><tr><th>Article</th><th>Conditionnement</th><th class="num">Commandé</th>${prepa ? "" : `<th class="num">Reçu</th><th class="num">Reste</th>`}
       <th class="num">Prix HT</th><th class="num">Montant HT</th>${prepa ? "<th></th>" : ""}</tr></thead><tbody>${c.lignes.map((l) => `<tr data-ligne="${l.id}">
       <td><a href="#article/${l.article_id}"><b class="cell-code">${esc(l.code)}</b> ${esc(l.designation)}</a>${l.reference ? ` <span class="discret">réf. ${esc(l.reference)}</span>` : ""}</td>

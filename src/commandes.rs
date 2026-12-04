@@ -200,7 +200,12 @@ pub async fn creer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> R
 
 /// Une commande et ses lignes (alias `c` : commande), pour la fiche, le bon imprimé et la réception.
 const COMMANDE_JSON: &str = "json_build_object(
-    'id', c.id, 'code', c.code, 'statut', c.statut, 'validee_le', c.validee_le, 'livraison_prevue', c.livraison_prevue,
+    'id', c.id, 'code', c.code, 'statut', c.statut, 'cree_le', c.cree_le, 'validee_le', c.validee_le,
+    'receptions', (select coalesce(json_agg(r order by r.le, r.document), '[]') from (
+            select v.le::date as le, v.document, count(distinct v.article_id) as articles
+              from mouvement v join commande_ligne l on l.id = v.commande_ligne_id
+             where l.commande_id = c.id and v.type = 'reception' group by 1, 2) r),
+    'livraison_prevue', c.livraison_prevue,
     'reference_externe', c.reference_externe, 'observations', c.observations,
     'fournisseur_id', c.fournisseur_id,
     'fournisseur', (select row_to_json(f) from fournisseur f where f.id = c.fournisseur_id),

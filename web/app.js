@@ -768,6 +768,7 @@ function prixUnite(c, l) {
 function celluleHtml(c, l) {
   const pu = prixUnite(c, l);
   if (pu) return esc(pu);
+  if (c.col === "statut" && "validee_le" in l) return avancementCommande(l);
   const v = afficher(c, l[c.col], l[`_l_${c.col}`]);
   if (c.genre !== "ref" || !v) return esc(v);
   const [code, lib] = decouper(v);
@@ -1081,7 +1082,7 @@ async function pageFiche(id, valeursInitiales = {}) {
           <button type="button" class="discret icone" id="suivant" title="Fiche suivante (Alt+↓)">›</button></div>`}
         ${extra}
         ${etat.lectureSeule ? `<span class="compte">${e.mode === "lecture" ? "Calculé par la base" : "Enregistré : ne se modifie pas"}</span>`
-          : `${nouveau ? "" : `<button type="button" class="principal" id="modifier" title="Modifier la fiche (F2 ou double-clic sur un champ)">Modifier</button>
+          : `${nouveau ? "" : `<button type="button" class="${e.nom === "commande" ? "" : "principal"}" id="modifier" title="Modifier la fiche (F2 ou double-clic sur un champ)">Modifier</button>
              <button type="button" id="annuler" hidden>Annuler</button>`}
              <button type="submit" form="formulaire" class="principal" id="enregistrer" title="Enregistrer (Ctrl+S)"${nouveau ? "" : " hidden"}>Enregistrer</button>`}
         ${nouveau || etat.lectureSeule ? "" : `<details class="plus-actions"><summary title="Autres actions">⋯</summary>

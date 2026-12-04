@@ -1001,3 +1001,25 @@ body.defile .sommaire { padding: 5px 0 6px; }
 .sections:not(.lecture) .champ.redefini > label { color: #0b6b5c; font-weight: 600; }
 .sections:not(.lecture) .champ.redefini select, .sections:not(.lecture) .champ.redefini input:not([type=hidden]) { border-color: #6fbfae; }
 .vs-filtres .filtre { max-width: 165px; }
+
+/* Frise d'avancement : étapes faites, en cours, à venir */
+.frise { display: flex; list-style: none; margin: 0; padding: 2px 0 10px; }
+.frise li { flex: 1; position: relative; padding: 0 10px 0 24px; color: var(--fg-doux); min-width: 0; }
+.frise li::before { content: ""; position: absolute; left: 0; top: 1px; box-sizing: border-box; width: 18px; height: 18px; border-radius: 50%; background: #fff;
+  border: 2px solid var(--trait-fort); display: grid; place-items: center; font-size: 10px; font-weight: 700; line-height: 1; color: #fff; z-index: 1; }
+.frise li:not(:last-child)::after { content: ""; position: absolute; left: 16px; right: 0; top: 9px; height: 2px; background: var(--trait); }
+.frise b { display: inline-block; position: relative; z-index: 1; background: var(--fond); padding-right: 8px; font-size: 13.5px; font-weight: 550; line-height: 20px; }
+.frise span { display: block; font-size: 12px; line-height: 1.3; }
+.frise .fait::before { content: "✓"; background: var(--ok); border-color: var(--ok); }
+.frise .fait::after { background: var(--ok) !important; }
+.frise .cours b { color: var(--accent); font-weight: 700; }
+.frise .cours::before { border-color: var(--accent); background: var(--accent); box-shadow: 0 0 0 3px var(--accent-fond); }
+.frise .retard b, .frise .retard span, .frise .alerte b { color: var(--alerte); }
+.frise .retard::before, .frise .alerte::before { border-color: var(--alerte); background: var(--alerte); box-shadow: none; }
+.frise-mini { display: inline-flex; gap: 2px; margin-right: 7px; vertical-align: middle; }
+.frise-mini i { width: 11px; height: 5px; border-radius: 3px; background: var(--trait); }
+.frise-mini .fait { background: var(--ok); }
+.frise-mini .cours { background: var(--accent); }
+.frise-mini.retard .cours { background: var(--alerte); }
+.cd-receptions { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 0 0 8px; font-size: 12.5px; color: var(--fg-doux); }
+.suite { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; }

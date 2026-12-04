@@ -405,8 +405,10 @@ async function enregistrerReception(form) {
       <table><thead><tr><th>Mouvement</th><th>Article</th><th>Magasin</th><th>Lot</th><th>Péremption</th><th class="num">Quantité</th><th class="num">Prix unitaire HT</th></tr></thead><tbody>
       ${faits.map((m) => `<tr><td><a href="#mouvement/${m.id}">n° ${m.id}</a></td><td>${esc(m._article)}</td><td>${esc(m._magasin || "")}</td><td>${esc(m.lot || "")}</td>
         <td>${m.peremption ? afficher({ genre: "date" }, m.peremption) : ""}</td><td class="num">${nf.format(Number(m.quantite))}</td>
-        <td class="num">${m.prix_unitaire !== null ? nf.format(Number(m.prix_unitaire)) : ""}</td></tr>`).join("")}</tbody></table></div>`;
+        <td class="num">${m.prix_unitaire !== null ? nf.format(Number(m.prix_unitaire)) : ""}</td></tr>`).join("")}</tbody></table>
+      <div class="suite" id="rc-suite"></div></div>`;
     zone.innerHTML = "";
+    dessinerSuiteReception(form, servies);
     // Colis suivant : même magasin et même fournisseur, nouveau BL.
     $("tbody", form).innerHTML = "";
     form.elements.document.value = "";
@@ -526,4 +528,28 @@ async function scannerCommande(form, a, lu, dire) {
   }
   if (lu.peremption && !champ(tr, "peremption").value) champ(tr, "peremption").value = lu.peremption;
   return { tr };
+}
+
+/** Après un colis : la livraison suivante du même lieu (la plus en retard d'abord) et les armoires à remplir. */
+async function dessinerSuiteReception(form, servies) {
+  const lieu = lieuDuMagasin(form.elements.magasin_destination_id.value), faites = new Set(servies.map((c) => c.id));
+  const restent = form._attendues.filter((c) => !faites.has(c.id) && (!lieu || lieu.magasins.has(c.magasin_id)))
+    .sort((a, b) => (a.livraison_prevue || "9999").localeCompare(b.livraison_prevue || "9999"));
+  const suivante = restent[0], suite = $("#rc-suite");
+  suite.innerHTML = suivante
+    ? `<span>Ensuite :</span><button type="button" class="principal">Livraison suivante : ${esc(suivante.code)}, ${esc(suivante.fournisseur.raison_sociale)}</button>
+       ${restent.length > 1 ? `<span class="discret">${pluriel(restent.length, "livraison")} en attente</span>` : ""}`
+    : `<span>Plus d'autre livraison attendue.</span><a class="bouton" href="#">Retour à l'accueil</a>`;
+  if (suivante) $("button", suite).addEventListener("click", async () => {
+    if (lignesReception(form).length && !confirm("Le colis en cours de saisie n'est pas enregistré. L'abandonner ?")) return;
+    $("tbody", form).innerHTML = "";
+    $("#rc-resultat").innerHTML = "";
+    await chargerCommande(form, suivante);
+    dessinerAttendues(form);
+    window.scrollTo(0, 0);
+    $(".scan-barre input").focus();
+  });
+  if (!lieu || lieu !== etat.lieu) return;
+  const n = await compter(OUTILS.armoires[3], lieu).catch(() => 0);
+  if (n && suite.isConnected) suite.insertAdjacentHTML("beforeend", `<a class="bouton" href="${esc(OUTILS.armoires[3])}">${pluriel(n, "article")} à remettre dans les services</a>`);
 }
