@@ -88,7 +88,7 @@ const viderBon = (form) => { $("tbody", form).innerHTML = ""; };
 
 /** Articles d'une armoire sous leur seuil : de quoi la ramener à son maximum. */
 async function remplirArmoire(form, magasin, lignes) {
-  if (lignesSaisies(form).length && !confirm("Remplacer les lignes déjà saisies ?")) return;
+  if (lignesSaisies(form).length && !(await demander("Remplacer les lignes déjà saisies ?", "Remplacer"))) return;
   remplirCombo("magasin_destination_id", magasin, await etiquette("magasin", magasin), form);
   await suivreDestinataire(form);
   const stock = await api(`/api/e/stock?magasin_id=${magasin}`), jour = aujourdhuiIso();
@@ -101,7 +101,7 @@ async function remplirArmoire(form, magasin, lignes) {
 }
 
 async function chargerPerimes(form, lots) {
-  if (lignesSaisies(form).length && !confirm("Remplacer les lignes déjà saisies ?")) return;
+  if (lignesSaisies(form).length && !(await demander("Remplacer les lignes déjà saisies ?", "Remplacer"))) return;
   viderBon(form);
   if (!form.elements.motif.value) form.elements.motif.value = "Périmé";
   for (const id of new Set(lots.map((l) => l.article_id))) {
@@ -262,7 +262,7 @@ async function enregistrerBon(form) {
     }
   }
   if (!lignes.length) return dire("Indiquez au moins un article et sa quantité.");
-  if (form._type === "destruction" && !confirm(`Détruire ${pluriel(lignes.length, "lot")} ? Le stock est retiré définitivement.`)) return undefined;
+  if (form._type === "destruction" && !(await demander(`Détruire ${pluriel(lignes.length, "lot")} ?\nLe stock est retiré définitivement.`, "Détruire"))) return undefined;
   const corps = { type: form._type, lignes };
   for (const [col, cible] of t.champs) corps[col] = cible ? Number(form.elements[col].value) : form.elements[col].value;
   $("#pb-valider").disabled = true;

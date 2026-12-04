@@ -550,15 +550,16 @@ function raccourcis(ev) {
   }
 }
 
-function router() {
-  // Fiche modifiée : confirmation avant de la quitter ; sinon on reste.
-  const demandee = lireAdresse();
+function router(demandee = lireAdresse()) {
+  // Saisie en cours : on reste sur la page le temps de confirmer qu'on la quitte.
   if (etat.modifie && demandee !== etat.hash) {
-    if (!confirm("La fiche a des modifications non enregistrées. Les abandonner ?")) {
-      poserAdresse(etat.hash);
-      return;
-    }
-    etat.modifie = false;
+    poserAdresse(etat.hash);
+    demander("Abandonner la saisie en cours ?\nElle n'est pas enregistrée.", "Abandonner").then((oui) => {
+      if (!oui) return;
+      etat.modifie = false;
+      router(demandee);
+    });
+    return;
   }
   fermerPanneau();
   const ancien = etat.hash;
@@ -1341,7 +1342,7 @@ const egal = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").
 /** Fenêtre de comparaison : fiche actuelle face à chaque source ; on coche, champ par champ,
  *  la valeur à reprendre. `seul` : n'afficher que ce champ. */
 async function ouvrirSources(seul) {
-  if (etat.modifie && !confirm("La fiche a des modifications non enregistrées, qui seront perdues. Continuer ?")) return;
+  if (etat.modifie && !(await demander("Abandonner les modifications ?\nCelles de la fiche ne sont pas enregistrées.", "Abandonner"))) return;
   etat.sources = await api(`/api/article/${etat.fiche.id}/sources`);
   const e = etat.courant, fiche = etat.fiche;
   const sources = etat.sources.sources;
@@ -1752,13 +1753,29 @@ function message(texte, genre) {
   $("#message").innerHTML = texte ? `<div class="message ${genre}">${esc(texte)}</div>` : "";
 }
 
+/** Question posée dans une fenêtre du logiciel (celles du navigateur peuvent être bloquées) : vrai si on confirme par le
+ *  bouton `oui`. « Retour » a la main : une Entrée de la douchette ne confirme rien. */
+function demander(question, oui) {
+  const [titre, ...suite] = question.split("\n"), d = document.createElement("dialog");
+  for (const x of $$("dialog.question")) x.close("");  // une seule question à la fois
+  d.className = "question";
+  d.innerHTML = `<form method="dialog"><h2>${esc(titre)}</h2>${suite.length ? `<p>${esc(suite.join("\n").trim())}</p>` : ""}
+    <div class="actions"><button value="" autofocus>Retour</button><button value="oui" class="principal">${esc(oui)}</button></div></form>`;
+  document.body.append(d);
+  d.addEventListener("keydown", (ev) => ev.stopPropagation());  // pas de raccourci de la page derrière
+  return new Promise((rendre) => {
+    d.addEventListener("close", () => { d.remove(); rendre(d.returnValue === "oui"); });
+    d.showModal();
+  });
+}
+
 async function enregistrer(ev) {
   ev.preventDefault();
   const e = etat.courant;
   try {
     const saisie = lireFormulaire();
     if (e.nom === "article_fournisseur" && etat.fiche && prixSuspect(saisie.prix_unitaire_ht, etat.fiche.prix_unitaire_ht)) {
-      if (!confirmerPrix([{ nom: "Prix unitaire", prix: Number(saisie.prix_unitaire_ht), connu: Number(etat.fiche.prix_unitaire_ht) }], "Ce tarif servira à toutes les prochaines commandes. Est-ce bien le bon prix ?")) return;
+      if (!(await confirmerPrix([{ nom: "Prix unitaire", prix: Number(saisie.prix_unitaire_ht), connu: Number(etat.fiche.prix_unitaire_ht) }], "Ce tarif servira à toutes les prochaines commandes. Est-ce bien le bon prix ?", "Garder ce prix"))) return;
       saisie._prix_confirme = true;
     }
     const corps = JSON.stringify(saisie);
@@ -1782,7 +1799,7 @@ async function enregistrer(ev) {
 async function supprimer() {
   const e = etat.courant;
   $(".plus-actions").open = false;
-  if (!confirm(`Supprimer définitivement « ${etat.fiche._etiquette} » ?\nSi d'autres fiches y sont liées, la suppression sera refusée : décochez plutôt « Actif ».`)) return;
+  if (!(await demander(`Supprimer définitivement « ${etat.fiche._etiquette} » ?\nSi d'autres fiches y sont liées, la suppression sera refusée : décochez plutôt « Actif ».`, "Supprimer"))) return;
   try {
     await api(`/api/e/${e.nom}/${etat.fiche.id}`, { method: "DELETE" });
     delete etat.refs[e.nom];
@@ -2491,7 +2508,7 @@ async function pageAdminPui() {
       try {
         await api(`/api/e/magasin/${c.dataset.securise}`, { method: "PUT", body: JSON.stringify({ securise_stupefiants: c.checked }) });
         c.nextElementSibling.textContent = c.checked ? "Oui" : "Non";
-      } catch (err) { c.checked = !c.checked; alert(err.message); }
+      } catch (err) { c.checked = !c.checked; $("#admin-message").innerHTML = `<span class="message erreur">${esc(err.message)}</span>`; }
     });
   }
 }

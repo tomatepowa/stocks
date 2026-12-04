@@ -9,12 +9,12 @@ const ecartPct = (prix, connu) => (Number(connu) > 0 && prix !== null && prix !=
 const prixSuspect = (prix, connu) => seuilPrix() > 0 && connu !== null && Math.abs(ecartPct(prix, Number(connu))) > seuilPrix();
 const enPct = (n) => `${n > 0 ? "+" : "−"}${nf.format(Math.round(Math.abs(n)))} %`;
 
-/** Prix inhabituels d'une commande ou d'une réception : [{ nom, prix, connu }], à confirmer avant d'enregistrer. */
-function confirmerPrix(lignes, quoi) {
+/** Prix inhabituels d'une commande ou d'une réception : [{ nom, prix, connu }], à confirmer (bouton `oui`) avant d'enregistrer. */
+async function confirmerPrix(lignes, quoi, oui) {
   const hors = lignes.filter((l) => prixSuspect(l.prix, l.connu));
-  return !hors.length || confirm(`${hors.length > 1 ? `${hors.length} prix s'écartent` : "Un prix s'écarte"} de plus de ${seuilPrix()} % du prix connu :\n\n${
+  return !hors.length || demander(`${hors.length > 1 ? `${hors.length} prix s'écartent` : "Un prix s'écarte"} de plus de ${seuilPrix()} % du prix connu :\n\n${
     hors.slice(0, 10).map((l) => `• ${l.nom} : ${prixFin(l.prix)} au lieu de ${prixFin(l.connu)} (${enPct(ecartPct(l.prix, Number(l.connu)))})`).join("\n")}${
-    hors.length > 10 ? `\n… et ${hors.length - 10} autres` : ""}\n\n${quoi}`);
+    hors.length > 10 ? `\n… et ${hors.length - 10} autres` : ""}\n\n${quoi}`, oui);
 }
 
 async function pageTarifs() {
@@ -31,15 +31,15 @@ async function pageTarifs() {
       <form class="filtre ta-hausse" id="ta-hausse" hidden><span title="Sur les articles affichés ; à relire avant d'appliquer">Hausse générale</span><div><input type="text" inputmode="decimal" placeholder="0" aria-label="Hausse en %"> % <button>Calculer</button></div></form>
     </div>
     <div id="ta-message"></div><div id="ta-liste"></div><div class="ac-panier" id="ta-panier" hidden></div>`;
-  const quitter = () => !t.nouveaux.size || confirm("Les nouveaux prix saisis ne sont pas appliqués. Les abandonner ?");
+  const quitter = async () => !t.nouveaux.size || demander("Abandonner les nouveaux prix saisis ?\nIls ne sont pas appliqués.", "Abandonner");
   const four = $(".combo[data-col=ta-fournisseur]");
   activerCombo(four, () => ({ actif: "true" }), async (id) => {
-    if (!quitter()) { remplirCombo("ta-fournisseur", t.fournisseur, await etiquette("fournisseur", t.fournisseur), four.parentElement); return; }
+    if (!(await quitter())) { remplirCombo("ta-fournisseur", t.fournisseur, await etiquette("fournisseur", t.fournisseur), four.parentElement); return; }
     t.fournisseur = id;
     if (id) t.ecarts = false;
     chargerTarifs();
   });
-  for (const b of $$("[data-ecarts]")) b.addEventListener("click", () => { if (quitter()) { t.ecarts = !!b.dataset.ecarts; chargerTarifs(); } });
+  for (const b of $$("[data-ecarts]")) b.addEventListener("click", async () => { if (await quitter()) { t.ecarts = !!b.dataset.ecarts; chargerTarifs(); } });
   $("#ta-q").addEventListener("input", (ev) => { t.q = ev.target.value.trim(); filtrerTarifs(); });
   activerCombo($(".combo[data-col=ta-article]"), () => ({ actif: "true" }), ajouterTarif);
   $("#ta-hausse").addEventListener("submit", (ev) => {

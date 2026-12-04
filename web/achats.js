@@ -267,7 +267,7 @@ function dessinerPanier() {
 
 async function creerCommandes(valider) {
   const a = etat.achats;
-  if (valider && !confirmerPrix([...a.panier.values()].map((x) => ({ nom: x.article.designation, prix: prixAchat(x.article.id, x.offre), connu: tarifAchat(x.offre) })), "Commander à ces prix ?")) return;
+  if (valider && !(await confirmerPrix([...a.panier.values()].map((x) => ({ nom: x.article.designation, prix: prixAchat(x.article.id, x.offre), connu: tarifAchat(x.offre) })), "Commander à ces prix ?", "Commander"))) return;
   for (const b of $$("#ac-panier button")) b.disabled = true;
   const corps = {
     magasin_id: Number(a.magasin), etablissement_id: Number(a.etab), commande_id: a.commande ? a.commande.id : null, valider,
@@ -375,8 +375,8 @@ async function dessinerCommande(id) {
   for (const b of $$("[data-action]", zone)) {
     b.addEventListener("click", () => faire(async () => {
       const question = ACTIONS_COMMANDE[b.dataset.action][1];
-      if (question && !confirm(question)) return;
-      if (b.dataset.action === "valider" && !confirmerPrix(c.lignes.map((l) => ({ nom: l.designation, prix: prixCond(l, l.prix_unitaire), connu: prixCond(l, l.tarif) })), "Valider la commande à ces prix ?")) return;
+      if (question && !(await demander(question, ACTIONS_COMMANDE[b.dataset.action][0]))) return;
+      if (b.dataset.action === "valider" && !(await confirmerPrix(c.lignes.map((l) => ({ nom: l.designation, prix: prixCond(l, l.prix_unitaire), connu: prixCond(l, l.tarif) })), "Valider la commande à ces prix ?", "Valider"))) return;
       await api(`/api/commandes/${id}/${b.dataset.action}`, { method: "POST", body: "{}" });
       etat.nav.cle = null;
       await pageFiche(id);

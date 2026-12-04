@@ -57,8 +57,8 @@ async function pageReception() {
   form.addEventListener("change", () => totalReception(form));
   $("#rc-catalogue").addEventListener("click", () => chargerArticlesFournisseur(form));
   $("#rc-ajouter").addEventListener("click", () => ajouterLigneReception(form).then((tr) => $(".combo-texte", tr).focus()));
-  $("#rc-vider").addEventListener("click", () => {
-    if (lignesReception(form).length && !confirm("Effacer toutes les lignes du colis ?")) return;
+  $("#rc-vider").addEventListener("click", async () => {
+    if (lignesReception(form).length && !(await demander("Effacer toutes les lignes du colis ?", "Effacer"))) return;
     corps.innerHTML = ""; etat.modifie = false; ajouterLigneReception(form); totalReception(form); dessinerAttendues(form);
   });
   form.addEventListener("submit", (ev) => { ev.preventDefault(); enregistrerReception(form); });
@@ -473,7 +473,7 @@ async function enregistrerReception(form) {
   // Le prix reçu entre dans le PUMP et ne se corrige plus : une faute de frappe se voit avant.
   const prix = lignesReception(form).filter((tr) => tr._prix).map((tr) => ({ nom: tr._ligne ? tr._ligne.designation : tr._charge ? tr._charge.designation : $(".combo-texte", tr).value,
     prix: $("[name=prix]", tr).value === "" ? null : Number($("[name=prix]", tr).value), connu: +(tr._prix.valeur * uniteLigne(tr)).toFixed(4) }));
-  if (!confirmerPrix(prix, "Réceptionner à ces prix ?")) { zone.innerHTML = ""; return; }
+  if (!(await confirmerPrix(prix, "Réceptionner à ces prix ?", "Réceptionner"))) { zone.innerHTML = ""; return; }
   zone.innerHTML = `<span class="discret">Enregistrement…</span>`;
   try {
     const faits = await api("/api/reception", { method: "POST", body: JSON.stringify(corps) });
@@ -622,7 +622,7 @@ async function dessinerSuiteReception(form, servies) {
        ${restent.length > 1 ? `<span class="discret">${pluriel(restent.length, "livraison")} en attente</span>` : ""}`
     : `<span>Plus d'autre livraison attendue.</span><a class="bouton" href="#accueil">Retour à l'accueil</a>`;
   if (suivante) $("button", suite).addEventListener("click", async () => {
-    if (lignesReception(form).length && !confirm("Le colis en cours de saisie n'est pas enregistré. L'abandonner ?")) return;
+    if (lignesReception(form).length && !(await demander("Abandonner le colis en cours de saisie ?\nIl n'est pas enregistré.", "Abandonner"))) return;
     $("tbody", form).innerHTML = "";
     $("#rc-resultat").innerHTML = "";
     await chargerCommande(form, suivante);

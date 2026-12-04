@@ -37,8 +37,8 @@ function dessinerLieu() {
   };
   el.innerHTML = options("Pharmacies", "pui") + options("Économats", "economat");
   el.hidden = !etat.lieu;
-  el.onchange = () => {
-    if (etat.modifie && !confirm("La saisie en cours n'est pas enregistrée. L'abandonner ?")) { el.value = etat.lieu.id; return; }
+  el.onchange = async () => {
+    if (etat.modifie && !(await demander("Abandonner la saisie en cours ?\nElle n'est pas enregistrée.", "Abandonner"))) { el.value = etat.lieu.id; return; }
     etat.modifie = false;
     etat.lieu = etat.lieux.find((l) => String(l.id) === el.value);
     prefs.ecrire("lieu", etat.lieu.id);
