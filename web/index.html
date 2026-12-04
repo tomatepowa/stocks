@@ -2,13 +2,14 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
+  <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Stocks pharmacie et économat</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="barre">
-    <a class="marque" href="#" title="Accueil"><span class="marque-logo">S</span></a>
+    <a class="marque" href="#accueil" title="Accueil"><span class="marque-logo">S</span></a>
     <select id="lieu" class="lieu" title="Où je travaille : l'accueil, les listes et les saisies s'ouvrent sur ce lieu" hidden></select>
     <nav class="espaces" id="espaces" aria-label="Menu"></nav>
     <button type="button" class="aller" id="aller" title="Aller à un fichier, un outil ou une fiche (Ctrl+K)">
@@ -29,6 +30,7 @@
   <script src="vuestock.js"></script>
   <script src="achats.js"></script>
   <script src="reception.js"></script>
+  <script src="adresses.js"></script>
   <script src="etapes.js"></script>
   <script src="app.js"></script>
 </body>

@@ -5,7 +5,7 @@
 // ------------------------------------------------------------------ Lieu de travail
 
 /** Listes ouvertes d'office sur le lieu de travail (filtre « Lieu », à retirer d'un clic). */
-const LISTES_DU_LIEU = new Set(["commande", "stock", "mouvement", "article_magasin"]);
+const LISTES_DU_LIEU = new Set(["commande", "reception", "stock", "mouvement", "article_magasin"]);
 
 /** Lieux de travail : les magasins livrés par les fournisseurs, regroupés comme pour les commandes (réserve,
  *  frigo et coffre d'une même pharmacie font un seul lieu). `id` : magasin qui représente le lieu. */
@@ -47,10 +47,10 @@ function dessinerLieu() {
     etat.nav = { cle: null };
     delete etat.achats; delete etat.reception; delete etat.registre; delete etat.adminPui; delete etat.vueStock;
     // Une liste ou une commande de l'ancien lieu n'a plus de sens ici ; une fiche de référentiel, si.
-    const nom = location.hash.slice(1).split(/[/?]/)[0];
-    if (location.hash.includes("?") || nom === "reception" || LISTES_DU_LIEU.has(nom)) {
-      const but = `#${LISTES_DU_LIEU.has(nom) || nom === "reception" || nom === "achats" ? nom : ""}`;
-      if (location.hash !== but) { location.hash = but; return; }
+    const nom = etat.hash.slice(1).split(/[/?]/)[0];
+    if (etat.hash.includes("?") || nom === "receptionner" || LISTES_DU_LIEU.has(nom)) {
+      const but = `#${LISTES_DU_LIEU.has(nom) || nom === "receptionner" || nom === "achats" ? nom : "accueil"}`;
+      if (etat.hash !== but) { location.hash = but; return; }
     }
     router();
   };
@@ -89,7 +89,7 @@ function parametresListe(filtres) {
 /** Règle les filtres d'une liste selon son adresse. Ceux qui viennent d'un lien ne durent que le temps d'y
  *  travailler : gardés au retour d'une fiche, oubliés quand on rouvre la liste par le menu. */
 function preparerListe(nom, requete, ancien) {
-  if (location.hash === ancien && etat.memo[nom]) return;  // même page redessinée
+  if (etat.hash === ancien && etat.memo[nom]) return;  // même page redessinée
   if (requete) {
     etat.memo[nom] = { filtres: filtresAdresse(nom, requete), q: "", tri: null, panneau: false, vu: true, passage: true,
       etape: new URLSearchParams(requete).get("etape") };
@@ -104,7 +104,7 @@ function preparerListe(nom, requete, ancien) {
 /** Étapes du parcours : ce qu'on y fait (fichiers et outils). Le reste va dans les référentiels ou les réglages. */
 const ETAPES = {
   Commander: ["achats", "commande"],
-  Recevoir: ["reception", "attendues", "retour_fournisseur"],
+  Recevoir: ["receptionner", "attendues", "reception", "retour_fournisseur"],
   Stocker: ["vue_stock", "stock", "lot", "mouvement", "transfert", "destruction", "article_magasin"],
   Distribuer: ["sortie", "retour_service", "armoires", "distributions"],
   "Contrôler": ["registre", "rappel", "admin_pui", "cessions", "valorisation"],
@@ -147,7 +147,7 @@ function travailDuLieu(l) {
       compteurs: [["livraison attendue", "livraisons attendues", "#commande?etape=Recevoir&_attendue=oui"],
         ["livraison en retard", "livraisons en retard", "#commande?etape=Recevoir&_attendue=retard", true],
         ["commande reçue en partie", "commandes reçues en partie", "#commande?etape=Recevoir&statut=partielle"]],
-      actions: [["Réceptionner un colis", "#reception"]],
+      actions: [["Réceptionner un colis", "#receptionner"]],
     },
     Stocker: {
       compteurs: [["article en rupture", "articles en rupture", `#article?etape=Stocker&_rupture=lieu`, true],

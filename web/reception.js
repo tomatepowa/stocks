@@ -2,7 +2,7 @@
 // (article, quantité, lot, péremption, prix, magasin, emplacement) que de références dans le colis.
 // Chaque ligne peut arriver dans un autre magasin que celui par défaut (produits frigo, économat…).
 // Tout est enregistré d'un coup (POST /api/reception) : si une ligne est refusée, rien n'est reçu.
-// Une commande attendue remplit le colis (#reception/ID, un clic, ou le premier scan) : il reste à confirmer les
+// Une commande attendue remplit le colis (#receptionner/CDE000022, un clic, ou le premier scan) : il reste à confirmer les
 // quantités. Une ligne sans quantité n'est pas reçue et reste à livrer.
 "use strict";
 
@@ -57,8 +57,8 @@ async function pageReception() {
   form.addEventListener("submit", (ev) => { ev.preventDefault(); enregistrerReception(form); });
   activerScanReception(form);
   form._attendues = await api("/api/commandes/attendues");
-  const voulue = location.hash.split("?")[0].split("/")[1];
-  const commande = voulue && form._attendues.find((c) => String(c.id) === voulue);
+  const voulue = codeAdresse() && (await api(`/api/e/commande/${encodeURIComponent(codeAdresse())}`).catch(() => null));
+  const commande = voulue && form._attendues.find((c) => c.id === voulue.id);
   if (commande) await chargerCommande(form, commande); else await ajouterLigneReception(form);
   dessinerAttendues(form);
   $(".scan-barre input").focus();
@@ -400,7 +400,7 @@ async function enregistrerReception(form) {
       return `<span><a href="#commande/${c.id}">${esc(c.code)}</a> : ${n ? `il reste ${pluriel(n, "article")} à livrer` : "entièrement reçue"}</span>`;
     }).join("");
     const total = faits.reduce((s, m) => s + Number(m.quantite) * Number(m.prix_unitaire || 0), 0);
-    $("#rc-resultat").innerHTML = `<div class="prix-connus"><div class="prix-connus-tete"><strong>Colis réceptionné${corps.document ? ` : BL ${esc(corps.document)}` : ""}</strong>
+    $("#rc-resultat").innerHTML = `<div class="prix-connus"><div class="prix-connus-tete"><strong>Réception <a href="#reception/${faits[0]._reception}">${esc(faits[0]._reception)}</a> enregistrée${corps.document ? ` : BL ${esc(corps.document)}` : ""}</strong>
       <span class="compte">${faits.length} mouvement${faits.length > 1 ? "s" : ""}, ${nf.format(+total.toFixed(2))} € HT</span>${suites}</div>
       <table><thead><tr><th>Mouvement</th><th>Article</th><th>Magasin</th><th>Lot</th><th>Péremption</th><th class="num">Quantité</th><th class="num">Prix unitaire HT</th></tr></thead><tbody>
       ${faits.map((m) => `<tr><td><a href="#mouvement/${m.id}">n° ${m.id}</a></td><td>${esc(m._article)}</td><td>${esc(m._magasin || "")}</td><td>${esc(m.lot || "")}</td>
@@ -539,7 +539,7 @@ async function dessinerSuiteReception(form, servies) {
   suite.innerHTML = suivante
     ? `<span>Ensuite :</span><button type="button" class="principal">Livraison suivante : ${esc(suivante.code)}, ${esc(suivante.fournisseur.raison_sociale)}</button>
        ${restent.length > 1 ? `<span class="discret">${pluriel(restent.length, "livraison")} en attente</span>` : ""}`
-    : `<span>Plus d'autre livraison attendue.</span><a class="bouton" href="#">Retour à l'accueil</a>`;
+    : `<span>Plus d'autre livraison attendue.</span><a class="bouton" href="#accueil">Retour à l'accueil</a>`;
   if (suivante) $("button", suite).addEventListener("click", async () => {
     if (lignesReception(form).length && !confirm("Le colis en cours de saisie n'est pas enregistré. L'abandonner ?")) return;
     $("tbody", form).innerHTML = "";
@@ -552,4 +552,18 @@ async function dessinerSuiteReception(form, servies) {
   if (!lieu || lieu !== etat.lieu) return;
   const n = await compter(OUTILS.armoires[3], lieu).catch(() => 0);
   if (n && suite.isConnected) suite.insertAdjacentHTML("beforeend", `<a class="bouton" href="${esc(OUTILS.armoires[3])}">${pluriel(n, "article")} à remettre dans les services</a>`);
+}
+
+/** Fiche d'une réception : ses lignes (lots, péremptions, rangement) et les commandes qu'elle sert. */
+async function dessinerReception(r) {
+  const zone = $("#bloc-reception"), lignes = await api(`/api/e/mouvement?reception_id=${r.id}&limit=1000`);
+  if (!zone || !zone.isConnected) return;
+  const article = (m) => { const [code, lib] = decouper(m._l_article_id); return `<a href="#article/${m.article_id}"><b class="cell-code">${esc(code)}</b> ${esc(lib)}</a>`; };
+  zone.innerHTML = `<div class="prix-connus-tete"><strong>${pluriel(lignes.length, "ligne")} · ${euros(r.montant)} HT</strong>
+      ${r.commandes ? `<span>Commande${r.commandes.includes(",") ? "s" : ""} : ${r.commandes.split(", ").map((c) => `<a href="#commande/${c}">${esc(c)}</a>`).join(", ")}</span>` : `<span class="discret">Sans commande</span>`}</div>
+    <table><thead><tr><th>Article</th><th>Lot</th><th>Péremption</th><th>Rangé à</th><th class="num">Quantité</th><th class="num">Montant HT</th><th></th></tr></thead><tbody>
+    ${lignes.sort((a, b) => a.id - b.id).map((m) => `<tr><td>${article(m)}</td><td>${esc(m.lot || "")}${m.numero_serie ? ` n° ${esc(m.numero_serie)}` : ""}</td>
+      <td class="${classePeremption(m.peremption)}">${dateFr(m.peremption)}</td><td>${esc(m._l_magasin_destination_id || "")}</td>
+      <td class="num">${nf.format(Number(m.quantite))}</td><td class="num">${euros(m.quantite * m.prix_unitaire)}</td>
+      <td><a href="#mouvement/${m.id}">Détail</a></td></tr>`).join("")}</tbody></table>`;
 }

@@ -52,9 +52,9 @@ référentiels officiels dans [README.md](README.md).
   chaînes brutes `r"…"`.
 - **PostgreSQL** : les règles métier vivent en base, dans des triggers PL/pgSQL (voir plus bas). Le Rust
   reste mince.
-- **Front** : JavaScript sans framework, page unique, routes par hash (`#fichier`, `#fichier/id`,
+- **Front** : JavaScript sans framework, page unique, adresses lisibles (`/articles/MED000005`, voir `adresses.js`) ; dans le code, liens internes par hash (`#fichier`, `#fichier/id ou code`,
   `#fichier/nouveau?col=val`, pages outils `#registre`, `#plan`, `#vue_stock`, `#parametres`, `#codes`,
-  `#reception`…). Ordre de chargement dans `index.html` : modules, puis `app.js`.
+  `#receptionner`…). Ordre de chargement dans `index.html` : modules, puis `app.js`.
 
 | Fichier | Rôle |
 |---|---|
@@ -68,6 +68,7 @@ référentiels officiels dans [README.md](README.md).
 | `src/officiel.rs` | Référentiels officiels (ATC, LPP, UCD, CIP), recherche, vue unifiée des codes, sociétés |
 | `src/referentiels.rs` | Catalogues des centrales, comparaison et reprise champ par champ |
 | `web/app.js` | Cœur du front : menu, listes, fiches, combos, mouvements, onglets, impacts |
+| `web/adresses.js` | Adresses lisibles, pages outils, liens internes |
 | `web/etapes.js` | Parcours du produit : lieu de travail, menu par étapes, accueil « À faire », filtres par adresse |
 | `web/parametres.js`, `codes.js`, `plan.js`, `vuestock.js`, `reception.js` | Back-office, codes et scan GS1, plan de la structure, vue du stock, réception |
 | `web/achats.js` | Préparation des commandes, fiche commande, bon de commande |
@@ -113,6 +114,8 @@ référentiels officiels dans [README.md](README.md).
   - Séjour ou IPP saisi à la main (pas d'autre donnée de santé ; pas d'HDS pour l'instant).
 - **Commandes** : une commande ne touche pas au stock ; chaque réception se lie à sa ligne (`commande_ligne_id`), le
   reçu et le reste en sont déduits. Lignes figées à la validation ; un reliquat se solde, il ne s'efface pas.
+- **Réceptions** : chaque colis a un numéro (`reception`, REC…) attribué par la base, même saisi comme simple mouvement ; ses lignes
+  sont les mouvements. Comme eux, une réception ne se modifie pas.
 - **Lots** : une seule péremption par lot ; en sortie, on choisit parmi les lots disponibles et la
   péremption se remplit. Traçabilité (lot, série, péremption) obligatoire ou non selon le type de produit,
   en entrée et en sortie ; obligatoire pour les DMI.

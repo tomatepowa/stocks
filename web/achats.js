@@ -11,7 +11,7 @@ const pluriel = (n, mot) => `${nf.format(n)} ${mot}${n > 1 ? "s" : ""}`;
 /** Panier : article → { nombre, offre (fournisseur retenu), article, auto (quantité proposée, pas encore touchée) }. */
 async function pageAchats() {
   etat.modifie = false;
-  const requete = new URLSearchParams(location.hash.split("?")[1] || "");
+  const requete = new URLSearchParams(etat.hash.split("?")[1] || "");
   const a = (etat.achats ??= { magasin: "", etab: "", panier: new Map() });
   Object.assign(a, { fournisseur: requete.get("fournisseur_id") || "", vue: "besoins", q: "", commande: null });
   a.panier.clear();
@@ -210,7 +210,7 @@ async function creerCommandes(valider) {
   $("#ac-liste").innerHTML = `<div class="prix-connus"><div class="prix-connus-tete"><strong>${faites.length} commandes ${valider ? "validées" : "en préparation"}</strong></div>
     <table><thead><tr><th>Commande</th><th>Fournisseur</th><th class="num">Lignes</th><th class="num">Montant HT</th><th></th></tr></thead><tbody>
     ${faites.map((c) => `<tr><td><a href="#commande/${c.id}">${esc(c.code)}</a></td><td>${esc(c.fournisseur)}</td><td class="num">${c.lignes}</td>
-      <td class="num">${euros(c.montant)}</td><td>${valider ? `<a href="#bon_commande/${c.id}">Bon de commande</a>` : ""}</td></tr>`).join("")}</tbody></table>
+      <td class="num">${euros(c.montant)}</td><td>${valider ? `<a href="#bon_commande/${c.code}">Bon de commande</a>` : ""}</td></tr>`).join("")}</tbody></table>
     <div class="suite"><span>${valider ? "Bons à envoyer aux fournisseurs, puis :" : "À relire, puis à valider :"}</span>${valider
       ? `<a class="bouton" href="${esc(OUTILS.attendues[3])}">Livraisons attendues</a>`
       : `<a class="bouton" href="#commande?etape=Commander&amp;statut=brouillon">Commandes à valider</a>`}</div></div>`;
@@ -269,9 +269,9 @@ async function dessinerCommande(id) {
       ${prepa ? `<a class="bouton${c.lignes.length ? "" : " principal"}" href="#achats?commande=${c.id}">＋ Ajouter des articles</a>${c.lignes.length ? bouton("valider", "principal") : ""}` : ""}
       ${attendue && !recu ? bouton("annuler", "discret") + bouton("reprendre", "discret") : ""}
       ${attendue && recu ? bouton("solder", "discret") : ""}
-      ${prepa || c.statut === "annulee" ? "" : `<a class="bouton" href="#bon_commande/${c.id}">Bon de commande</a>`}
-      ${attendue ? `<a class="bouton principal" href="#reception/${c.id}">${recu ? "Réceptionner le reste" : "Réceptionner"}</a>` : ""}</div>
-    ${c.receptions.length ? `<div class="cd-receptions">Reçu : ${c.receptions.map((r) => `<span>${dateFr(r.le)}${r.document ? `, BL ${esc(r.document)}` : ""} (${pluriel(r.articles, "article")})</span>`).join("")}</div>` : ""}
+      ${prepa || c.statut === "annulee" ? "" : `<a class="bouton" href="#bon_commande/${c.code}">Bon de commande</a>`}
+      ${attendue ? `<a class="bouton principal" href="#receptionner/${c.code}">${recu ? "Réceptionner le reste" : "Réceptionner"}</a>` : ""}</div>
+    ${c.receptions.length ? `<div class="cd-receptions">Reçu : ${c.receptions.map((r) => `<span><a href="#reception/${r.code}">${esc(r.code)}</a> le ${dateFr(r.le)}${r.document ? `, BL ${esc(r.document)}` : ""} (${pluriel(r.articles, "article")})</span>`).join("")}</div>` : ""}
     ${c.lignes.length ? `<table class="cd-lignes"><thead><tr><th>Article</th><th>Conditionnement</th><th class="num">Commandé</th>${prepa ? "" : `<th class="num">Reçu</th><th class="num">Reste</th>`}
       <th class="num">Prix HT</th><th class="num">Montant HT</th>${prepa ? "<th></th>" : ""}</tr></thead><tbody>${c.lignes.map((l) => `<tr data-ligne="${l.id}">
       <td><a href="#article/${l.article_id}"><b class="cell-code">${esc(l.code)}</b> ${esc(l.designation)}</a>${l.reference ? ` <span class="discret">réf. ${esc(l.reference)}</span>` : ""}</td>
@@ -310,7 +310,7 @@ async function dessinerCommande(id) {
 // ------------------------------------------------------------------ Bon de commande (imprimer ou PDF)
 
 async function pageBonCommande() {
-  const id = location.hash.slice(1).split("?")[0].split("/")[1];
+  const { id } = await api(`/api/e/commande/${encodeURIComponent(codeAdresse())}`);
   const c = await api(`/api/commandes/${id}`);
   const adresse = (x) => [x.adresse, [x.code_postal, x.commune].filter(Boolean).join(" ")].filter(Boolean).map(esc).join("<br>");
   const f = c.fournisseur, e = c.etablissement;

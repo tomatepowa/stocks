@@ -250,7 +250,7 @@ pub async fn lister(
             ("_en_stock", "article") => Some(
                 "exists (select 1 from stock s where s.article_id = t.id and s.magasin_id = $::text::bigint and s.quantite > 0)",
             ),
-            ("_lieu", "commande" | "stock" | "article_magasin") => {
+            ("_lieu", "commande" | "reception" | "stock" | "article_magasin") => {
                 Some("t.magasin_id in (select magasins_commandes_ensemble($::text::bigint))")
             }
             ("_lieu", "mouvement") => Some(
@@ -337,7 +337,7 @@ pub async fn lister(
     // Fichier avec un ordre d'affichage (formes, rôles…) : dans cet ordre, sinon par étiquette.
     let (tri_y, tri_t) = if e.champ("ordre").is_some() {
         ("y.ordre, y._etiquette", "t.ordre, _etiquette")
-    } else if e.table == "commande" {
+    } else if matches!(e.table, "commande" | "reception") {
         ("y.id desc", "t.id desc") // les plus récentes d'abord
     } else {
         ("y._etiquette", "_etiquette")
@@ -395,10 +395,38 @@ pub async fn referencer(
     Ok(json_brut(json!({ "crees": n }).to_string(), StatusCode::OK))
 }
 
-/// `GET /api/e/{entite}/{id}` : une fiche, avec son étiquette.
+pub async fn route_inconnue() -> Erreur {
+    Erreur(StatusCode::NOT_FOUND, "Adresse inconnue".into())
+}
+
+/// Identifiant d'une fiche d'après son code, sans tenir compte des majuscules ni des zéros du numéro
+/// (« med5 » : MED000005).
+async fn id_du_code(c: &deadpool_postgres::Object, e: &Entite, code: &str) -> Result<i64, Erreur> {
+    if e.champ("code").is_none() {
+        return Err(introuvable());
+    }
+    let lignes = c
+        .query(
+            &format!(
+                r"select id, upper(code) = upper($1) from {} where regexp_replace(upper(code), '0*([0-9]+)$', '\1')
+                      = regexp_replace(upper($1), '0*([0-9]+)$', '\1') order by 2 desc limit 2",
+                e.table
+            ),
+            &[&code],
+        )
+        .await?;
+    let exact = |i: usize| lignes[i].get::<_, bool>(1);
+    match lignes.len() {
+        0 => Err(Erreur(StatusCode::NOT_FOUND, format!("Aucune fiche ne porte le code {code}"))),
+        2 if exact(0) == exact(1) => Err(Erreur(StatusCode::CONFLICT, format!("Plusieurs fiches portent le code {code}"))),
+        _ => Ok(lignes[0].get(0)),
+    }
+}
+
+/// `GET /api/e/{entite}/{id}` : une fiche, par son identifiant ou son code, avec son étiquette.
 pub async fn lire(
     State(etat): State<Arc<Etat>>,
-    Path((nom, id)): Path<(String, i64)>,
+    Path((nom, cle)): Path<(String, String)>,
 ) -> Result<Response, Erreur> {
     let e = entite(&nom)?;
     let sql = format!(
@@ -408,6 +436,10 @@ pub async fn lire(
         derives = colonnes_derivees(e),
     );
     let c = etat.pool.get().await?;
+    let id = match cle.parse::<i64>() {
+        Ok(id) => id,
+        Err(_) => id_du_code(&c, e, cle.trim()).await?,
+    };
     let ligne = c.query_opt(&sql, &[&id]).await?.ok_or_else(introuvable)?;
     Ok(json_brut(ligne.get(0), StatusCode::OK))
 }

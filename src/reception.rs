@@ -55,6 +55,22 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
     let mut c = etat.pool.get().await?;
     let tx = c.transaction().await?;
     tx.execute("select set_config('stocks.utilisateur', $1, true)", &[&"poste local"]).await?;
+    // Le colis a son numéro ; ses lignes s'y rattachent.
+    let nombre = |v: Option<&Value>| v.and_then(|v| v.as_i64().or_else(|| v.as_str()?.trim().parse().ok()));
+    let fournisseur = nombre(commun.get("fournisseur_id"))
+        .ok_or_else(|| Erreur(StatusCode::BAD_REQUEST, "Choisissez le fournisseur".into()))?;
+    let magasin = nombre(commun.get("magasin_destination_id"))
+        .or_else(|| nombre(lignes[0].get("magasin_destination_id")))
+        .ok_or_else(|| Erreur(StatusCode::BAD_REQUEST, "Choisissez le magasin d'arrivée".into()))?;
+    let document = commun.get("document").and_then(Value::as_str);
+    let reception: i64 = tx
+        .query_one(
+            "insert into reception (fournisseur_id, magasin_id, etablissement_id, document)
+             values ($1, $2, (select etablissement_id from magasin where id = $2), $3) returning id",
+            &[&fournisseur, &magasin, &document],
+        )
+        .await?
+        .get(0);
     let mut crees = Vec::with_capacity(lignes.len());
     for (i, l) in lignes.iter().enumerate() {
         let n = i + 1;
@@ -63,6 +79,7 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
         };
         let mut m = commun.clone();
         m.insert("type".into(), Value::String("reception".into()));
+        m.insert("reception_id".into(), reception.into());
         for k in LIGNE {
             if let Some(v) = l.get(*k).map(valeur).filter(|v| !v.is_null()) {
                 m.insert((*k).to_string(), v);
@@ -82,6 +99,7 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
             "insert into mouvement as t ({cols}) select {rcols} from json_populate_record(null::mouvement, $1::text::json) r
              returning (row_to_json(t)::jsonb || jsonb_build_object('_article',
                  (select a.code || ' – ' || a.designation from article a where a.id = t.article_id),
+                 '_reception', (select r.code from reception r where r.id = t.reception_id),
                  '_magasin', (select m.code || coalesce(' – ' || m.libelle, '') from magasin m where m.id = t.magasin_destination_id)))::text",
             cols = cols.join(", "),
             rcols = cols.iter().map(|c| format!("r.{c}")).collect::<Vec<_>>().join(", "),

@@ -18,13 +18,13 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use axum::extract::DefaultBodyLimit;
-use axum::routing::{get, post};
+use axum::routing::{any, get, post};
 use axum::Router;
 use clap::Parser;
 use deadpool_postgres::{Manager, Pool};
 use tokio_postgres::NoTls;
 use axum::http::{header, HeaderValue};
-use tower_http::services::ServeDir;
+use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeader;
 
 #[derive(Parser)]
@@ -60,6 +60,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("001_schema", include_str!("../migrations/001_schema.sql")),
     ("002_commandes", include_str!("../migrations/002_commandes.sql")),
     ("003_conditionnements_commandes", include_str!("../migrations/003_conditionnements_commandes.sql")),
+    ("004_receptions", include_str!("../migrations/004_receptions.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {
@@ -140,11 +141,13 @@ async fn main() -> Result<()> {
             // Un catalogue complet peut peser plusieurs dizaines de Mo.
             post(referentiels::importer).layer(DefaultBodyLimit::max(200 * 1024 * 1024)),
         )
+        .route("/api/{*reste}", any(crud::route_inconnue))
         .with_state(etat)
         // Pages : le navigateur revérifie chaque fichier (sans le retélécharger s'il n'a pas changé),
         // pour qu'une mise à jour soit vue tout de suite.
         .fallback_service(SetResponseHeader::overriding(
-            ServeDir::new(&cli.web),
+            // Une adresse lisible (/articles/MED000005) ouvre la page, qui affiche la fiche demandée.
+            ServeDir::new(&cli.web).fallback(ServeFile::new(cli.web.join("index.html"))),
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-cache"),
         ));
