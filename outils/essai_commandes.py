@@ -127,6 +127,10 @@ assert ok(f"/commandes/{cde['id']}")["statut"] == "partielle"
 ok(f"/e/commande_ligne/{l1['id']}", {"soldee": True}, "PUT")
 assert ok(f"/commandes/{cde['id']}")["statut"] == "terminee"
 refuse("sans remplacement", "/bon", renvoyer(m, 1, commande_ligne_id=l1["id"]))
+# Autre stock du même lot, hors commande : c'est la quantité reçue qui limite le retour, pas le stock.
+ok("/e/mouvement", {"type": "reception", "article_id": m["article_id"], "quantite": m["quantite"], "lot": m["lot"], "peremption": m["peremption"],
+                    "magasin_destination_id": m["magasin_destination_id"], "emplacement_destination_id": m["emplacement_destination_id"],
+                    "proprietaire_destination_id": m["proprietaire_destination_id"], "fournisseur_id": m["fournisseur_id"], "prix_unitaire": m["prix_unitaire"]})
 refuse("pas encore renvoyé", "/bon", renvoyer(m, float(m["quantite"])) if float(m["quantite"]) > 1 else renvoyer(m, 1))
 ok("/bon", renvoyer(m, float(m["quantite"]) - 1)) if float(m["quantite"]) > 1 else None
 d = ok(f"/commandes/{cde['id']}")

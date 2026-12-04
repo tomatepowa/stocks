@@ -100,11 +100,9 @@ référentiels officiels dans [README.md](README.md).
 
 - Appliquées au démarrage, suivies dans la table `_migration`. **Une migration appliquée ne se modifie
   pas** : on en ajoute une nouvelle. Comme la base est jetable, on peut aussi, sur demande, regrouper les
-  migrations en un schéma propre et reconstruire la base. Méthode (dernière fois : 001 à 013) : appliquer
-  toutes les migrations sur une base neuve, `pg_dump --no-owner --no-privileges --no-comments
-  --exclude-table-data=journal --column-inserts`, retirer `SET`, `set_config('search_path'…)`, `\restrict`,
-  commentaires et préfixes `public.`, remettre `journal_id_seq` à 1, ajouter `set local check_function_bodies
-  = false;` en tête ; vérifier qu'un nouveau dump de la base rejouée est identique.
+  migrations dans `001_schema.sql` et reconstruire la base (dernière fois : 001 à 008). Garder son rangement (tables par
+  thème, données de référence, puis chaque fonction suivie de ses triggers) et ses commentaires ; vérifier que le `pg_dump`
+  d'une base neuve est le même avant et après, objet par objet. Mettre de côté les tables `ref_*` et les remettre ensuite.
 - Les triggers d'un même moment s'exécutent par ordre alphabétique : nommer en conséquence
   (ex. `a_verrou_lot` avant `appliquer_mouvement`).
 
