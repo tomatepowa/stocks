@@ -19,7 +19,7 @@ function lignesDocument(lignes, titreLieu, lieu, valeur) {
       const [code, lib] = decouper(m._l_article_id);
       return `<tr><td><a href="#article/${m.article_id}"><b class="cell-code">${esc(code)}</b> ${esc(lib)}</a>${m.hors_regle ? ` <span class="badge petit alerte">Hors règle</span>` : ""}</td>
         <td>${esc(m.lot || "")}${m.numero_serie ? ` n° ${esc(m.numero_serie)}` : ""}</td><td class="${classePeremption(m.peremption)}">${dateFr(m.peremption)}</td>
-        <td>${esc(lieu(m) || "")}</td><td class="num">${m.type === "inventaire_moins" ? "−" : ""}${nf.format(Number(m.quantite))}</td>
+        <td>${esc(lieu(m) || "")}</td><td class="num">${m.type === "inventaire_moins" ? "−" : ""}${esc(enUnites(m.quantite, m.unite_stock))}${m.saisi_en ? `<div class="discret">${esc(m.saisi_en)}</div>` : ""}</td>
         <td class="num">${valeur(m) === null ? "" : euros(m.quantite * valeur(m))}</td><td><a href="#mouvement/${m.id}">Détail</a></td></tr>`;
     }).join("")}</tbody></table>`;
 }

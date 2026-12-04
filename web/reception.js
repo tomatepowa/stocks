@@ -205,10 +205,11 @@ function suivreAttendus(form) {
     const suite = vues.has(l.id);
     vues.add(l.id);
     const n = (x) => nf.format(+(x / coef).toFixed(2));
+    const soit = coef === 1 ? "" : ` (${enUnites(reste, l.unite)})`;
     const etatLigne = compte > reste + 1e-6 ? "trop" : compte >= reste - 1e-6 ? "complet" : compte > 0 ? "partiel" : "";
     $(".rc-etat", tr).className = `rc-etat ${etatLigne}`;
-    $(".rc-etat", tr).textContent = suite ? "autre lot" : { trop: `${n(compte - reste)} de trop (attendu ${n(reste)})`, complet: `✓ ${n(reste)} attendu${reste / coef > 1 ? "s" : ""}`,
-      partiel: `${n(compte)} sur ${n(reste)} attendus` }[etatLigne] || `${n(reste)} attendu${reste / coef > 1 ? "s" : ""}`;
+    $(".rc-etat", tr).textContent = suite ? "autre lot" : { trop: `${n(compte - reste)} de trop (attendu ${n(reste)})`, complet: `✓ ${n(reste)} attendu${reste / coef > 1 ? "s" : ""}${soit}`,
+      partiel: `${n(compte)} sur ${n(reste)} attendus${soit}` }[etatLigne] || `${n(reste)} attendu${reste / coef > 1 ? "s" : ""}${soit}`;
     $(".rc-recu", tr).hidden = suite || compte >= reste - 1e-6 || l.serie === "obligatoire";
     $(".rc-lot", tr).hidden = !q;
   }
@@ -240,7 +241,7 @@ async function ajouterLigneReception(form, init = {}) {
       <div class="discret">${[`stock ${nf.format(Number(f.stock))}`, f.mini !== null ? `mini ${nf.format(Number(f.mini))}` : "", f.maxi !== null ? `maxi ${nf.format(Number(f.maxi))}` : ""].filter(Boolean).join(" · ")} ${esc(f.unite)}</div>`
       : await comboHtml("article_id", "article", init.article, { placeholder: "Article…" })}</td>
     <td class="rc-qte"><input type="number" name="quantite" placeholder="Qté" min="0" step="any" value="${esc(init.quantite ?? "")}">
-      <select name="unite" title="Unité de la quantité et du prix"><option value="stock">unité</option></select></td>
+      <select name="unite" title="Unité de la quantité et du prix"><option value="stock">unité</option></select><div class="soit"></div></td>
     <td><input type="text" name="lot" placeholder="Lot" value="${esc(init.lot || "")}"><datalist></datalist></td>
     <td><input type="date" name="peremption" title="Péremption" value="${esc(init.peremption || "")}"></td>
     <td><input type="text" name="numero_serie" placeholder="N° de série" value="${esc(init.serie || "")}"></td>
@@ -396,6 +397,7 @@ async function preparerLigneReception(form, tr, uniteVoulue, magasinFixe = false
   unite.value = defaut ? String(defaut) : "stock";
   const coef = contenuUnite(unite);
   tr.dataset.coef = coef;
+  tr.dataset.us = us;
   unite.title = unite.value === "stock" ? `Quantité et prix en ${us}` : `Quantité et prix par ${unite.selectedOptions[0].text}`;
   tr._lots = lots;
   const dl = $("datalist", tr);
@@ -428,6 +430,7 @@ function totalReception(form) {
     const q = Number($("[name=quantite]", tr).value || 0), p = Number($("[name=prix]", tr).value || 0);
     $(".rc-montant", tr).textContent = q && p ? `${nf.format(+(q * p).toFixed(2))} €` : "";
     total += q * p;
+    $(".soit", tr).textContent = q && tr.dataset.us ? `= ${enUnites(q * uniteLigne(tr), tr.dataset.us)}` : "";
     // Écart avec le prix de la commande ou le tarif.
     const prix = $("[name=prix]", tr), coef = uniteLigne(tr);
     const ecart = ecartPrix(prix.value === "" ? null : Number(prix.value), tr._prix ? +(tr._prix.valeur * coef).toFixed(4) : null, coef, tr._prix ? tr._prix.quoi : "");
@@ -480,7 +483,7 @@ async function enregistrerReception(form) {
       <span class="compte">${faits.length} mouvement${faits.length > 1 ? "s" : ""}, ${nf.format(+total.toFixed(2))} € HT</span>${suites}</div>
       <table><thead><tr><th>Mouvement</th><th>Article</th><th>Magasin</th><th>Lot</th><th>Péremption</th><th class="num">Quantité</th><th class="num">Prix unitaire HT</th></tr></thead><tbody>
       ${faits.map((m) => `<tr><td><a href="#mouvement/${m.id}">n° ${m.id}</a></td><td>${esc(m._article)}</td><td>${esc(m._magasin || "")}</td><td>${esc(m.lot || "")}</td>
-        <td>${m.peremption ? afficher({ genre: "date" }, m.peremption) : ""}</td><td class="num">${nf.format(Number(m.quantite))}</td>
+        <td>${m.peremption ? afficher({ genre: "date" }, m.peremption) : ""}</td><td class="num">${esc(enUnites(m.quantite, m._unite))}</td>
         <td class="num">${m.prix_unitaire !== null ? nf.format(Number(m.prix_unitaire)) : ""}</td></tr>`).join("")}</tbody></table>
       <div class="suite" id="rc-suite"></div></div>`;
     zone.innerHTML = "";

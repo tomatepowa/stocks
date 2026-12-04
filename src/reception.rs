@@ -99,6 +99,7 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
             "insert into mouvement as t ({cols}) select {rcols} from json_populate_record(null::mouvement, $1::text::json) r
              returning (row_to_json(t)::jsonb || jsonb_build_object('_article',
                  (select a.code || ' – ' || a.designation from article a where a.id = t.article_id),
+                 '_unite', (select a.unite_stock from article a where a.id = t.article_id),
                  '_reception', (select r.code from reception r where r.id = t.reception_id),
                  '_magasin', (select m.code || coalesce(' – ' || m.libelle, '') from magasin m where m.id = t.magasin_destination_id)))::text",
             cols = cols.join(", "),

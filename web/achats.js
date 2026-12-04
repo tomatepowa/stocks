@@ -231,7 +231,7 @@ function ligneAchat(l) {
       ${seuils ? `<br><span class="discret">${seuils}</span>` : ""}</td>
     ${l.offre ? `<td>${offres.length > 1 ? `<select title="Fournisseurs et leurs prix">${choixFournisseurAchat(l, offres)}</select>` : esc(l.offre.fournisseur)}
       <div class="discret ac-cond">${conditionnementAchat(l)}</div></td>
-    <td class="num"><input type="text" class="ac-qte" inputmode="decimal" value="${x ? String(x.nombre).replace(".", ",") : ""}" aria-label="Quantité à commander de ${esc(l.designation)}"></td>
+    <td class="num"><input type="text" class="ac-qte" inputmode="decimal" value="${x ? String(x.nombre).replace(".", ",") : ""}" aria-label="Quantité à commander de ${esc(l.designation)}"><div class="soit">${unitesAchat(x)}</div></td>
     <td class="num"><input type="text" class="ac-prix" inputmode="decimal" value="${prixSaisie(prixAchat(l.id, l.offre), l.offre.contenance)}" placeholder="inconnu" aria-label="Prix HT de ${esc(l.designation)}">
       <div class="ac-ecart">${ecartAchat(l)}</div></td>
     <td class="num ac-montant">${x ? euros(montantAchat(x)) : ""}</td>`
@@ -243,8 +243,12 @@ function ecartAchat(l) {
   return ecart || (o.prix === null && etat.achats.prix.has(clePrix(l.id, o))) ? `${ecart} ${boutonTarif(o.tarif_commun)}` : "";
 }
 
+/** Quantité du panier en unités de stock. */
+const unitesAchat = (x) => (x ? `= ${esc(enUnites(x.nombre * x.offre.contenance, x.article.unite))}` : "");
+
 function majMontantAchat(tr, l) {
   const x = etat.achats.panier.get(l.id);
+  $(".soit", tr).innerHTML = unitesAchat(x);
   $(".ac-montant", tr).textContent = x ? euros(montantAchat(x)) : "";
   $(".ac-ecart", tr).innerHTML = ecartAchat(l);
 }
@@ -353,6 +357,7 @@ async function dessinerCommande(id) {
   const recu = c.lignes.some((l) => Number(l.recu) > 0);
   const total = c.lignes.reduce((n, l) => n + l.quantite * l.prix_unitaire, 0);
   const unites = (l, q) => nf.format(+(Number(q) / Number(l.contenance)).toFixed(2));
+  const soit = (l, q) => `<div class="soit">= ${esc(enUnites(q, l.unite))}</div>`;
   const prixCond = (l, p) => (p === null ? null : +(Number(p) * Number(l.contenance)).toFixed(4));
   const ecart = (l, p, connu, quoi) => ecartPrix(prixCond(l, p), prixCond(l, connu), l.contenance, quoi);
   const ecartRecu = (l) => ecart(l, l.valeur_recue, l.prix_unitaire, "Commandé à");
@@ -368,9 +373,9 @@ async function dessinerCommande(id) {
       <th class="num">Prix HT</th><th class="num">Montant HT</th>${prepa ? "<th></th>" : ""}</tr></thead><tbody>${c.lignes.map((l) => `<tr data-ligne="${l.id}">
       <td><a href="#article/${l.article_id}"><b class="cell-code">${esc(l.code)}</b> ${esc(l.designation)}</a>${l.reference ? ` <span class="discret">réf. ${esc(l.reference)}</span>` : ""}</td>
       <td>${esc(l.conditionnement || l.unite)}</td>
-      <td class="num">${prepa ? `<input type="text" inputmode="decimal" class="cd-qte" value="${unites(l, l.quantite)}" aria-label="Quantité">` : unites(l, l.quantite)}</td>
-      ${prepa ? "" : `<td class="num">${Number(l.recu) ? `<a href="#commande_ligne/${l.id}" title="Voir les réceptions">${unites(l, l.recu)}</a>` : ""}</td>
-        <td class="num">${l.soldee && Number(l.recu) < Number(l.quantite) ? `<span class="badge petit gris">soldé</span>` : Number(l.reste) ? `<b class="ac-bas">${unites(l, l.reste)}</b>` : "✓"}</td>`}
+      <td class="num">${prepa ? `<input type="text" inputmode="decimal" class="cd-qte" value="${unites(l, l.quantite)}" aria-label="Quantité">` : unites(l, l.quantite)}${soit(l, l.quantite)}</td>
+      ${prepa ? "" : `<td class="num">${Number(l.recu) ? `<a href="#commande_ligne/${l.id}" title="Voir les réceptions">${unites(l, l.recu)}</a>${soit(l, l.recu)}` : ""}</td>
+        <td class="num">${l.soldee && Number(l.recu) < Number(l.quantite) ? `<span class="badge petit gris">soldé</span>` : Number(l.reste) ? `<b class="ac-bas">${unites(l, l.reste)}</b>${soit(l, l.reste)}` : "✓"}</td>`}
       <td class="num">${prepa ? `<input type="text" inputmode="decimal" class="cd-prix" value="${prixSaisie(prixCond(l, l.prix_unitaire), l.contenance)}" aria-label="Prix HT"><div>${ecart(l, l.prix_unitaire, l.tarif)}${l.tarif_id && l.prix_unitaire !== null && l.prix_unitaire !== l.tarif ? ` ${boutonTarif(l.tarif_commun)}` : ""}</div>`
         : `${l.prix_unitaire === null ? "" : euros(l.prix_unitaire * l.contenance)}${ecartRecu(l) ? `<br><span class="discret" title="Prix constaté à la réception">reçu à ${euros(l.valeur_recue * l.contenance)}</span> ${ecartRecu(l)}` : ""}`}</td>
       <td class="num">${euros(l.quantite * l.prix_unitaire)}</td>
@@ -391,6 +396,10 @@ async function dessinerCommande(id) {
   for (const tr of $$("[data-ligne]", zone)) {
     const url = `/api/e/commande_ligne/${tr.dataset.ligne}`, entree = $(".cd-qte", tr);
     if (entree) {
+      entree.addEventListener("input", () => {
+        const l = c.lignes.find((x) => String(x.id) === tr.dataset.ligne), n = nombreSaisi(entree.value);
+        $(".soit", tr).textContent = n ? `= ${enUnites(n * l.contenance, l.unite)}` : "";
+      });
       entree.addEventListener("change", () => faire(async () => {
         await api(url, { method: "PUT", body: JSON.stringify({ nombre: entree.value.replace(/\s/g, "").replace(",", ".") }) });
         await dessinerCommande(id);
@@ -429,7 +438,7 @@ async function pageBonCommande() {
           ${c.livraison_prevue ? `<br>Livraison souhaitée le ${dateFr(c.livraison_prevue)}` : ""}</div></div>
       <table><thead><tr><th>Référence</th><th>Désignation</th><th>Conditionnement</th><th class="num">Quantité</th><th class="num">Prix HT</th><th class="num">Montant HT</th></tr></thead>
         <tbody>${c.lignes.map((l) => `<tr><td>${esc(l.reference || l.cip13 || l.code)}</td><td>${esc(l.designation)}</td><td>${esc(l.conditionnement || l.unite)}</td>
-          <td class="num"><b>${nf.format(Number(l.nombre))}</b></td><td class="num">${l.prix_unitaire === null ? "" : euros(l.prix_unitaire * l.contenance)}</td>
+          <td class="num"><b>${nf.format(Number(l.nombre))}</b>${Number(l.contenance) === 1 ? "" : `<div class="soit">= ${esc(enUnites(l.quantite, l.unite))}</div>`}</td><td class="num">${l.prix_unitaire === null ? "" : euros(l.prix_unitaire * l.contenance)}</td>
           <td class="num">${euros(l.quantite * l.prix_unitaire)}</td></tr>`).join("")}</tbody>
         <tfoot><tr><td colspan="5">Total HT</td><td class="num">${euros(total)}</td></tr></tfoot></table>
       ${c.observations ? `<p>${esc(c.observations).replace(/\n/g, "<br>")}</p>` : ""}

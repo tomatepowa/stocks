@@ -569,6 +569,9 @@ td.exemples { color: var(--fg-doux); white-space: normal; font-size: 12px; }
 .arbre .code { font: 600 11px var(--mono); color: var(--fg-doux); }
 .arbre .badge { font-size: 11px; padding: 1px 6px; }
 .discret { color: var(--fg-pale); font-size: 12px; }
+/* Équivalent en unités de stock, sous une quantité */
+.soit { color: var(--fg-doux); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.soit:empty { display: none; }
 
 /* Administration de la PUI. */
 .admin-grille { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }

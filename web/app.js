@@ -18,6 +18,11 @@ const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const nf = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 4 });
+/** Quantité avec son unité de stock, accordée comme le fait la base : « 300 comprimés ». */
+const enUnites = (n, unite) => {
+  const q = +Number(n).toFixed(3), u = unite || "unité";
+  return `${nf.format(q)} ${Math.abs(q) > 1 && !/[sxz]$/i.test(u) ? `${u}s` : u}`;
+};
 
 async function api(url, options = {}) {
   const r = await fetch(url, { headers: { "Content-Type": "application/json" }, ...options });
@@ -740,7 +745,7 @@ async function chargerListe() {
 const FUSIONS = {
   bon: { type: ["fournisseur_id"], magasin_id: ["etablissement_id"], uf_id: ["magasin_destination_id"] },
   reception: { fournisseur_id: ["document"], magasin_id: ["etablissement_id"], le: ["montant"] },
-  mouvement: { type: ["reception_id", "bon_id", "etablissement_id"], code: ["le"], article_id: ["lot"], magasin_source_id: ["proprietaire_id"], magasin_destination_id: ["proprietaire_destination_id"] },
+  mouvement: { type: ["reception_id", "bon_id", "etablissement_id"], code: ["le"], article_id: ["lot"], quantite: ["saisi_en"], magasin_source_id: ["proprietaire_id"], magasin_destination_id: ["proprietaire_destination_id"] },
   stock: { magasin_id: ["emplacement_id"], etablissement_id: ["proprietaire_id"], lot: ["numero_serie", "peremption"] },
   magasin: { etablissement_id: ["pui_id"], type: ["role"] },
   article: { referentiel_id: ["famille_id"], code: ["ucd13"], designation: ["dci"], nature: ["liste"] },
@@ -767,9 +772,13 @@ function prixUnite(c, l) {
   return `${nf.format(Number(v))} € HT / ${l.unite_stock}`;
 }
 
+/** Colonnes comptées en unités de stock : l'unité est écrite à côté du nombre. */
+const EN_UNITES = ["quantite", "recu", "reste"];
+
 function celluleHtml(c, l) {
   const pu = prixUnite(c, l);
   if (pu) return esc(pu);
+  if (EN_UNITES.includes(c.col) && l.unite_stock && l[c.col] !== null) return esc(enUnites(l[c.col], l.unite_stock));
   if (c.col === "statut" && "validee_le" in l) return avancementCommande(l);
   const v = afficher(c, l[c.col], l[`_l_${c.col}`]);
   if (c.genre !== "ref" || !v) return esc(v);
@@ -1139,6 +1148,7 @@ async function pageFiche(id, valeursInitiales = {}) {
   if (e.nom === "mouvement" && nouveau) {
     form.addEventListener("change", (ev) => {
       if (["type", "article_id", "magasin_source_id", "magasin_destination_id"].includes(ev.target.name)) aideMouvement();
+      else if (["conditionnement_id", "fournisseur_id"].includes(ev.target.name)) uniteMouvement(form);
     });
     aideMouvement();
     activerScan(form);
@@ -1936,6 +1946,52 @@ async function alerteConservation(form, article, destination) {
   el.hidden = false;
 }
 
+/** Conditionnement choisi, sinon celui qui s'appliquera (fournisseur, établissement, article), et total en unités de stock. */
+async function uniteMouvement(form) {
+  const article = form.elements.article_id.value;
+  if (!form.elements.nombre) return;
+  if (!article) { form._unites = null; direUnites(form); return; }
+  const tour = (form._tourUnites = (form._tourUnites || 0) + 1);
+  const mag = form.elements.magasin_destination_id && form.elements.magasin_destination_id.value || form.elements.magasin_source_id && form.elements.magasin_source_id.value;
+  const etab = mag ? (await api(`/api/e/magasin/${mag}`).catch(() => ({}))).etablissement_id : null;
+  const a = await articleDuSite(article, etab);
+  const type = form.elements.type ? form.elements.type.value : "";
+  const delivrance = ["sortie", "retour_service"].includes(type);
+  let cond = form.elements.conditionnement_id && form.elements.conditionnement_id.value;
+  const fournisseur = form.elements.fournisseur_id && form.elements.fournisseur_id.value;
+  if (!cond && fournisseur && !delivrance) {
+    const prix = await api(`/api/e/article_fournisseur?article_id=${article}&fournisseur_id=${fournisseur}&actif=true&limit=20`);
+    const p = prix.filter((x) => x.conditionnement_id && (!x.etablissement_id || x.etablissement_id === etab))
+      .sort((x, y) => (x.etablissement_id ? 0 : 1) - (y.etablissement_id ? 0 : 1) || x.rang - y.rang)[0];
+    if (p) cond = p.conditionnement_id;
+  }
+  cond = cond || (delivrance ? a.conditionnement_delivrance_id : a.conditionnement_achat_id);
+  const k = cond ? await api(`/api/e/conditionnement/${cond}`).catch(() => null) : null;
+  if (form._tourUnites !== tour) return;  // un autre choix a été fait entre-temps
+  const us = a.unite_stock || "unité";
+  form.elements.nombre.placeholder = k ? `${k.libelle} (= ${nf.format(Number(k.quantite))} × ${us})` : "aucun conditionnement par défaut";
+  if (form.elements.prix_achat) form.elements.prix_achat.placeholder = k ? `€ HT par ${k.libelle.toLowerCase()}` : "";
+  if (form.elements.quantite) form.elements.quantite.placeholder = `en ${us}`;
+  form._unites = { unite: us, contenu: k ? Number(k.quantite) : null };
+  if (!form._direUnites) {
+    form._direUnites = true;
+    form.addEventListener("input", () => direUnites(form));
+  }
+  direUnites(form);
+}
+
+/** Sous la quantité et le nombre de conditionnements saisis : ce que cela fait en unités de stock. */
+function direUnites(form) {
+  const u = form._unites;
+  for (const [col, coef] of [["quantite", 1], ["nombre", u && u.contenu]]) {
+    const el = form.elements[col], div = el && el.closest(".champ");
+    if (!div) continue;
+    if (!$(".soit", div)) div.insertAdjacentHTML("beforeend", `<div class="soit"></div>`);
+    const n = Number(el.value.replace(",", "."));
+    $(".soit", div).textContent = u && coef && n ? `= ${enUnites(n * coef, u.unite)}` : "";
+  }
+}
+
 async function aideMouvement(form = $("#formulaire")) {
   // Un emplacement n'a de sens que dans son magasin : changer de magasin vide celui qui n'en est pas
   // (l'emplacement habituel du nouveau magasin est ensuite proposé).
@@ -1952,28 +2008,6 @@ async function aideMouvement(form = $("#formulaire")) {
     zone = form.previousElementSibling;
   }
   const article = form.elements.article_id.value;
-  if (article && form.elements.nombre) {
-    // Conditionnement choisi, sinon celui qui s'appliquera (fournisseur, établissement, article).
-    const mag = form.elements.magasin_destination_id && form.elements.magasin_destination_id.value || form.elements.magasin_source_id && form.elements.magasin_source_id.value;
-    const etab = mag ? (await api(`/api/e/magasin/${mag}`).catch(() => ({}))).etablissement_id : null;
-    const a = await articleDuSite(article, etab);
-    const type = form.elements.type ? form.elements.type.value : "";
-    const delivrance = ["sortie", "retour_service"].includes(type);
-    let cond = form.elements.conditionnement_id && form.elements.conditionnement_id.value;
-    const fournisseur = form.elements.fournisseur_id && form.elements.fournisseur_id.value;
-    if (!cond && fournisseur && !delivrance) {
-      const prix = await api(`/api/e/article_fournisseur?article_id=${article}&fournisseur_id=${fournisseur}&actif=true&limit=20`);
-      const p = prix.filter((x) => x.conditionnement_id && (!x.etablissement_id || x.etablissement_id === etab))
-        .sort((x, y) => (x.etablissement_id ? 0 : 1) - (y.etablissement_id ? 0 : 1) || x.rang - y.rang)[0];
-      if (p) cond = p.conditionnement_id;
-    }
-    cond = cond || (delivrance ? a.conditionnement_delivrance_id : a.conditionnement_achat_id);
-    const k = cond ? await api(`/api/e/conditionnement/${cond}`).catch(() => null) : null;
-    const us = a.unite_stock || "unité";
-    form.elements.nombre.placeholder = k ? `${k.libelle} (= ${nf.format(Number(k.quantite))} × ${us})` : "aucun conditionnement par défaut";
-    if (form.elements.prix_achat) form.elements.prix_achat.placeholder = k ? `€ HT par ${k.libelle.toLowerCase()}` : "";
-    if (form.elements.quantite) form.elements.quantite.placeholder = `en ${us}`;
-  }
   const visible = (col) => { const d = $(`.champ[data-col="${col}"]`, form); return d && !d.hidden; };
   const source = visible("magasin_source_id") ? form.elements.magasin_source_id.value : "";
   const destination = visible("magasin_destination_id") ? form.elements.magasin_destination_id.value : "";
@@ -1997,6 +2031,7 @@ async function aideMouvement(form = $("#formulaire")) {
       if (!form.elements.prix_unitaire.value && p.prix_unitaire_ht !== null) form.elements.prix_unitaire.value = p.prix_unitaire_ht;
     }
   }
+  await uniteMouvement(form);
   if (!article || !source) { zone.hidden = true; return; }
   const lignes = (await api(`/api/e/stock?article_id=${article}&magasin_id=${source}&limit=200`))
     .sort((a, b) => (a.peremption || "9999").localeCompare(b.peremption || "9999"));
@@ -2004,7 +2039,7 @@ async function aideMouvement(form = $("#formulaire")) {
   zone.hidden = false;
   zone.innerHTML = `
     <div class="prix-connus-tete"><strong>Stock disponible dans ce magasin</strong>
-      <span class="compte">${lignes.length ? `${nf.format(total)} en ${lignes.length} ligne${lignes.length > 1 ? "s" : ""}, du premier au dernier périmé` : "aucun stock"}</span></div>
+      <span class="compte">${lignes.length ? `${enUnites(total, form._unites && form._unites.unite)} en ${lignes.length} ligne${lignes.length > 1 ? "s" : ""}, du premier au dernier périmé` : "aucun stock"}</span></div>
     ${lignes.length ? `<table><thead><tr><th>Emplacement</th><th>Propriétaire</th><th>Lot</th><th>N° de série</th><th>Péremption</th><th class="num">Quantité</th><th></th></tr></thead><tbody>
       ${lignes.map((l, i) => `<tr><td>${esc(l._l_emplacement_id || "—")}</td><td>${esc(decouper(l._l_proprietaire_id || "")[0])}</td><td>${esc(l.lot || "")}</td><td>${esc(l.numero_serie || "")}</td>
         <td class="${classePeremption(l.peremption)}">${l.peremption ? afficher({ genre: "date" }, l.peremption) : ""}</td><td class="num">${nf.format(Number(l.quantite))}</td>
@@ -2077,6 +2112,7 @@ async function ouvrirMouvementRapide(type) {
   }
   form.addEventListener("change", (ev) => {
     if (["article_id", "magasin_source_id", "magasin_destination_id"].includes(ev.target.name)) aideMouvement(form);
+    else if (["conditionnement_id", "fournisseur_id"].includes(ev.target.name)) uniteMouvement(form);
   });
   aideMouvement(form);
   activerScan(form);
@@ -2098,7 +2134,7 @@ async function ouvrirMouvementRapide(type) {
     const zone = $(".message-mouvement", voile);
     try {
       const r = await api("/api/e/mouvement", { method: "POST", body: JSON.stringify(corps) });
-      const quoi = `${nf.format(Number(r.quantite))}${r.lot ? ` · lot ${r.lot}` : ""}, valeur ${nf.format(Number(r.valeur_unitaire))} €`;
+      const quoi = `${enUnites(r.quantite, form._unites && form._unites.unite)}${r.lot ? ` · lot ${r.lot}` : ""}, valeur ${nf.format(Number(r.valeur_unitaire))} €`;
       etat.nav.cle = null;
       if (suite) {
         for (const k of ["quantite", "nombre", "lot", "gtin", "numero_serie", "peremption"]) if (form.elements[k]) form.elements[k].value = "";
@@ -2224,7 +2260,7 @@ async function titreLisible(e, l) {
       sous: `référentiel ${await nom("referentiel", l.referentiel_id)}`,
     };
     case "mouvement": return {
-      titre: `${choix("mouvement", "type", l.type)} : ${nf.format(Number(l.quantite))} × ${await article()}`,
+      titre: `${choix("mouvement", "type", l.type)} : ${enUnites(l.quantite, l.unite_stock)} · ${await article()}`,
       sous: [afficher({ genre: "horodatage" }, l.le), l.utilisateur ? `par ${l.utilisateur}` : ""].filter(Boolean).join(" · "),
     };
     case "valorisation": return { titre: `PUMP de ${await article()} — ${await nom("etablissement", l.etablissement_id)}`,
@@ -2252,6 +2288,7 @@ function valeurLecture(div) {
   const el = form.elements[c.col];
   if (!el || el.value === "") return "";
   if (c.genre === "date") return afficher(c, el.value);
+  if (EN_UNITES.includes(c.col) && etat.fiche && etat.fiche.unite_stock) return enUnites(el.value, etat.fiche.unite_stock);
   if (c.genre === "decimal" || c.genre === "entier") return nf.format(Number(el.value));
   return el.value;
 }
