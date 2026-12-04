@@ -38,7 +38,7 @@ async function sectionsArticle(a) {
   const [prix, conds, codes, sites, seuils, stock, pump] = await Promise.all([lire("article_fournisseur"), lire("conditionnement"), lire("code_barre"),
     lire("article_site"), lire("article_magasin"), lire("stock"), lire("valorisation")]);
   const u = a.unite_stock || "unité", jour = aujourdhuiIso();
-  const section = (id, titre, n, teinteDe, aide, ajouts, corps) => `<section class="lie" id="${id}" data-sommaire="${titre}" data-nombre="${n || ""}" data-teinte="${teinte(etat.entites[teinteDe])}" style="--teinte: ${teinte(etat.entites[teinteDe])}">
+  const section = (id, titre, n, teinteDe, aide, ajouts, corps) => `<section class="lie" id="${id}" data-sommaire="${titre}" data-court="${titre.split(" et ")[0]}" data-nombre="${n || ""}" data-teinte="${teinte(etat.entites[teinteDe])}" style="--teinte: ${teinte(etat.entites[teinteDe])}">
       <header class="lie-tete"><h2>${titre}</h2><span class="compte">${aide}</span><span class="espace"></span>${ajouts.map(([nom, lib]) => `<button type="button" class="petit" data-ajouter="${nom}">＋ ${lib}</button>`).join("")}</header>
       <div class="lie-corps">${corps}</div></section>`;
   const table = (tetes, lignes, vide) => (lignes ? `<div class="tableau"><table class="sa-table"><thead><tr>${tetes.map((t) => `<th${t[0] === "#" ? ` class="num"` : ""}>${t.replace("#", "")}</th>`).join("")}</tr></thead><tbody>${lignes}</tbody></table></div>` : `<p class="vide">${vide}</p>`);

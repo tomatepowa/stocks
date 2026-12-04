@@ -362,8 +362,6 @@ async function demarrer() {
   window.addEventListener("beforeunload", (ev) => { if (etat.modifie) { ev.preventDefault(); ev.returnValue = ""; } });
   window.addEventListener("scroll", () => requestAnimationFrame(suivreSommaire), { passive: true });
   for (const ev of ["wheel", "touchmove", "mousedown", "keydown"]) window.addEventListener(ev, () => { etat.sectionDemandee = null; }, { passive: true });
-  let minuterieTaille;
-  window.addEventListener("resize", () => { clearTimeout(minuterieTaille); minuterieTaille = setTimeout(dessinerSommaire, 150); });
   document.addEventListener("keydown", raccourcis);
   document.addEventListener("click", (ev) => {
     for (const d of $$(".plus-actions[open]")) if (!d.contains(ev.target)) d.open = false;
@@ -1234,44 +1232,24 @@ function dessinerSommaire() {
   const nav = $("#sommaire");
   if (!nav) return;
   const sections = $$("#page [data-sommaire]").filter((s) => !s.hidden && !s.classList.contains("vide-lecture"));
-  let html = "", lie = false;
+  let themes = "", lies = "";
   for (const s of sections) {
-    if (s.classList.contains("lie") && !lie) { lie = true; html += `<span class="sommaire-sep" aria-hidden="true"></span>`; }
+    const lie = s.classList.contains("lie");
     const n = s.dataset.nombre;
-    html += `<a href="#${s.id}" data-cible="${s.id}" style="${s.dataset.teinte ? `--teinte: ${s.dataset.teinte}` : ""}"${s.classList.contains("lie") ? ` class="lie"` : ""}>${esc(s.dataset.sommaire)}${n ? `<span class="nombre">${nf.format(Number(n))}</span>` : ""}</a>`;
+    const lien = `<a href="#${s.id}" data-cible="${s.id}" title="${esc(s.dataset.sommaire)}" style="${s.dataset.teinte ? `--teinte: ${s.dataset.teinte}` : ""}"${lie ? ` class="lie"` : ""}>${esc(s.dataset.court || s.dataset.sommaire)}${n ? `<span class="nombre">${nf.format(Number(n))}</span>` : ""}</a>`;
+    if (lie) lies += lien; else themes += lien;
   }
-  nav.innerHTML = html;
+  // Toutes les sections restent visibles : sur une ligne, ou les fiches liées en dessous si la place manque.
+  nav.innerHTML = [themes, lies].filter(Boolean).map((g) => `<div class="sommaire-groupe">${g}</div>`).join("");
+  nav.classList.toggle("dense", sections.length > 14);  // établissement, PUI… : à la suite, sans ligne à part
   nav.hidden = sections.length < 2;
   for (const a of $$("a", nav)) {
     a.addEventListener("click", (ev) => {
       ev.preventDefault();
-      const d = a.closest("details");
-      if (d) d.open = false;
       allerSection(a.dataset.cible);
     });
   }
-  replierSommaire(nav);
   suivreSommaire();
-}
-
-/** Le sommaire tient sur une ligne : les fiches liées qui débordent vont dans « +N ▾ ». */
-function replierSommaire(nav) {
-  if (nav.hidden) return;
-  const premiers = $$("a", nav);
-  if (!premiers.length) return;
-  nav.insertAdjacentHTML("beforeend", `<details class="plus-actions sommaire-plus"><summary></summary><div class="menu-actions"></div></details>`);
-  const plus = $(".sommaire-plus", nav), menu = $(".menu-actions", plus), resume = $("summary", plus);
-  const haut = premiers[0].offsetTop;
-  const candidats = premiers.filter((a) => a.classList.contains("lie") || a.dataset.cible === "s-historique");
-  resume.textContent = "+0 ▾";
-  while (plus.offsetTop > haut + 4 && candidats.length) {
-    menu.prepend(candidats.pop());
-    resume.textContent = `+${menu.children.length} ▾`;
-    resume.title = `Autres sections : ${$$("a", menu).map((a) => a.textContent).join(", ")}`;
-  }
-  if (!menu.children.length) plus.outerHTML = "";
-  const sep = $(".sommaire-sep", nav);
-  if (sep && !sep.nextElementSibling?.matches("a")) sep.hidden = true;
 }
 
 function allerSection(id, doux = true) {
@@ -1303,8 +1281,6 @@ function suivreSommaire() {
   // jusqu'à ce qu'on fasse défiler la page soi-même.
   courante = sections.find((s) => s.id === etat.sectionDemandee) || courante;
   for (const a of $$("a", nav)) a.classList.toggle("actif", !!courante && a.dataset.cible === courante.id);
-  const plus = $(".sommaire-plus summary", nav);
-  if (plus) plus.classList.toggle("actif", !!$(".menu-actions a.actif", nav));
   if (courante && etat.courant) (etat.sectionVue ??= {})[etat.courant.nom] = scrollY > 10 ? courante.id : null;
   if (courante && etat.sectionsPretes) noterRequete(scrollY > 10 ? `section=${enSegment(courante.dataset.sommaire)}` : "");
 }
