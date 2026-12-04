@@ -79,7 +79,7 @@ async function pagePreparer() {
     }
   }
   $("#page").innerHTML = `
-    <div class="tete-liste"><h1>${t.titre}</h1><span class="compte">${bon ? `À ajouter au bon ${esc(bon.code)}` : `${esc(l.nom)} · plusieurs articles, un seul bon`}</span></div>
+    <div class="tete-liste"><h1>${t.titre}</h1><span class="compte">${bon ? `À ajouter au bon ${codeHtml(bon.code)}` : `${esc(l.nom)} · plusieurs articles, un seul bon`}</span></div>
     <form id="pb-form" class="pb" novalidate autocomplete="off">
       <div class="ligne-champs ac-tete"><label class="filtre"><span title="Vide : tous les magasins de ce lieu (réserve, frigo, coffre…)">Depuis</span>${await comboHtml("depuis", "magasin", valeurs.depuis || "", { placeholder: "Tous les magasins du lieu" })}</label>${champs}</div>
       <div id="pb-propositions" class="rc-commandes" hidden></div>
@@ -174,7 +174,7 @@ function dessinerOrigine(form) {
   const lieu = lieuDuMagasin(o.lignes.length && o.lignes[0].magasin_destination_id);
   if (lieu) $(".tete-liste .compte").textContent = `${lieu.nom} · plusieurs articles, un seul bon`;
   zone.hidden = false;
-  zone.innerHTML = `<span>Renvoi de <a href="#${o.cible}/${o.code}" target="_blank"><b>${esc(o.code)}</b></a> : retirez ou réduisez ce que vous gardez.</span>
+  zone.innerHTML = `<span>Renvoi de <a href="#${o.cible}/${o.code}" target="_blank">${codeHtml(o.code)}</a> : retirez ou réduisez ce que vous gardez.</span>
     ${lie ? `<label class="pb-remplacement"><input type="checkbox" name="remplacement"> Le fournisseur doit remplacer ces produits : la commande les attend de nouveau</label>` : ""}
     ${o.absents.length ? `<span class="pb-manque">Plus rien à renvoyer ici (déjà sorti ou renvoyé) : ${esc(o.absents.join(", "))}</span>` : ""}`;
 }
@@ -219,7 +219,7 @@ async function dessinerPropositions(form) {
     const lignes = await api(`/api/e/article_magasin?${new URLSearchParams({ _a_remplir: etat.lieu.id })}`);
     const armoires = new Map();
     for (const l of lignes) armoires.set(l.magasin_id, [...(armoires.get(l.magasin_id) || []), l]);
-    boutons = [...armoires].map(([id, ls]) => ({ actif: form.elements.magasin_destination_id.value === String(id), titre: `<b>${esc(decouper(ls[0]._l_magasin_id)[1])}</b> · ${pluriel(ls.length, "article")}`, faire: () => remplirArmoire(form, id, ls) }));
+    boutons = [...armoires].map(([id, ls]) => ({ actif: form.elements.magasin_destination_id.value === String(id), titre: `<b>${avecCodes(ls[0]._l_magasin_id)}</b> · ${pluriel(ls.length, "article")}`, faire: () => remplirArmoire(form, id, ls) }));
   } else if (form._type === "destruction") {
     const lots = await api(`/api/e/stock?${parametresListe({ _lieu: etat.lieu.id, _peremption: "perime" })}`);
     if (lots.length) boutons = [{ titre: `${pluriel(lots.length, "lot")} périmé${lots.length > 1 ? "s" : ""}`, faire: () => chargerPerimes(form, lots) }];

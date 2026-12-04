@@ -49,19 +49,19 @@ async function sectionsArticle(a) {
   const lignesPrix = prix.sort((x, y) => y.actif - x.actif || x.rang - y.rang || x.prix_unitaire_ht - y.prix_unitaire_ht).map((p) => {
     const k = cond.get(p.conditionnement_id) || (p.conditionnement_id ? null : cond.get(a.conditionnement_achat_id)), coef = k ? Number(k.quantite) : 1;
     const expire = p.date_fin && p.date_fin < jour, futur = p.date_debut && p.date_debut > jour;
-    return `<tr data-lien="article_fournisseur/${p.id}" class="${p.actif ? "" : "inactif"}"><td>${esc(decouper(p._l_fournisseur_id)[1])}${p.rang === 1 && p.actif ? ` <span class="badge petit">Principal</span>` : ""}${p.actif ? "" : ` <span class="badge petit gris">Inactif</span>`}</td>
+    return `<tr data-lien="article_fournisseur/${p.id}" class="${p.actif ? "" : "inactif"}"><td>${avecCodes(p._l_fournisseur_id)}${p.rang === 1 && p.actif ? ` <span class="badge petit">Principal</span>` : ""}${p.actif ? "" : ` <span class="badge petit gris">Inactif</span>`}</td>
       <td>${esc(p.reference_fournisseur || "")}</td><td>${esc(k ? k.libelle : u)}</td><td class="num"><b>${p.prix_unitaire_ht === null ? "à saisir" : prixVendu(p.prix_unitaire_ht * coef, coef)}</b></td>
       <td class="num">${p.prix_unitaire_ht === null ? "" : `${prixFin(p.prix_unitaire_ht)} / ${esc(u)}`}</td>
-      <td>${esc(p._l_etablissement_id ? decouper(p._l_etablissement_id)[1] : "Tout le groupe")}${expire ? ` <span class="badge petit alerte">expiré</span>` : futur ? ` <span class="badge petit gris">dès le ${dateFr(p.date_debut)}</span>` : ""}</td>
+      <td>${avecCodes(p._l_etablissement_id || "Tout le groupe")}${expire ? ` <span class="badge petit alerte">expiré</span>` : futur ? ` <span class="badge petit gris">dès le ${dateFr(p.date_debut)}</span>` : ""}</td>
       <td class="num"><a class="bouton petit" href="#tarifs?fournisseur_id=${p.fournisseur_id}&amp;q=${encodeURIComponent(a.code)}">Changer le prix</a></td></tr>`;
   }).join("");
 
   // Unité de stock et conditionnements, chacun avec les codes-barres qu'il porte.
-  const codesDe = (id) => codes.filter((c) => (c.conditionnement_id || null) === id).map((c) => `<a class="cell-code${c.actif ? "" : " inactif"}" href="#code_barre/${c.id}">${esc(c.valeur)}</a>`).join(" · ");
+  const codesDe = (id) => codes.filter((c) => (c.conditionnement_id || null) === id).map((c) => `<a class="code-officiel${c.actif ? "" : " inactif"}" href="#code_barre/${c.id}">${esc(c.valeur)}</a>`).join(" · ");
   const usage = (k) => [k.id === a.conditionnement_achat_id ? "achat" : "", k.id === a.conditionnement_delivrance_id ? "délivrance" : ""].filter(Boolean).join(" et ");
   const lignesConds = `<tr><td><b>${esc(u)}</b> <span class="badge petit">Unité de stock</span></td><td class="num">1</td><td>${codesDe(null)}</td><td></td><td></td></tr>`
     + conds.sort((x, y) => y.actif - x.actif || x.quantite - y.quantite).map((k) => `<tr data-lien="conditionnement/${k.id}" class="${k.actif ? "" : "inactif"}"><td>${esc(k.libelle)}${k.origine === "bdpm" ? ` <span class="badge petit attention">à vérifier</span>` : ""}</td>
-      <td class="num">${nombre(k.quantite)}</td><td>${codesDe(k.id)}</td><td>${usage(k)}</td><td>${esc(k._l_fournisseur_id ? decouper(k._l_fournisseur_id)[1] : "")}</td></tr>`).join("");
+      <td class="num">${nombre(k.quantite)}</td><td>${codesDe(k.id)}</td><td>${usage(k)}</td><td>${avecCodes(k._l_fournisseur_id || "")}</td></tr>`).join("");
 
   // Chaque établissement, puis ses magasins où l'article est en stock ou a un seuil.
   const etabs = new Map();
@@ -78,11 +78,11 @@ async function sectionsArticle(a) {
   const locaux = ["designation_locale", "famille_id", "au_livret", "a_risque", "compte_comptable", "conditionnement_achat_id", "conditionnement_delivrance_id", "lot_entree", "lot_sortie", "serie_entree", "serie_sortie", "peremption_entree", "peremption_sortie"];
   const lignesSites = [...etabs.values()].sort((x, y) => (y.id === ici) - (x.id === ici) || x.lib.localeCompare(y.lib)).map((e) => {
     const s = e.site, n = s ? locaux.filter((c) => s[c] !== null).length : 0, v = pump.find((p) => p.etablissement_id === e.id), total = [...e.magasins.values()].reduce((t, m) => t + m.q, 0);
-    return `<tr class="sa-etab" ${s ? `data-lien="article_site/${s.id}"` : ""}><td><b>${esc(decouper(e.lib)[1])}</b>${s && s.code_local ? ` <span class="discret">code ${esc(s.code_local)}</span>` : ""}${n ? ` <span class="badge petit">${pluriel(n, "réglage")} propre${n > 1 ? "s" : ""}</span>` : ""}${s && !s.actif ? ` <span class="badge petit gris">Inactif</span>` : ""}</td>
+    return `<tr class="sa-etab" ${s ? `data-lien="article_site/${s.id}"` : ""}><td><b>${avecCodes(e.lib)}</b>${s && s.code_local ? ` <span class="discret">code ${esc(s.code_local)}</span>` : ""}${n ? ` <span class="badge petit">${pluriel(n, "réglage")} propre${n > 1 ? "s" : ""}</span>` : ""}${s && !s.actif ? ` <span class="badge petit gris">Inactif</span>` : ""}</td>
         <td class="num"><b>${total ? nombre(total) : ""}</b></td><td>${minigraphe({ article_id: a.id, etablissement_id: e.id }, `${a.designation} · ${decouper(e.lib)[1]}`, u)}</td><td colspan="3"></td><td></td><td class="num">${v ? `PUMP ${prixFin(v.pump)}` : ""}</td></tr>`
       + [...e.magasins.values()].sort((x, y) => x.lib.localeCompare(y.lib)).map((m) => {
         const t = m.seuil || {}, prochain = m.lots.filter((l) => l.peremption).sort((x, y) => x.peremption.localeCompare(y.peremption))[0], bas = t.actif && (t.point_commande ?? t.stock_mini) !== null && m.q <= Number(t.point_commande ?? t.stock_mini);
-        return `<tr data-lien="${m.seuil ? `article_magasin/${t.id}` : `article_magasin/nouveau?article_id=${a.id}&magasin_id=${m.id}`}"><td class="sa-magasin">${esc(decouper(m.lib)[1])}${t.emplacement_principal_id ? ` <span class="discret">${esc(decouper(t._l_emplacement_principal_id)[0] || decouper(t._l_emplacement_principal_id)[1])}</span>` : ""}</td>
+        return `<tr data-lien="${m.seuil ? `article_magasin/${t.id}` : `article_magasin/nouveau?article_id=${a.id}&magasin_id=${m.id}`}"><td class="sa-magasin">${avecCodes(m.lib)}${t.emplacement_principal_id ? ` <span class="discret">${avecCodes(decouper(t._l_emplacement_principal_id)[0] ? `${decouper(t._l_emplacement_principal_id)[0]} – ` : decouper(t._l_emplacement_principal_id)[1])}</span>` : ""}</td>
           <td class="num${bas ? " ac-bas" : ""}">${nombre(m.q)}</td><td>${minigraphe({ article_id: a.id, magasin_id: m.id }, `${a.designation} · ${decouper(m.lib)[1]}`, u)}</td><td class="num">${nombre(t.stock_mini)}</td><td class="num">${nombre(t.point_commande)}</td><td class="num">${nombre(t.stock_maxi)}</td>
           <td>${prochain ? `<span class="${classePeremption(prochain.peremption)}">${dateFr(prochain.peremption)}</span> <span class="discret">lot ${esc(prochain.lot || "?")}</span>` : ""}</td><td></td></tr>`;
       }).join("");

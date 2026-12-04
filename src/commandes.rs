@@ -195,7 +195,7 @@ pub async fn creer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> R
     let t: String = tx
         .query_one(
             "select json_agg(json_build_object('id', c.id, 'code', c.code, 'statut', c.statut,
-                    'fournisseur', f.raison_sociale,
+                    'fournisseur', f.code || ' – ' || f.raison_sociale,
                     'lignes', (select count(*) from commande_ligne l where l.commande_id = c.id),
                     'montant', (select round(sum(l.quantite * l.prix_unitaire), 2) from commande_ligne l where l.commande_id = c.id))
                     order by f.raison_sociale, c.id)::text

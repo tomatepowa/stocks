@@ -105,13 +105,13 @@ function dessinerAttendues(form) {
   const ici = (form._attendues || []).filter((c) => chargees.has(c.id)), autres = possibles.filter((c) => !chargees.has(c.id));
   const n = (c) => pluriel(resteALivrer(c), "article");
   zone.hidden = !ici.length && !autres.length;
-  zone.innerHTML = ici.map((c) => `<div class="rc-commande" data-commande="${c.id}"><a href="#commande/${c.code}" target="_blank" title="Voir la commande"><b>${esc(c.code)}</b></a>
+  zone.innerHTML = ici.map((c) => `<div class="rc-commande" data-commande="${c.id}"><a href="#commande/${c.code}" target="_blank" title="Voir la commande">${codeHtml(c.code)}</a>
       <span>${esc(c.fournisseur.raison_sociale)} · ${n(c)} à livrer${c.livraison_prevue ? `, prévu${resteALivrer(c) > 1 ? "s" : ""} le ${dateFr(c.livraison_prevue)}` : ""}</span><span class="espace"></span>
       <button type="button" class="petit" data-faire="tout" title="Quantités commandées reprises sur les lignes encore vides ; corrigez ensuite les écarts">Tout est conforme</button>
       <button type="button" class="petit" data-faire="solder" title="Ce qui manque ne sera plus attendu sur cette commande, une fois le colis enregistré">Le reste n'arrivera pas</button>
       <button type="button" class="petit discret" data-faire="retirer">Retirer du colis</button></div>`).join("")
     + (autres.length ? `<span>${ici.length ? "Ajouter au colis" : "Commandes attendues"}</span>${autres.slice(0, 12).map((c) => `<button type="button" class="petit" data-ajouter="${c.id}" title="Ajouter au colis · ${esc(c.magasin)}">
-      <b>${esc(c.code)}</b> ${form.elements.fournisseur_id.value ? "" : esc(c.fournisseur.raison_sociale)} · ${n(c)}${c.livraison_prevue ? ` · ${dateFr(c.livraison_prevue)}` : ""}</button>`).join("")}${
+      ${codeHtml(c.code)} ${form.elements.fournisseur_id.value ? "" : esc(c.fournisseur.raison_sociale)} · ${n(c)}${c.livraison_prevue ? ` · ${dateFr(c.livraison_prevue)}` : ""}</button>`).join("")}${
       autres.length > 12 ? `<span class="discret">et ${autres.length - 12} autres : cherchez la commande ci-dessus</span>` : ""}` : "");
   for (const b of $$("[data-ajouter]", zone)) {
     b.addEventListener("click", async () => { b.disabled = true; await chargerCommande(form, autres.find((c) => String(c.id) === b.dataset.ajouter)); dessinerAttendues(form); });
@@ -577,13 +577,13 @@ async function enregistrerReception(form) {
     form._attendues = await api("/api/commandes/attendues");
     const suites = servies.map((c) => {
       const encore = form._attendues.find((x) => x.id === c.id);
-      return `<span data-suite="${c.id}"><a href="#commande/${c.id}">${esc(c.code)}</a> : ${encore ? `il reste ${pluriel(resteALivrer(encore), "article")} à livrer <button type="button" class="petit">Ne plus attendre</button>` : "plus rien à livrer"}</span>`;
+      return `<span data-suite="${c.id}"><a href="#commande/${c.id}">${codeHtml(c.code)}</a> : ${encore ? `il reste ${pluriel(resteALivrer(encore), "article")} à livrer <button type="button" class="petit">Ne plus attendre</button>` : "plus rien à livrer"}</span>`;
     }).join("");
     const total = faits.reduce((s, m) => s + Number(m.quantite) * Number(m.prix_unitaire || 0), 0);
     $("#rc-resultat").innerHTML = `<div class="prix-connus"><div class="prix-connus-tete"><strong>Réception <a href="#reception/${faits[0]._reception}">${esc(faits[0]._reception)}</a> enregistrée${corps.document ? ` : BL ${esc(corps.document)}` : ""}</strong>
       <span class="compte">${pluriel(faits.length, "ligne")}, ${nf.format(+total.toFixed(2))} € HT</span>${suites}</div>
       <table><thead><tr><th>Article</th><th>Magasin</th><th>Lot</th><th>Péremption</th><th class="num">Quantité</th><th class="num">Prix unitaire HT</th></tr></thead><tbody>
-      ${faits.map((m) => `<tr><td>${esc(m._article)}</td><td>${esc(m._magasin || "")}</td><td>${esc(m.lot || "")}</td>
+      ${faits.map((m) => `<tr><td>${avecCodes(m._article)}</td><td>${avecCodes(m._magasin || "")}</td><td>${esc(m.lot || "")}</td>
         <td>${m.peremption ? afficher({ genre: "date" }, m.peremption) : ""}</td><td class="num">${esc(enUnites(m.quantite, m._unite))}</td>
         <td class="num">${m.prix_unitaire !== null ? nf.format(Number(m.prix_unitaire)) : ""}</td></tr>`).join("")}</tbody></table>
       <div class="suite" id="rc-suite"></div></div>`;
@@ -593,7 +593,7 @@ async function enregistrerReception(form) {
         const c = form._attendues.find((x) => String(x.id) === b.parentElement.dataset.suite);
         try { if (!c || !(await nePlusAttendre(c))) return; } catch (err) { zone.innerHTML = `<span class="message erreur">${esc(err.message)}</span>`; return; }
         form._attendues = form._attendues.filter((x) => x !== c);
-        b.parentElement.innerHTML = `<a href="#commande/${c.id}">${esc(c.code)}</a> : le reste n'est plus attendu`;
+        b.parentElement.innerHTML = `<a href="#commande/${c.id}">${codeHtml(c.code)}</a> : le reste n'est plus attendu`;
         for (const tr of $$("tbody tr", form)) if (tr._cde && tr._cde.id === c.id) tr.remove();
         if (!$$("tbody tr", form).length) await ajouterLigneReception(form);
         totalReception(form);

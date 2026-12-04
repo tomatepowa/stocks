@@ -93,7 +93,7 @@ function dessinerVueStock(toutes) {
     const autre = l.proprietaire_id !== l.etablissement_id;
     return `<tr><td><a href="#article/${l.article_id}"><b class="cell-code">${esc(l.article)}</b> ${esc(l.designation)}</a>
         ${["stupefiant", "assimile_stupefiant"].includes(l.liste) ? `<span class="badge petit alerte">stup.</span>` : ""}
-        ${autre ? `<span class="badge petit" title="Gardé ici pour ${esc(l.proprietaire_nom)}">à ${esc(l.proprietaire)}</span>` : ""}</td>
+        ${autre ? `<span class="badge petit" title="Gardé ici pour ${esc(l.proprietaire_nom)}">à ${codeHtml(l.proprietaire)}</span>` : ""}</td>
       <td class="court">${l.lot ? `lot ${esc(l.lot)}` : ""}${l.numero_serie ? ` n° ${esc(l.numero_serie)}` : ""}</td>
       <td class="court vs-per ${p}">${l.peremption ? afficher({ genre: "date" }, l.peremption) : ""}</td>
       <td class="num vs-courbe">${i && ls[i - 1].article_id === l.article_id ? "" : minigraphe({ article_id: l.article_id, magasin_id: l.magasin_id }, `${l.designation} · ${l.magasin_libelle}, tous lots`, l.unite)}</td>
@@ -104,17 +104,17 @@ function dessinerVueStock(toutes) {
     <summary><span class="vs-titre">${titre}</span>${chiffres(ls, ou, nom)}</summary><div class="vs-dedans">${dedans}</div></details>`;
 
   const html = grouper(lignes, (l) => l.pui_id ? `pui${l.pui_id}` : "economat").map(([cp, lp]) => {
-    const t = lp[0].pui_id ? `${pastille(fichier("pui"))} <a href="#pui/${lp[0].pui_id}">${esc(lp[0].pui)}</a> ${esc(lp[0].pui_libelle)}`
+    const t = lp[0].pui_id ? `${pastille(fichier("pui"))} <a href="#pui/${lp[0].pui_id}">${codeHtml(lp[0].pui)}</a> ${esc(lp[0].pui_libelle)}`
       : `${pastille(fichier("magasin"))} Économat (hors PUI)`;
     return noeud(cp, 0, t, lp, grouper(lp, (l) => l.etablissement_id).map(([ce, le]) => {
-      const te = `${pastille(fichier("etablissement"))} <a href="#etablissement/${ce}">${esc(le[0].etablissement)}</a> ${esc(le[0].etablissement_nom)}`;
+      const te = `${pastille(fichier("etablissement"))} <a href="#etablissement/${ce}">${codeHtml(le[0].etablissement)}</a> ${esc(le[0].etablissement_nom)}`;
       return noeud(`${cp}-e${ce}`, 1, te, le, grouper(le, (l) => l.magasin_id).map(([cm, lm]) => {
         const m = lm[0];
-        const tm = `${pastille(fichier("magasin"))} <a href="#magasin/${cm}">${esc(m.magasin)}</a> ${esc(m.magasin_libelle)}
+        const tm = `${pastille(fichier("magasin"))} <a href="#magasin/${cm}">${codeHtml(m.magasin)}</a> ${esc(m.magasin_libelle)}
           <span class="discret">${esc(choixLibelle("magasin", "role", m.role))}</span>${m.securise ? ` <span class="badge petit alerte">sécurisé</span>` : ""}`;
         const parEmp = grouper(lm, (l) => l.emplacement_id || 0);
         const dedans = parEmp.length === 1 && !parEmp[0][0] ? lignesHtml(lm) : parEmp.map(([cx, lx]) => noeud(`${cp}-m${cm}-x${cx}`, 3,
-          cx ? `${pastille(fichier("emplacement"))} <a href="#emplacement/${cx}">${esc(lx[0].emplacement)}</a> ${esc(lx[0].emplacement_libelle || "")}`
+          cx ? `${pastille(fichier("emplacement"))} <a href="#emplacement/${cx}">${codeHtml(lx[0].emplacement)}</a> ${esc(lx[0].emplacement_libelle || "")}`
             : `<span class="discret">Sans emplacement</span>`, lx, lignesHtml(lx))).join("");
         return noeud(`${cp}-m${cm}`, 2, tm, lm, dedans, { magasin_id: cm }, m.magasin_libelle);
       }).join(""), { pui_id: lp[0].pui_id, etablissement_id: ce }, le[0].etablissement_nom);

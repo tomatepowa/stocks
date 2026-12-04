@@ -13,7 +13,7 @@ async function pageCompter(type, p) {
   const t = COMPTAGES[type], l = etat.lieu, bon = await bonACompleter(p);
   const valeurs = { magasin_destination_id: l.id, motif: type === "inventaire" ? "Inventaire" : "", ...Object.fromEntries(p), ...(bon ? bon.valeurs : {}) };
   $("#page").innerHTML = `
-    <div class="tete-liste"><h1>${t.titre}</h1><span class="compte">${bon ? `À ajouter au bon ${esc(bon.code)}` : "plusieurs articles, un seul bon"}</span></div>
+    <div class="tete-liste"><h1>${t.titre}</h1><span class="compte">${bon ? `À ajouter au bon ${codeHtml(bon.code)}` : "plusieurs articles, un seul bon"}</span></div>
     <form id="pb-form" class="pb" novalidate autocomplete="off">
       <div class="ligne-champs ac-tete">${await champsBon(t, valeurs)}</div>
       <div class="scan-barre"><label for="pb-scan">Scanner</label><input type="text" id="pb-scan" placeholder="Code-barres ou DataMatrix — Entrée" autocomplete="off"><span class="scan-message"></span></div>
@@ -94,7 +94,7 @@ async function chargerAttendus(form, g) {
 function ajouterLotCompte(g, x = null) {
   const tr = document.createElement("tr");
   tr._attendu = x;
-  tr.innerHTML = `<td>${x && x.emplacement_id ? `<span class="discret">${esc(decouper(x._l_emplacement_id)[1])}</span>` : ""}</td>${x
+  tr.innerHTML = `<td>${x && x.emplacement_id ? `<span class="discret">${avecCodes(x._l_emplacement_id)}</span>` : ""}</td>${x
     ? `<td>${esc(x.lot || "sans lot")}</td><td class="${classePeremption(x.peremption)}">${dateFr(x.peremption)}</td><td>${esc(x.numero_serie || "")}</td><td class="num">${nf.format(Number(x.quantite))}</td>`
     : `<td><input type="text" class="ct-lot" placeholder="Lot" list="ct-lots-${g._article.id}"><datalist id="ct-lots-${g._article.id}">${g._lots.map((l) => `<option value="${esc(l.lot)}">`).join("")}</datalist></td>
       <td><input type="date" class="ct-per"></td><td><input type="text" class="ct-serie" placeholder="N° de série"></td><td></td>`}

@@ -75,7 +75,7 @@ pub async fn rappel(
                         'quantite', m.quantite, 'lot', m.lot, 'numero_serie', m.numero_serie,
                         'origine', (select code || ' – ' || libelle from magasin where id = m.magasin_source_id),
                         'destination', (select code || ' – ' || libelle from magasin where id = m.magasin_destination_id),
-                        'fournisseur', (select raison_sociale from fournisseur where id = m.fournisseur_id),
+                        'fournisseur', (select code || ' – ' || raison_sociale from fournisseur where id = m.fournisseur_id),
                         'uf', (select u.code || ' – ' || u.libelle || ' · ' || e.code from uf u
                                  join etablissement e on e.id = u.etablissement_id where u.id = m.uf_id),
                         'sejour', m.sejour, 'prescripteur', m.prescripteur, 'cession', m.cession, 'document', m.document)

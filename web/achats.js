@@ -49,8 +49,8 @@ async function pageAchats() {
   }
   const fixe = a.commande;
   $("#page").innerHTML = `
-    <div class="tete-liste"><h1>${fixe ? `Compléter la commande ${esc(fixe.code)}` : "Préparer des commandes"}</h1>
-      <span class="compte">${fixe ? `${esc(fixe.fournisseur.raison_sociale)} · ${esc(fixe.magasin)}` : "Un panier, une commande par fournisseur"}</span>
+    <div class="tete-liste"><h1>${fixe ? `Compléter la commande ${codeHtml(fixe.code)}` : "Préparer des commandes"}</h1>
+      <span class="compte">${fixe ? `${esc(fixe.fournisseur.raison_sociale)} · ${avecCodes(fixe.magasin)}` : "Un panier, une commande par fournisseur"}</span>
       <span class="espace"></span>${fixe ? `<a class="bouton" href="#commande/${fixe.id}">Retour à la commande</a>` : `<a class="bouton" href="#commande">Commandes en cours</a>`}</div>
     <div class="ligne-champs ac-tete">
       ${fixe ? "" : `<div class="filtre"><span>Livrer à</span>${await comboHtml("ac-magasin", "magasin", a.magasin, { placeholder: "Pharmacie, économat…" })}</div>
@@ -292,7 +292,7 @@ async function creerCommandes(valider) {
   $("#ac-panier").hidden = true;
   $("#ac-liste").innerHTML = `<div class="prix-connus"><div class="prix-connus-tete"><strong>${faites.length} commandes ${valider ? "validées" : "en préparation"}</strong></div>
     <table><thead><tr><th>Commande</th><th>Fournisseur</th><th class="num">Lignes</th><th class="num">Montant HT</th><th></th></tr></thead><tbody>
-    ${faites.map((c) => `<tr><td><a href="#commande/${c.id}">${esc(c.code)}</a></td><td>${esc(c.fournisseur)}</td><td class="num">${c.lignes}</td>
+    ${faites.map((c) => `<tr><td><a href="#commande/${c.id}">${codeHtml(c.code)}</a></td><td>${avecCodes(c.fournisseur)}</td><td class="num">${c.lignes}</td>
       <td class="num">${euros(c.montant)}</td><td>${valider ? `<a href="#bon_commande/${c.code}">Bon de commande</a>` : ""}</td></tr>`).join("")}</tbody></table>
     <div class="suite"><span>${valider ? "Bons à envoyer aux fournisseurs, puis :" : "À relire, puis à valider :"}</span>${valider
       ? `<a class="bouton" href="${esc(OUTILS.attendues[3])}">Commandes à recevoir</a>`
@@ -367,8 +367,8 @@ async function dessinerCommande(id) {
       ${recu ? `<a class="bouton" href="#preparer?type=retour_fournisseur&amp;commande=${c.code}" title="Reprend tout ce qui a été reçu et se trouve encore en stock">Renvoyer au fournisseur</a>` : ""}
       ${prepa || c.statut === "annulee" ? "" : `<a class="bouton" href="#bon_commande/${c.code}">Bon de commande</a>`}
       ${attendue ? `<a class="bouton principal" href="#receptionner/${c.code}">${recu ? "Réceptionner le reste" : "Réceptionner"}</a>` : ""}</div>
-    ${c.receptions.length ? `<div class="cd-receptions">Reçu : ${c.receptions.map((r) => `<span><a href="#reception/${r.code}">${esc(r.code)}</a> le ${dateFr(r.le)}${r.document ? `, BL ${esc(r.document)}` : ""} (${pluriel(r.articles, "article")})</span>`).join("")}</div>` : ""}
-    ${c.retours.length ? `<div class="cd-receptions">Renvoyé : ${c.retours.map((r) => `<span><a href="#bon/${r.code}">${esc(r.code)}</a> le ${dateFr(r.le)} (${pluriel(r.articles, "article")})</span>`).join("")}</div>` : ""}
+    ${c.receptions.length ? `<div class="cd-receptions">Reçu : ${c.receptions.map((r) => `<span><a href="#reception/${r.code}">${codeHtml(r.code)}</a> le ${dateFr(r.le)}${r.document ? `, BL ${esc(r.document)}` : ""} (${pluriel(r.articles, "article")})</span>`).join("")}</div>` : ""}
+    ${c.retours.length ? `<div class="cd-receptions">Renvoyé : ${c.retours.map((r) => `<span><a href="#bon/${r.code}">${codeHtml(r.code)}</a> le ${dateFr(r.le)} (${pluriel(r.articles, "article")})</span>`).join("")}</div>` : ""}
     ${c.lignes.length ? `<table class="cd-lignes"><thead><tr><th>Article</th><th>Conditionnement</th><th class="num">Commandé</th>${prepa ? "" : `<th class="num">Reçu</th><th class="num">Reste</th>`}
       <th class="num">Prix HT</th><th class="num">Montant HT</th>${prepa ? "<th></th>" : ""}</tr></thead><tbody>${c.lignes.map((l) => `<tr data-ligne="${l.id}">
       <td><a href="#article/${l.article_id}"><b class="cell-code">${esc(l.code)}</b> ${esc(l.designation)}</a>${l.reference ? ` <span class="discret">réf. ${esc(l.reference)}</span>` : ""}</td>
@@ -439,11 +439,11 @@ async function pageBonCommande() {
   const f = c.fournisseur, e = c.etablissement;
   const total = c.lignes.reduce((n, l) => n + l.quantite * l.prix_unitaire, 0);
   $("#page").innerHTML = `
-    <div class="tete-liste sans-impression"><h1>Bon de commande ${esc(c.code)}</h1><span class="espace"></span>
+    <div class="tete-liste sans-impression"><h1>Bon de commande ${codeHtml(c.code)}</h1><span class="espace"></span>
       <a class="bouton" href="#commande/${c.id}">Retour à la commande</a><button type="button" class="principal" id="bon-imprimer">Imprimer ou PDF</button></div>
     <article class="bon">
       <header><div><strong>${esc(e.raison_sociale)}</strong><br>${adresse(e)}${e.siret ? `<br>SIRET ${esc(e.siret)}` : ""}</div>
-        <div class="bon-titre"><h2>Bon de commande</h2><b>${esc(c.code)}</b>${c.statut === "brouillon" ? " (en préparation)" : c.statut === "annulee" ? " (annulée)" : ""}<br>${dateFr(c.validee_le)}</div></header>
+        <div class="bon-titre"><h2>Bon de commande</h2>${codeHtml(c.code)}${c.statut === "brouillon" ? " (en préparation)" : c.statut === "annulee" ? " (annulée)" : ""}<br>${dateFr(c.validee_le)}</div></header>
       <div class="bon-parties"><div><span>Fournisseur</span><strong>${esc(f.raison_sociale)}</strong><br>${adresse(f)}${f.telephone ? `<br>Tél. ${esc(f.telephone)}` : ""}${f.email ? `<br>${esc(f.email)}` : ""}</div>
         <div><span>À livrer à</span><strong>${esc(decouper(c.magasin)[1])}</strong><br>${esc(e.nom_usuel || e.raison_sociale)}<br>${adresse(e)}
           ${c.livraison_prevue ? `<br>Livraison souhaitée le ${dateFr(c.livraison_prevue)}` : ""}</div></div>

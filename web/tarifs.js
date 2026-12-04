@@ -131,7 +131,7 @@ function ligneTarif(l) {
   const autre = l.autre && l.prix !== null && Number(l.autre.prix) < Number(l.prix) ? `moins cher chez ${esc(l.autre.fournisseur)} : ${prixVendu(prixPaquet(l, l.autre.prix), l.contenance)}` : "";
   return `<tr data-cle="${cleTarif(l)}">
     <td><a href="#article/${l.article_id}" target="_blank" title="Ouvrir la fiche dans un autre onglet">${esc(l.designation)}</a><br>
-      <span class="discret"><b class="cell-code">${esc(l.code)}</b>${l.reference ? ` · réf. ${esc(l.reference)}` : ""}${t.fournisseur ? "" : ` · ${esc(l.fournisseur)}`}</span></td>
+      <span class="discret"><b class="cell-code">${esc(l.code)}</b>${l.reference ? ` · réf. ${esc(l.reference)}` : ""}${t.fournisseur ? "" : ` · ${avecCodes(l.fournisseur)}`}</span></td>
     <td>${esc(l.conditionnement || l.unite)}<div class="discret">${l.pour ? `pour ${esc(l.pour)}` : "tout le groupe"}</div></td>
     <td class="num">${l.id ? `<a href="#article_fournisseur/${l.id}" target="_blank" title="Référence, TVA, dates de validité…">${l.prix === null ? "à saisir" : prixVendu(prixPaquet(l, l.prix), l.contenance)}</a>` : `<span class="badge petit">ajouté</span>`}
       ${l.prix !== null && Number(l.contenance) > 1 ? `<div class="discret">${prixFin(l.prix)} / ${esc(l.unite)}</div>` : ""}${expire ? `<div><span class="badge petit alerte">expiré le ${dateFr(l.date_fin)}</span></div>` : ""}</td>
@@ -208,7 +208,7 @@ function dessinerPanierTarifs() {
     return;
   }
   zone.innerHTML = `<div class="ta-relire"><table><thead><tr><th>Article</th><th>Conditionnement</th><th class="num">Ancien</th><th class="num">Nouveau</th><th class="num">Écart</th><th></th></tr></thead><tbody>
-      ${changes.map(({ l, prix, connu, suspect }) => `<tr class="${suspect ? "suspect" : ""}"><td>${esc(l.designation)}</td><td>${esc(l.conditionnement || l.unite)}${l.pour ? ` · ${esc(l.pour)}` : ""}</td>
+      ${changes.map(({ l, prix, connu, suspect }) => `<tr class="${suspect ? "suspect" : ""}"><td>${codeHtml(l.code)} ${esc(l.designation)}</td><td>${esc(l.conditionnement || l.unite)}${l.pour ? ` · ${esc(l.pour)}` : ""}</td>
         <td class="num">${l.prix === null ? "nouveau" : prixVendu(connu, l.contenance)}</td><td class="num"><b>${prixVendu(prix, l.contenance)}</b></td><td class="num">${connu === null ? "" : ecartPrix(prix, connu, l.contenance, l.prix === null ? "Chez un autre fournisseur" : "Tarif")}</td>
         <td>${suspect ? `<label class="case"><input type="checkbox" class="ta-verifie"> Prix vérifié</label>` : ""}</td></tr>`).join("")}</tbody></table></div>
     <div class="ac-valider"><button type="button" id="ta-revenir">Revenir à la saisie</button>

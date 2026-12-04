@@ -284,7 +284,7 @@ async function choisirArticleScanne(barre, lu, dire, articles) {
   return new Promise((fini) => {
     const zone = document.createElement("div");
     zone.className = "scan-choix";
-    zone.innerHTML = `<span>Le code ${esc(lu.code)} désigne plusieurs articles. Lequel ?</span>${articles.map((a, i) => `<button type="button" data-i="${i}"><b>${esc(a.code)}</b> ${esc(a.designation)}
+    zone.innerHTML = `<span>Le code ${esc(lu.code)} désigne plusieurs articles. Lequel ?</span>${articles.map((a, i) => `<button type="button" data-i="${i}">${codeHtml(a.code)} ${esc(a.designation)}
       <span class="discret">${esc(a.referentiel)}${a.stock ? ` · stock ${esc(enUnites(a.stock.reduce((n, s) => n + Number(s.quantite), 0), unites[i]))}` : ""}</span></button>`).join("")}
       <button type="button" class="discret">Ne pas compter</button>`;
     barre.append(zone);

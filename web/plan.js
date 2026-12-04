@@ -110,7 +110,7 @@ async function planGroupe(zone) {
     const tag = p.par === "pui"
       ? puce(esc((ejDe.get(e.entite_juridique_id) || {}).raison_sociale || ""), "ej")
       : puce(e.pui_id ? esc(puiDe.get(e.pui_id).code) : "sans PUI", "pui");
-    return boite("etablissement", `<span class="code">${esc(e.code)}</span> ${nomEtab(e)}`, {
+    return boite("etablissement", `${codeHtml(e.code)} ${nomEtab(e)}`, {
       lien: `#etablissement/${e.id}`, classe: "carte-etab",
       puces: siege.has(e.id) ? puce("siège de la PUI", "siege") : "",
       sous: `${tag}<div class="plan-chiffres"><span><b>${compte(services, e)}</b> service${compte(services, e) > 1 ? "s" : ""}</span><span><b>${compte(ufs, e)}</b> UF</span>
@@ -123,7 +123,7 @@ async function planGroupe(zone) {
   if (p.par === "pui") {
     for (const x of puis) {
       const servis = etabs.filter((e) => e.pui_id === x.id);
-      html += boite("pui", `<span class="code">${esc(x.code)}</span> ${esc(x.libelle)}`, {
+      html += boite("pui", `${codeHtml(x.code)} ${esc(x.libelle)}`, {
         lien: `#pui/${x.id}`, classe: "cadre-groupe",
         puces: puce(esc(choixLibelle("pui", "cadre", x.cadre))) + puce(`contrôle ${esc(x.controle_stupefiants)}`, x.controle_stupefiants === "souple" ? "alerte" : "")
           + (servis.length > 1 ? puce(`centrale · ${servis.length} établissements`, "fort") : ""),
@@ -136,7 +136,7 @@ async function planGroupe(zone) {
   } else {
     for (const j of ejs) {
       const siens = etabs.filter((e) => e.entite_juridique_id === j.id);
-      html += boite("entite_juridique", `<span class="code">${esc(j.code)}</span> ${esc(j.raison_sociale)}`, {
+      html += boite("entite_juridique", `${codeHtml(j.code)} ${esc(j.raison_sociale)}`, {
         lien: `#entite_juridique/${j.id}`, classe: "cadre-groupe",
         sous: [j.siren ? `SIREN ${esc(j.siren)}` : "", j.finess_ej ? `FINESS EJ ${esc(j.finess_ej)}` : ""].filter(Boolean).join(" · "),
         dedans: `<div class="plan-grille">${siens.map(carte).join("") || `<p class="vide">Aucun établissement.</p>`}</div>`,
@@ -162,13 +162,13 @@ async function planEtablissement(zone) {
   // Magasins d'autres sites qui gardent du stock pour celui-ci : ceux de sa PUI (centrale) et les partagés.
   const ailleurs = e.pui_id ? (await api(`/api/e/magasin?pui_id=${e.pui_id}&type=pui&limit=2000`)).filter((m) => m.etablissement_id !== e.id) : [];
 
-  const ufBoite = (u) => `<a class="plan-uf" href="#uf/${u.id}" title="${esc(u.libelle)}"><span class="code">${esc(u.code)}</span> ${esc(u.libelle)}
+  const ufBoite = (u) => `<a class="plan-uf" href="#uf/${u.id}" title="${esc(u.libelle)}">${codeHtml(u.code)} ${esc(u.libelle)}
     <span class="plan-activite">${esc(u.activite)}</span></a>`;
-  const serviceBoite = (s) => boite("service", `<span class="code">${esc(s.code)}</span> ${esc(s.libelle)}`, {
+  const serviceBoite = (s) => boite("service", `${codeHtml(s.code)} ${esc(s.libelle)}`, {
     lien: `#service/${s.id}`, classe: "mini", puces: puce(esc(choixLibelle("service", "type", s.type))),
     dedans: `<div class="plan-ufs">${ufs.filter((u) => u.service_id === s.id).map(ufBoite).join("") || `<span class="vide">aucune UF</span>`}</div>` });
   const sansPole = services.filter((s) => !s.pole_id);
-  const soins = poles.map((po) => boite("pole", `<span class="code">${esc(po.code)}</span> ${esc(po.libelle)}`, {
+  const soins = poles.map((po) => boite("pole", `${codeHtml(po.code)} ${esc(po.libelle)}`, {
     lien: `#pole/${po.id}`, dedans: `<div class="plan-grille etroite">${services.filter((s) => s.pole_id === po.id).map(serviceBoite).join("")}</div>` })).join("")
     + (sansPole.length ? `<div class="plan-grille etroite">${sansPole.map(serviceBoite).join("")}</div>` : "");
 
@@ -176,13 +176,13 @@ async function planEtablissement(zone) {
   const magBoite = (m) => {
     const emps = emplDe.get(m.id) || [];
     const partage = partages.filter((x) => x.magasin_id === m.id);
-    return boite("magasin", `<span class="code">${esc(m.code)}</span> ${esc(m.libelle)}`, {
+    return boite("magasin", `${codeHtml(m.code)} ${esc(m.libelle)}`, {
       lien: `#magasin/${m.id}`, classe: `mini type-${m.type}`,
       puces: (m.role ? puce(esc(choixLibelle("magasin", "role", m.role))) : "") + (m.securise_stupefiants ? puce("sécurisé stupéfiants", "alerte") : ""),
-      sous: [m.magasin_source_id ? `← approvisionné par <a href="#magasin/${m.magasin_source_id}">${esc(decouper(m._l_magasin_source_id)[0])}</a>` : "",
-        m.uf_id ? `→ dessert <a href="#uf/${m.uf_id}">${esc(m._l_uf_id)}</a>` : "",
-        partage.length ? `partagé avec ${partage.map((x) => esc(decouper(x._l_etablissement_id)[0])).join(", ")}` : ""].filter(Boolean).join("<br>"),
-      dedans: emps.length ? `<div class="plan-emps">${emps.slice(0, 12).map((x) => boite("emplacement", esc(x.libelle || x.code), { lien: `#emplacement/${x.id}`, classe: "puce-boite" })).join("")}
+      sous: [m.magasin_source_id ? `← approvisionné par <a href="#magasin/${m.magasin_source_id}">${codeHtml(decouper(m._l_magasin_source_id)[0])}</a>` : "",
+        m.uf_id ? `→ dessert <a href="#uf/${m.uf_id}">${avecCodes(m._l_uf_id)}</a>` : "",
+        partage.length ? `partagé avec ${partage.map((x) => codeHtml(decouper(x._l_etablissement_id)[0])).join(", ")}` : ""].filter(Boolean).join("<br>"),
+      dedans: emps.length ? `<div class="plan-emps">${emps.slice(0, 12).map((x) => boite("emplacement", `${codeHtml(x.code)} ${esc(x.libelle || "")}`, { lien: `#emplacement/${x.id}`, classe: "puce-boite" })).join("")}
         ${emps.length > 12 ? `<a class="plan-puce" href="#magasin/${m.id}">+ ${emps.length - 12}</a>` : ""}</div>` : "",
     });
   };
@@ -193,8 +193,8 @@ async function planEtablissement(zone) {
   zone.innerHTML = `
     <div class="ligne-champs"><label class="filtre"><span>Établissement</span><select id="plan-etab">
       ${etabs.map((x) => `<option value="${x.id}" ${x.id === e.id ? "selected" : ""}>${esc(x._etiquette)}</option>`).join("")}</select></label>
-      <span class="texte-aide">${e._l_entite_juridique_id ? `Entité juridique : ${esc(e._l_entite_juridique_id)}` : ""}${e.pui_id ? ` · desservi par ${esc(e._l_pui_id)}` : " · sans PUI"}</span></div>
-    ${boite("etablissement", `<span class="code">${esc(e.code)}</span> ${nomEtab(e)}`, { lien: `#etablissement/${e.id}`, classe: "cadre-groupe", dedans: `
+      <span class="texte-aide">${e._l_entite_juridique_id ? `Entité juridique : ${avecCodes(e._l_entite_juridique_id)}` : ""}${e.pui_id ? ` · desservi par ${avecCodes(e._l_pui_id)}` : " · sans PUI"}</span></div>
+    ${boite("etablissement", `${codeHtml(e.code)} ${nomEtab(e)}`, { lien: `#etablissement/${e.id}`, classe: "cadre-groupe", dedans: `
       <div class="plan-deux">
         <section><h3>Organisation des soins</h3>${soins || `<p class="vide">Aucun service.</p>`}</section>
         <section><h3>Magasins et emplacements</h3>
@@ -237,11 +237,11 @@ async function planCircuit(zone) {
     .sort((a, b) => (b === pui.etablissement_siege_id) - (a === pui.etablissement_siege_id) || a - b);
   const couleurEtab = (id) => `hsl(${(etabs.indexOf(id) * 67 + 200) % 360} 45% 40%)`;
   const noeud = (id, contenu, lien, style = "") => `<a class="plan-noeud" data-noeud="${id}" href="${lien}" style="${style}">${contenu}</a>`;
-  const magNoeud = (m) => noeud(`m${m.id}`, `<span class="code">${esc(m.code)}</span>
+  const magNoeud = (m) => noeud(`m${m.id}`, `${codeHtml(m.code)}
     <span class="plan-noeud-libelle" title="${esc(m.libelle)}">${esc(m.type === "service" || !m.role ? m.libelle.replace(/^Armoire\s+/i, "") : choixLibelle("magasin", "role", m.role))}</span>
     ${m.securise_stupefiants ? `<span class="plan-cadenas" title="Sécurisé pour les stupéfiants">stup.</span>` : ""}
     ${m.reception_directe && m.magasin_source_id ? `<span class="plan-direct" title="Reçoit aussi directement des fournisseurs">+ fournisseurs</span>` : ""}
-    ${m.uf_id ? `<span class="plan-vers-uf" title="${esc(m._l_uf_id)}">→ ${esc(decouper(m._l_uf_id)[0] || m._l_uf_id)}</span>` : ""}`,
+    ${m.uf_id ? `<span class="plan-vers-uf" title="${esc(m._l_uf_id)}">→ ${codeHtml(decouper(m._l_uf_id)[0] || m._l_uf_id)}</span>` : ""}`,
     `#magasin/${m.id}`, `--teinte: ${m.type === "service" ? teinte(fichier("uf")) : teinte(fichier("magasin"))}`);
   const liens = [];
   for (const m of magasins) {
@@ -251,7 +251,7 @@ async function planCircuit(zone) {
   const titres = ["Fournisseurs"];
   for (let d = 0; d <= max; d++) titres.push(d === 0 ? "Réception (tête de chaîne)" : d === 1 ? "Dépôts" : `Dépôts, niveau ${d}`);
   if (avecArmoires) titres.push("Armoires de service → UF desservie");
-  const colonnes = `--colonnes: 100px repeat(${max + 1}, 165px)${avecArmoires ? " 360px" : ""}`;
+  const colonnes = `--colonnes: 100px repeat(${max + 1}, 165px)${avecArmoires ? " 420px" : ""}`;
   const bandes = etabs.map((id, i) => {
     const siens = magasins.filter((m) => m.etablissement_id === id);
     const nom = decouper(siens[0]._l_etablissement_id);
@@ -261,7 +261,7 @@ async function planCircuit(zone) {
       cellules.push(siens.filter((m) => colonne(m) === d).sort((a, b) => a.code.localeCompare(b.code)).map(magNoeud).join(""));
     }
     return `<div class="plan-bande" style="--site: ${couleurEtab(id)}">
-      <div class="plan-bande-nom"><a href="#etablissement/${id}">${esc(nom[1])}</a><span>${esc(nom[0])}${id === pui.etablissement_siege_id ? " · siège" : ""}</span></div>
+      <div class="plan-bande-nom"><a href="#etablissement/${id}">${esc(nom[1])}</a><span>${codeHtml(nom[0])}${id === pui.etablissement_siege_id ? " · siège" : ""}</span></div>
       <div class="plan-bande-cols" style="${colonnes}">${cellules.map((c, k) => `<div class="plan-cellule${avecArmoires && k === cellules.length - 1 ? " armoires" : ""}">${c}</div>`).join("")}</div></div>`;
   }).join("");
   zone.innerHTML = `

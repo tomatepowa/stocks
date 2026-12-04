@@ -181,6 +181,8 @@ référentiels officiels dans [README.md](README.md).
 - Chaque type de fiche est **identifiable au premier coup d'œil** (couleur, sigle, titre lisible : map
   `IDENTITE` dans `app.js`). L'utilisateur ne doit jamais se demander s'il regarde un article, un
   article-site, un prix ou un fournisseur.
+- Les **codes** des objets se voient au premier coup d'œil, sur tous les écrans : toujours les afficher avec `codeHtml(code)` ou
+  `avecCodes(étiquette)` (`app.js`), jamais le nom seul ni en gris.
 - Les listes de choix ne proposent que ce qui est utilisable dans le contexte (magasins pouvant recevoir,
   magasins ayant du stock, lots disponibles…) ; les prix déjà connus s'affichent quand on en saisit un ;
   les impacts d'une modification s'affichent (avec un compteur cliquable s'ils sont nombreux).

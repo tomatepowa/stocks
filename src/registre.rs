@@ -115,7 +115,7 @@ pub async fn registre(
                         'interne', p.vers_perimetre and p.depuis_perimetre,
                         'origine', (select code || ' – ' || libelle from magasin where id = p.magasin_source_id),
                         'destination', (select code || ' – ' || libelle from magasin where id = p.magasin_destination_id),
-                        'fournisseur', (select raison_sociale from fournisseur where id = p.fournisseur_id),
+                        'fournisseur', (select code || ' – ' || raison_sociale from fournisseur where id = p.fournisseur_id),
                         'uf', (select code || ' – ' || libelle from uf where id = p.uf_id),
                         'sejour', p.sejour, 'prescripteur', p.prescripteur, 'motif', p.motif,
                         'document', p.document, 'utilisateur', p.utilisateur, 'hors_regle', p.hors_regle)

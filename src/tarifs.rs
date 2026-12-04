@@ -42,7 +42,7 @@ pub async fn lister(
             "with verif as materialized (select * from tarifs_a_verifier($2))
              select coalesce(json_agg(json_build_object(
                 'id', f.id, 'article_id', a.id, 'code', a.code, 'designation', a.designation, 'unite', a.unite_stock,
-                'fournisseur_id', f.fournisseur_id, 'fournisseur', x.raison_sociale, 'reference', f.reference_fournisseur,
+                'fournisseur_id', f.fournisseur_id, 'fournisseur', x.code || ' – ' || x.raison_sociale, 'reference', f.reference_fournisseur,
                 'rang', f.rang, 'prix', f.prix_unitaire_ht, 'date_debut', f.date_debut, 'date_fin', f.date_fin,
                 'pour', (select coalesce(e.nom_usuel, e.raison_sociale) from etablissement e where e.id = f.etablissement_id),
                 'conditionnement', k.libelle, 'contenance', coalesce(k.quantite, 1),

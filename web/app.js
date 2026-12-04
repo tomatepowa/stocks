@@ -62,6 +62,23 @@ async function etiquette(nom, id) {
 }
 const oublierEtiquettes = (nom) => { for (const k of [...cacheEtiquettes.keys()]) if (k.startsWith(`${nom}/`)) cacheEtiquettes.delete(k); };
 
+// ------------------------------------------------------------------ Codes des objets
+
+/** Code d'un objet, en étiquette : le même dessin sur tous les écrans. */
+const codeHtml = (code) => (code ? `<b class="cell-code">${esc(code)}</b>` : "");
+
+/** Reconnaît les codes dans un texte, d'après les préfixes des compteurs (relus à chaque création). */
+async function chargerCodes() {
+  const propre = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+  const compteurs = (await api("/api/e/compteur?limit=2000")).filter((c) => c.prefixe);
+  const formes = compteurs.sort((a, b) => b.prefixe.length - a.prefixe.length).map((c) => `${propre(c.prefixe)}\\d{${Number(c.longueur)},}`);
+  etat.codes_connus = new RegExp(`(?<![\\w-])(${[...new Set(formes), "^[A-Z][A-Z0-9-]*\\d(?= – )"].join("|")})(?![\\w-])(?: – )?`, "g");
+}
+
+/** Texte échappé, codes en étiquettes : « MED000005 – Tramadol @ ETB001 » montre ses deux codes. */
+const avecCodes = (texte) => (etat.codes_connus
+  ? esc(texte).replace(etat.codes_connus, (tout, code) => codeHtml(code) + (tout === code ? "" : " ")) : esc(texte));
+
 // ------------------------------------------------------------------ Champ de lien avec recherche
 
 /** HTML d'un champ de lien : texte de recherche, valeur cachée (name = col), liste de propositions. */
@@ -101,7 +118,7 @@ function activerCombo(div, contexte = () => ({}), surChoix = null) {
   };
   const dessiner = (total) => {
     liste.innerHTML = (options.length
-      ? options.map((o, i) => `<div class="combo-option${i === courant ? " active" : ""}" data-i="${i}">${esc(o._etiquette)}</div>`).join("")
+      ? options.map((o, i) => `<div class="combo-option${i === courant ? " active" : ""}" data-i="${i}">${avecCodes(o._etiquette)}</div>`).join("")
         + (total > options.length ? `<div class="combo-pied">${options.length} sur ${nf.format(total)} : précisez la recherche</div>` : "")
       : `<div class="combo-pied">Aucune fiche</div>`)
       + (creable() ? `<div class="combo-option combo-creer${courant === options.length ? " active" : ""}" data-creer="1">＋ Nouveau ${esc(etat.entites[div.dataset.cible].libelle.toLowerCase())}…</div>` : "");
@@ -325,7 +342,7 @@ async function demarrer() {
     etat.roles = schema.roles_magasin;
     etat.parametres = schema.parametres;
     document.title = parametre("nom_installation", "Stocks pharmacie et économat");
-    await chargerLieux();
+    await Promise.all([chargerLieux(), chargerCodes()]);
     $("#etat-serveur").textContent = "connecté";
     $("#etat-serveur").title = "Serveur connecté";
   } catch (err) {
@@ -452,7 +469,7 @@ function ligneFicheHtml(nom, id, etiq, i) {
   const e = etat.entites[nom];
   const [code, lib] = decouper(etiq);
   return `<a class="pal-ligne" href="#${nom}/${id}" data-i="${i}">${pastille(e, "petite")}
-    <span class="pal-texte"><b>${esc(lib)}</b><small>${esc(e.libelle)}${code ? ` · ${esc(code)}` : ""}</small></span></a>`;
+    <span class="pal-texte"><b>${avecCodes(lib)}</b><small>${codeHtml(code)} ${esc(e.libelle)}</small></span></a>`;
 }
 
 /** Fichiers où « Aller à… » cherche des fiches. */
@@ -575,7 +592,7 @@ function router(demandee = lireAdresse()) {
   else pageFiche(id);
 }
 
-/** « CODE – libellé » : le code à part, pour l'afficher en petit au-dessus du titre. */
+/** « CODE – libellé » : le code à part. */
 function decouper(etiq) {
   const i = (etiq || "").indexOf(" – ");
   return i < 0 ? ["", etiq || ""] : [etiq.slice(0, i), etiq.slice(i + 3)];
@@ -618,7 +635,7 @@ async function dessinerPucesFiltres() {
     }
     if (!c || col === "circuit") continue;  // le circuit a ses onglets
     const lib = c.genre === "ref" ? await etiquette(c.extra, v) : afficher(c, c.genre === "booleen" ? v === "true" : v) || (v === "false" ? "Non" : v);
-    html += `<span class="puce-filtre"><span>${esc(c.libelle)} :</span> ${esc(lib)}<button type="button" data-retirer="${col}" title="Retirer ce filtre">✕</button></span>`;
+    html += `<span class="puce-filtre"><span>${esc(c.libelle)} :</span> ${avecCodes(lib)}<button type="button" data-retirer="${col}" title="Retirer ce filtre">✕</button></span>`;
   }
   $("#puces-filtres").innerHTML = html;
   const n = Object.keys(m.filtres).filter((k) => k !== "circuit").length;
@@ -761,9 +778,8 @@ function celluleHtml(c, l) {
   if (EN_UNITES.includes(c.col) && l.unite_stock && l[c.col] !== null) return esc(enUnites(l[c.col], l.unite_stock));
   if (c.col === "statut" && "validee_le" in l) return avancementCommande(l);
   const v = afficher(c, l[c.col], l[`_l_${c.col}`]);
-  if (c.genre !== "ref" || !v) return esc(v);
-  const [code, lib] = decouper(v);
-  return `<span class="cell-ref" title="${esc(v)}">${code ? `<b class="cell-code">${esc(code)}</b> ` : ""}${esc(lib)}</span>`;
+  if (c.col === "code") return codeHtml(v);
+  return c.genre === "ref" && v ? `<span class="cell-ref" title="${esc(v)}">${avecCodes(v)}</span>` : avecCodes(v);
 }
 
 async function tableau(e, lignes, sauf, tri = null, principal = false) {
@@ -779,6 +795,9 @@ async function tableau(e, lignes, sauf, tri = null, principal = false) {
   const absorbees = new Set([...dessous.values()].flat().map((c) => c.col));
   const cols = visibles.filter((c) => c.genre !== "booleen" && !absorbees.has(c.col));
   const titre = (cols.find((c) => CELLULE_TITRE.includes(c.col)) || cols[0] || {}).col;
+  // Le code, puis le nom : toujours les premières colonnes d'un fichier qui a des codes.
+  const place = (c) => (c.col === "code" ? 0 : c.col === titre ? 1 : 2);
+  if (cols.some((c) => c.col === "code")) cols.sort((a, b) => place(a) - place(b));
   // Étiquette d'un lien : calculée par le serveur (_l_<col>).
   const lien = (l, c) => l[`_l_${c.col}`];
   if (tri) {
@@ -811,7 +830,7 @@ async function tableau(e, lignes, sauf, tri = null, principal = false) {
       const plus = (dessous.get(c.col) || []).map((x) => {
         const v = afficher(x, l[x.col], lien(l, x));
         const per = x.col === "peremption" ? ` ${classePeremption(l.peremption)}` : "";
-        return v ? `<span class="cell-sous${per}" title="${esc(x.libelle)}">${esc(v)}</span>` : "";
+        return v ? `<span class="cell-sous${per}" title="${esc(x.libelle)}">${avecCodes(v)}</span>` : "";
       }).join("");
       if (e.nom === "stock" && c.col === "quantite") contenu += ` ${minigraphe({ article_id: l.article_id, magasin_id: l.magasin_id }, `${decouper(l._l_article_id)[1]} · ${decouper(l._l_magasin_id)[1]}, tous lots`)}`;
       if (c.col === titre) {
@@ -858,7 +877,7 @@ async function dessinerNavigation() {
       <div class="nav-liste">${r.lignes.map((l) => {
         const [code, lib] = decouper(l._etiquette);
         return `<a class="nav-item${l.actif === false ? " inactif" : ""}" href="#${e.nom}/${l.id}" data-id="${l.id}">
-          ${code ? `<span class="nav-code">${esc(code)}</span>` : ""}<span class="nav-lib" title="${esc(lib)}">${esc(lib)}</span></a>`;
+          ${codeHtml(code)}<span class="nav-lib" title="${esc(lib)}">${avecCodes(lib)}</span></a>`;
       }).join("") || `<p class="vide" style="padding: 8px">Aucune fiche.</p>`}</div>
       ${r.total > r.lignes.length ? `<div class="nav-pied">${nf.format(r.lignes.length)} premières sur ${nf.format(r.total)} : affinez</div>` : ""}`;
     let minuterie;
@@ -880,7 +899,7 @@ async function dessinerNavigation() {
   if (courant && !$(`.nav-item[data-id="${courant}"]`, nav)) {
     const [code, lib] = decouper(etat.fiche._etiquette);
     $(".nav-liste", nav).insertAdjacentHTML("afterbegin", `<a class="nav-item hors-liste" href="#${e.nom}/${courant}" data-id="${courant}"
-      title="Fiche ouverte, hors de la liste chargée">${code ? `<span class="nav-code">${esc(code)}</span>` : ""}<span class="nav-lib">${esc(lib)}</span></a>`);
+      title="Fiche ouverte, hors de la liste chargée">${codeHtml(code)}<span class="nav-lib">${avecCodes(lib)}</span></a>`);
   }
   for (const a of $$(".nav-item", nav)) {
     const actif = a.dataset.id === courant;
@@ -1075,7 +1094,7 @@ async function pageFiche(id, valeursInitiales = {}) {
         <div class="titre">${pastille(e)}
           <div class="titre-texte">
             <div class="fil" id="fil"><a href="#${e.nom}">${esc(e.pluriel)}</a></div>
-            <div class="titre-ligne"><h1>${code ? `<span class="titre-code">${esc(code)}</span>` : ""}<span id="titre-texte">${esc(titre)}</span></h1>
+            <div class="titre-ligne"><h1>${code ? `<span class="titre-code">${esc(code)}</span>` : ""}<span id="titre-texte">${avecCodes(titre)}</span></h1>
               <div class="badges" id="badges"></div></div>
             <div class="sous-titre-fiche" id="sous-titre" hidden></div></div></div>
         <div class="actions-tete">
@@ -1149,8 +1168,9 @@ async function pageFiche(id, valeursInitiales = {}) {
   if (ligne) {
     titreLisible(e, ligne).then((t) => {
       if (!t || etat.fiche !== ligne) return;
-      $("#titre-texte").textContent = t.titre;
-      if (t.sous) { $("#sous-titre").textContent = t.sous; $("#sous-titre").hidden = false; }
+      $("#titre-texte").innerHTML = avecCodes(t.titre);
+      if ($(".titre-code")) $(".titre-code").remove();  // déjà dans le titre
+      if (t.sous) { $("#sous-titre").innerHTML = avecCodes(t.sous); $("#sous-titre").hidden = false; }
     });
   }
   if (e.nom === "article" && ligne) dessinerParcoursArticle(ligne);
@@ -1571,7 +1591,7 @@ async function dessinerRattachement() {
   const morceau = e.nom in MORCEAUX_ARTICLE;
   let fil = morceau ? `<a href="#article">Articles</a>` : `<a href="#${e.nom}">${esc(e.pluriel)}</a>`;
   for (const { entite, fiche } of chaine) {
-    fil += `<span class="sep">›</span><a href="#${entite.nom}/${fiche.id}" title="${esc(entite.libelle)}"><small>${esc(entite.libelle)}</small> ${esc(fiche._etiquette)}</a>`;
+    fil += `<span class="sep">›</span><a href="#${entite.nom}/${fiche.id}" title="${esc(entite.libelle)}"><small>${esc(entite.libelle)}</small> ${avecCodes(fiche._etiquette)}</a>`;
   }
   if (morceau) fil += `<span class="sep">›</span>${esc(e.libelle)}`;
   $("#fil").innerHTML = fil;
@@ -1581,7 +1601,7 @@ async function dessinerRattachement() {
     // Lien vers le même fichier (ex. : magasin d'approvisionnement) : toujours montré.
     if (c.genre !== "ref" || c.col === premier || valeurs[c.col] === undefined || (vus.has(c.extra) && c.extra !== e.nom)) continue;
     const lib = await etiquette(c.extra, valeurs[c.col]);
-    puces += `<a class="puce" href="#${c.extra}/${valeurs[c.col]}"><span>${esc(c.libelle)}</span> ${esc(lib)}</a>`;
+    puces += `<a class="puce" href="#${c.extra}/${valeurs[c.col]}"><span>${esc(c.libelle)}</span> ${avecCodes(lib)}</a>`;
   }
   $("#puces").innerHTML = puces;
 }
@@ -1600,7 +1620,7 @@ async function champHtml(c, v, nouveau) {
     // Lien déduit (ex. établissement d'un emplacement) : en grisé, cliquable, jamais saisi.
     const lib = v ? await etiquette(c.extra, v) : "";
     return `<div class="champ derive" data-col="${c.col}"><label>${esc(c.libelle)}${info}</label>
-      ${v ? `<a class="valeur-derivee" href="#${c.extra}/${v}">${esc(lib)}</a>` : `<span class="valeur-derivee vide">${nouveau ? "Déduit à l'enregistrement" : "—"}</span>`}</div>`;
+      ${v ? `<a class="valeur-derivee" href="#${c.extra}/${v}">${avecCodes(lib)}</a>` : `<span class="valeur-derivee vide">${nouveau ? "Déduit à l'enregistrement" : "—"}</span>`}</div>`;
   }
   if (c.calcule || c.genre === "horodatage") {
     const texte = c.genre === "horodatage" ? afficher(c, v) : (v ?? "");
@@ -1688,7 +1708,7 @@ function lireFormulaire() {
 }
 
 function message(texte, genre) {
-  $("#message").innerHTML = texte ? `<div class="message ${genre}">${esc(texte)}</div>` : "";
+  $("#message").innerHTML = texte ? `<div class="message ${genre}">${avecCodes(texte)}</div>` : "";
 }
 
 /** Question posée dans une fenêtre du logiciel (celles du navigateur peuvent être bloquées) : vrai si on confirme par le
@@ -1722,6 +1742,7 @@ async function enregistrer(ev) {
       : await api(`/api/e/${e.nom}`, { method: "POST", body: corps });
     delete etat.refs[e.nom];
     oublierEtiquettes(e.nom);
+    if (!etat.fiche || e.nom === "compteur") await chargerCodes();
     etat.nav.cle = null;  // le libellé ou les filtres de la liste latérale ont pu changer
     etat.modifie = false;
     if (!etat.fiche) { location.hash = `#${e.nom}/${ligne.id}`; return; }
@@ -1778,12 +1799,12 @@ async function afficherPrixConnus() {
   const alertes = [];
   const doublon = autres.find((l) => fournisseur && String(l.fournisseur_id) === fournisseur && memePortee(l));
   if (doublon) {
-    alertes.push(`${esc(nom(doublon))} a déjà un prix pour cet article sur la même portée (${esc(lieu(doublon))}, ${prix(doublon.prix_unitaire_ht)}, rang ${doublon.rang}). `
+    alertes.push(`${avecCodes(nom(doublon))} a déjà un prix pour cet article sur la même portée (${avecCodes(lieu(doublon))}, ${prix(doublon.prix_unitaire_ht)}, rang ${doublon.rang}). `
       + `<a href="#article_fournisseur/${doublon.id}">Modifier plutôt cette fiche</a>.`);
   }
   const principal = autres.find((l) => l.rang === 1 && l.actif && memePortee(l));
   if (principal && rang === 1 && actif) {
-    alertes.push(`Enregistrer en rang 1 fera passer le principal actuel, ${esc(nom(principal))} (${prix(principal.prix_unitaire_ht)}), au rang 2.`);
+    alertes.push(`Enregistrer en rang 1 fera passer le principal actuel, ${avecCodes(nom(principal))} (${prix(principal.prix_unitaire_ht)}), au rang 2.`);
   }
 
   const actifs = autres.filter((l) => l.actif && l.prix_unitaire_ht !== null);
@@ -1791,12 +1812,12 @@ async function afficherPrixConnus() {
   zone.hidden = false;
   zone.innerHTML = `
     <div class="prix-connus-tete"><strong>Prix déjà connus pour cet article</strong>
-      <span class="compte">${autres.length ? `${autres.length} prix${moinsCher ? ` · le moins cher : ${esc(nom(moinsCher))}, ${prix(moinsCher.prix_unitaire_ht)}` : ""}` : "aucun autre prix"}</span></div>
+      <span class="compte">${autres.length ? `${autres.length} prix${moinsCher ? ` · le moins cher : ${avecCodes(nom(moinsCher))}, ${prix(moinsCher.prix_unitaire_ht)}` : ""}` : "aucun autre prix"}</span></div>
     ${alertes.map((a) => `<div class="message attention">${a}</div>`).join("")}
     ${autres.length ? `<table><thead><tr><th>Fournisseur</th><th>Portée</th><th>Référence</th><th>Rang</th><th class="num">Prix HT</th><th class="num">Par conditionnement</th><th class="num">TVA</th><th>Validité</th></tr></thead><tbody>
       ${autres.sort((a, b) => a.rang - b.rang || Number(a.prix_unitaire_ht) - Number(b.prix_unitaire_ht)).map((l) => `
         <tr data-id="${l.id}" class="${l.actif ? "" : "inactif"}${memePortee(l) ? " meme-portee" : ""}">
-          <td>${esc(nom(l))}</td><td>${esc(lieu(l))}</td><td>${esc(l.reference_fournisseur || "")}</td>
+          <td>${avecCodes(nom(l))}</td><td>${avecCodes(lieu(l))}</td><td>${esc(l.reference_fournisseur || "")}</td>
           <td>${l.rang === 1 ? "Principal" : l.rang}${l.actif ? "" : " (inactif)"}</td>
           <td class="num">${prix(l.prix_unitaire_ht)}</td><td class="num">${esc(l.prix_conditionnement || "")}</td><td class="num">${l.taux_tva === null ? "" : `${nf.format(Number(l.taux_tva))} %`}</td>
           <td>${[l.date_debut, l.date_fin].some((d) => d) ? `${l.date_debut ? afficher({ genre: "date" }, l.date_debut) : "…"} → ${l.date_fin ? afficher({ genre: "date" }, l.date_fin) : "…"}` : ""}</td></tr>`).join("")}
@@ -1858,11 +1879,11 @@ async function dessinerResumeStock() {
   if (e.nom === "article") {
     const parEtab = new Map();
     for (const l of lignes) parEtab.set(l._l_etablissement_id, (parEtab.get(l._l_etablissement_id) || 0) + Number(l.quantite));
-    detail = [...parEtab].map(([k, q]) => `${esc(decouper(k)[1] || k)} ${nf.format(q)}`).join(" · ");
+    detail = [...parEtab].map(([k, q]) => `${avecCodes(k)} ${nf.format(q)}`).join(" · ");
   } else {
     const parMagasin = new Map();
     for (const l of lignes) parMagasin.set(l._l_magasin_id, (parMagasin.get(l._l_magasin_id) || 0) + Number(l.quantite));
-    if (e.nom !== "article_magasin") detail = [...parMagasin].map(([k, q]) => `${esc(decouper(k)[0] || k)} ${nf.format(q)}`).join(" · ");
+    if (e.nom !== "article_magasin") detail = [...parMagasin].map(([k, q]) => `${codeHtml(decouper(k)[0]) || esc(k)} ${nf.format(q)}`).join(" · ");
   }
   const prochain = lignes.filter((l) => l.peremption).sort((a, b) => a.peremption.localeCompare(b.peremption))[0];
   const serie = { article_id: ctx.article, ...(e.nom === "article_magasin" ? { magasin_id: ctx.magasin } : ctx.etab ? { etablissement_id: ctx.etab } : {}) };
@@ -1919,7 +1940,7 @@ const pastille = (e, classe = "") => `<span class="pastille-fichier ${classe}" s
 
 /** Titre qui dit ce que l'on regarde, pour les fiches qui relient deux choses (null : l'étiquette suffit). */
 async function titreLisible(e, l) {
-  const nom = async (fichier, id) => (id ? decouper(await etiquette(fichier, id))[1] || "" : "");
+  const nom = async (fichier, id) => (id ? (await etiquette(fichier, id)) || "" : "");
   const article = async () => (await nom("article", l.article_id)).replace(/ · [^·]+$/, "");
   const choix = (fichier, col, v) => {
     const o = etat.entites[fichier].champs.find((c) => c.col === col).extra.find(([k]) => k === v);
@@ -1986,14 +2007,14 @@ function dessinerLecture() {
     if (v === null) continue;
     let zone = $(".valeur-lecture", div);
     if (!zone) { div.insertAdjacentHTML("beforeend", `<div class="valeur-lecture"></div>`); zone = $(".valeur-lecture", div); }
-    zone.innerHTML = typeof v === "object" ? `<a href="${v.lien}">${esc(v.texte)}</a>` : esc(v);
+    zone.innerHTML = typeof v === "object" ? `<a href="${v.lien}">${avecCodes(v.texte)}</a>` : div.dataset.col === "code" ? codeHtml(v) : avecCodes(v);
     div.classList.toggle("vide", !v);
     const herite = form._herite && form._herite[div.dataset.col];
     if (herite !== undefined) {
       // Article-site : réglage local, ou valeur de l'article qui s'applique faute de réglage local.
       if (v) zone.insertAdjacentHTML("beforeend", ` <small class="origine local" title="Redéfini pour cet établissement">local</small>`);
       else if (herite) {
-        zone.innerHTML = `<span class="valeur-heritee">${esc(herite)}</span> <small class="origine" title="Valeur de l'article (aucun réglage local)">article</small>`;
+        zone.innerHTML = `<span class="valeur-heritee">${avecCodes(herite)}</span> <small class="origine" title="Valeur de l'article (aucun réglage local)">article</small>`;
         div.classList.remove("vide");
       }
     }
@@ -2069,7 +2090,7 @@ async function afficherStructure(vue) {
     const o = c && c.extra.find(([k]) => k === v);
     return o ? o[1] : v;
   };
-  const lien = (nom, l, suite = "") => `<a href="#${nom}/${l.id}"><span class="code">${esc(l.code)}</span> ${esc(l.libelle)}</a>${suite}`;
+  const lien = (nom, l, suite = "") => `<a href="#${nom}/${l.id}">${codeHtml(l.code)} ${esc(l.libelle)}</a>${suite}`;
   const ufHtml = (s) => ufs.filter((u) => u.service_id === s.id).map((u) => `<li>${lien("uf", u,
     ` <span class="badge">${esc(u.activite)}</span>${u.centre_cout ? ` <span class="discret">${esc(u.centre_cout)}</span>` : ""}`)}</li>`).join("");
   const servicesHtml = (liste) => liste.map((s) => `<li>${lien("service", s, ` <span class="discret">${esc(libelleChoix("service", "type", s.type))}</span>`)}
@@ -2082,7 +2103,7 @@ async function afficherStructure(vue) {
   const enfants = (m) => magasins.filter((x) => x.magasin_source_id === m.id);
   const magasinHtml = (m) => `<li>${lien("magasin", m, m.role ? ` <span class="badge">${esc(libelleChoix("magasin", "role", m.role))}</span>` : ""
     + (m.securise_stupefiants ? ` <span class="badge alerte">Sécurisé stupéfiants</span>` : "")
-    + (m.magasin_source_id && !ici.has(m.magasin_source_id) ? ` <span class="discret">approvisionné par ${esc(m._l_magasin_source_id)}</span>` : ""))}
+    + (m.magasin_source_id && !ici.has(m.magasin_source_id) ? ` <span class="discret">approvisionné par ${avecCodes(m._l_magasin_source_id)}</span>` : ""))}
     ${enfants(m).length ? `<ul>${enfants(m).map(magasinHtml).join("")}</ul>` : ""}</li>`;
   const racines = magasins.filter((m) => !m.magasin_source_id || !ici.has(m.magasin_source_id));
   vue.innerHTML = `<p class="compte">${poles.length} pôle${poles.length > 1 ? "s" : ""} · ${services.length} services · ${ufs.length} UF · ${magasins.length} magasins</p>
@@ -2131,7 +2152,7 @@ async function pageAdminPui() {
     <h2 class="sous-titre-page">Magasins de la PUI <span class="compte">${magasins.length}</span></h2>
     <p class="texte-aide">Cochez les lieux fermés à clé où les stupéfiants peuvent être stockés. Un magasin dont le rôle est sécurisé d'office (coffre) l'est toujours.</p>
     <div class="tableau"><table><thead><tr><th>Établissement</th><th>Magasin</th><th>Rôle</th><th>Sécurisé pour les stupéfiants</th></tr></thead><tbody>
-      ${magasins.map((m) => `<tr><td>${esc(m._l_etablissement_id)}</td><td><a href="#magasin/${m.id}">${esc(m._etiquette)}</a></td><td>${esc(role(m.role))}</td>
+      ${magasins.map((m) => `<tr><td>${avecCodes(m._l_etablissement_id)}</td><td><a href="#magasin/${m.id}">${avecCodes(m._etiquette)}</a></td><td>${esc(role(m.role))}</td>
         <td><label class="interrupteur"><input type="checkbox" data-securise="${m.id}" ${m.securise_stupefiants ? "checked" : ""} ${roleMagasin(m.role)?.securise_stupefiants ? "disabled" : ""}>
         <span>${m.securise_stupefiants ? "Oui" : "Non"}</span></label></td></tr>`).join("")}
     </tbody></table></div>
@@ -2237,7 +2258,7 @@ async function dessinerRegistre() {
   const entete = `${esc(e.etablissement || "")}${adresse ? ` · ${esc(adresse)}` : ""}${e.finess ? ` · FINESS ${esc(e.finess)}` : ""}`;
   let html = `<div class="entete-registre">
       <div><strong>${entete || "Établissement non renseigné"}</strong></div>
-      <div>Registre des stupéfiants · ${esc(e.perimetre || "")}${e.pharmacien_gerant ? ` · pharmacien gérant : ${esc(e.pharmacien_gerant)}` : ""}</div>
+      <div>Registre des stupéfiants · ${avecCodes(e.perimetre || "")}${e.pharmacien_gerant ? ` · pharmacien gérant : ${esc(e.pharmacien_gerant)}` : ""}</div>
       <div>Période du ${date(d.du)} au ${date(d.au)} · édité le ${new Date().toLocaleString("fr-FR")}</div></div>`;
   if (!d.articles.length) {
     zone.innerHTML = html + `<p class="vide">Aucun mouvement de stupéfiant dans ce périmètre.</p>`;
@@ -2248,7 +2269,7 @@ async function dessinerRegistre() {
       <th class="num">Sorties</th><th class="num">Solde final</th>${enCours ? `<th class="num">Stock physique</th><th class="num">Écart</th>` : ""}</tr></thead><tbody>
     ${d.articles.map((a) => {
       const ecart = Number(a.stock_physique) - Number(a.solde_final);
-      return `<tr><td><a href="#article/${a.id}">${esc(a.code)} – ${esc(a.designation)}</a></td><td>${esc(a.unite_stock)}</td>
+      return `<tr><td><a href="#article/${a.id}">${codeHtml(a.code)} ${esc(a.designation)}</a></td><td>${esc(a.unite_stock)}</td>
         <td class="num">${nf.format(Number(a.solde_initial))}</td><td class="num">${n(a.entrees)}</td><td class="num">${n(a.sorties)}</td>
         <td class="num"><strong>${nf.format(Number(a.solde_final))}</strong></td>
         ${enCours ? `<td class="num">${nf.format(Number(a.stock_physique))}</td><td class="num ${ecart ? "ecart" : ""}">${ecart ? nf.format(ecart) : "—"}</td>` : ""}</tr>`;
@@ -2259,7 +2280,7 @@ async function dessinerRegistre() {
     html += `<section class="registre-article">
       <table class="registre"><thead>
         <tr class="entete-page"><th colspan="${colonnes}">${entete} · Registre des stupéfiants · ${date(d.du)} au ${date(d.au)}</th></tr>
-        <tr class="titre-article"><th colspan="${colonnes}">${esc(a.code)} – ${esc(a.designation)} <span class="discret">(${esc(a.unite_stock)})</span></th></tr>
+        <tr class="titre-article"><th colspan="${colonnes}">${codeHtml(a.code)} ${esc(a.designation)} <span class="discret">(${esc(a.unite_stock)})</span></th></tr>
         <tr><th>Date</th><th>Mouvement</th><th>Lot</th><th>Origine</th><th>Destination</th><th class="num">Entrée</th><th class="num">Sortie</th>
           <th class="num">Solde</th><th>Séjour, prescripteur</th><th>Motif ou pièce</th><th>Saisi par</th></tr></thead><tbody>
         <tr class="solde"><td>${date(d.du)}</td><td colspan="6">Solde au début de la période</td><td class="num">${nf.format(Number(a.solde_initial))}</td><td colspan="3"></td></tr>
@@ -2267,9 +2288,9 @@ async function dessinerRegistre() {
           <td>${esc(new Date(l.le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }))}</td>
           <td><a href="#mouvement/${l.id}">${esc(type(l.type))}</a>${l.interne ? ` <span class="discret">interne</span>` : ""}${l.cession ? ` <span class="badge">Cession</span>` : ""}${l.hors_regle ? ` <span class="badge alerte">Hors règle</span>` : ""}</td>
           <td>${esc(l.lot || "")}${l.peremption ? `<br><span class="discret">${date(l.peremption)}</span>` : ""}</td>
-          <td>${esc(l.origine || l.fournisseur || "")}</td><td>${esc(l.destination || l.uf || "")}</td>
+          <td>${avecCodes(l.origine || l.fournisseur || "")}</td><td>${avecCodes(l.destination || l.uf || "")}</td>
           <td class="num">${n(l.entree)}</td><td class="num">${n(l.sortie)}</td><td class="num"><strong>${nf.format(Number(l.solde_apres))}</strong></td>
-          <td>${esc([l.sejour, l.prescripteur].filter(Boolean).join(" · "))}</td><td>${esc([l.motif, l.document].filter(Boolean).join(" · "))}</td>
+          <td>${esc([l.sejour, l.prescripteur].filter(Boolean).join(" · "))}</td><td>${avecCodes([l.motif, l.document].filter(Boolean).join(" · "))}</td>
           <td>${esc(l.utilisateur)}</td></tr>`).join("")}
         <tr class="solde"><td>${date(d.au)}</td><td colspan="4">Solde à la fin de la période</td><td class="num">${n(a.entrees)}</td><td class="num">${n(a.sorties)}</td>
           <td class="num"><strong>${nf.format(Number(a.solde_final))}</strong></td><td colspan="3"></td></tr>
@@ -2343,20 +2364,20 @@ async function dessinerRappel() {
     </div>
     <h2 class="sous-titre-page">Lots</h2>
     <div class="tableau"><table><thead><tr><th>Article</th><th>Lot</th><th>GTIN</th><th>Péremption</th><th class="num">En stock</th><th class="num">Délivré (net)</th></tr></thead><tbody>
-      ${d.lots.map((l) => `<tr><td><a href="#article/${l.article_id}">${esc(l.article)}</a></td><td>${esc(l.lot)}</td><td>${esc(l.gtin || "")}</td>
+      ${d.lots.map((l) => `<tr><td><a href="#article/${l.article_id}">${avecCodes(l.article)}</a></td><td>${esc(l.lot)}</td><td>${esc(l.gtin || "")}</td>
         <td class="${classePeremption(l.peremption)}">${l.peremption ? date(l.peremption) : ""}</td><td class="num">${nf.format(Number(l.en_stock))} ${esc(l.unite)}</td><td class="num">${nf.format(Number(l.delivre))}</td></tr>`).join("")}
     </tbody></table></div>
     <h2 class="sous-titre-page">Encore en stock</h2>
     ${d.stock.length ? `<div class="tableau"><table><thead><tr><th>Établissement</th><th>Magasin</th><th>Emplacement</th><th>Propriétaire</th><th>Article</th><th>Lot</th><th>N° de série</th><th class="num">Quantité</th><th class="sans-impression"></th></tr></thead><tbody>
-      ${d.stock.map((s) => `<tr><td>${esc(s.etablissement)}</td><td><a href="#magasin/${s.magasin_id}">${esc(s.magasin)}</a></td><td>${esc(s.emplacement || "")}</td>
-        <td>${esc(s.proprietaire)}</td><td>${esc(s.article)}</td><td>${esc(s.lot)}</td><td>${esc(s.numero_serie || "")}</td><td class="num">${nf.format(Number(s.quantite))}</td>
+      ${d.stock.map((s) => `<tr><td>${avecCodes(s.etablissement)}</td><td><a href="#magasin/${s.magasin_id}">${avecCodes(s.magasin)}</a></td><td>${avecCodes(s.emplacement || "")}</td>
+        <td>${avecCodes(s.proprietaire)}</td><td>${avecCodes(s.article)}</td><td>${esc(s.lot)}</td><td>${esc(s.numero_serie || "")}</td><td class="num">${nf.format(Number(s.quantite))}</td>
         <td class="sans-impression"><a class="petit" href="#preparer?type=destruction&article=${s.article_id}&depuis=${s.magasin_id}">Détruire</a> <a class="petit" href="#preparer?type=retour_fournisseur&article=${s.article_id}&depuis=${s.magasin_id}">Renvoyer</a></td></tr>`).join("")}
     </tbody></table></div>` : `<p class="vide">Plus aucune unité en stock.</p>`}
     <h2 class="sous-titre-page">Mouvements du lot</h2>
     <div class="tableau"><table><thead><tr><th>Date</th><th>Mouvement</th><th>Article</th><th class="num">Quantité</th><th>Origine</th><th>Destination</th><th>Séjour ou IPP</th><th>Prescripteur</th></tr></thead><tbody>
       ${d.mouvements.map((m) => `<tr class="${m.type === "sortie" ? "a-retrouver" : ""}"><td>${esc(new Date(m.le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }))}</td>
-        <td><a href="#mouvement/${m.id}">${esc(type(m.type))}</a>${m.cession ? ` <span class="badge">Cession</span>` : ""}</td><td>${esc(m.article)}</td>
-        <td class="num">${nf.format(Number(m.quantite))}</td><td>${esc(m.origine || m.fournisseur || "")}</td><td>${esc(m.destination || m.uf || "")}</td>
+        <td><a href="#mouvement/${m.id}">${esc(type(m.type))}</a>${m.cession ? ` <span class="badge">Cession</span>` : ""}</td><td>${avecCodes(m.article)}</td>
+        <td class="num">${nf.format(Number(m.quantite))}</td><td>${avecCodes(m.origine || m.fournisseur || "")}</td><td>${avecCodes(m.destination || m.uf || "")}</td>
         <td>${esc(m.sejour || "")}</td><td>${esc(m.prescripteur || "")}</td></tr>`).join("")}
     </tbody></table></div>`;
 }
@@ -2407,16 +2428,16 @@ async function dessinerCessions() {
   zone.innerHTML = `
     <h2 class="sous-titre-page">Synthèse par couple d'établissements</h2>
     <div class="tableau"><table><thead><tr><th>Cédant</th><th>Cessionnaire</th><th>Entités juridiques</th><th class="num">Mouvements</th><th class="num">Montant HT</th></tr></thead><tbody>
-      ${d.synthese.map((s) => `<tr><td>${esc(s.cedant)}</td><td>${esc(s.cessionnaire)}</td>
+      ${d.synthese.map((s) => `<tr><td>${avecCodes(s.cedant)}</td><td>${avecCodes(s.cessionnaire)}</td>
         <td>${s.meme_ej ? `<span class="discret">même entité (${esc(s.ej_cedant)}) : mouvement interne</span>` : `${esc(s.ej_cedant)} → ${esc(s.ej_cessionnaire)}`}</td>
         <td class="num">${s.mouvements}</td><td class="num"><strong>${eur(s.montant)}</strong></td></tr>`).join("")}
     </tbody></table></div>
     <h2 class="sous-titre-page">Détail</h2>
     <div class="tableau"><table><thead><tr><th>Date</th><th>Mouvement</th><th>Article</th><th>Lot</th><th class="num">Quantité</th><th class="num">PUMP</th><th class="num">Montant</th><th>Cédant</th><th>Cessionnaire</th><th>Vers</th></tr></thead><tbody>
       ${d.lignes.map((l) => `<tr><td>${esc(new Date(l.le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }))}</td>
-        <td><a href="#mouvement/${l.id}">${esc(type(l.type))}</a></td><td>${esc(l.article)}</td><td>${esc(l.lot || "")}</td>
+        <td><a href="#mouvement/${l.id}">${esc(type(l.type))}</a></td><td>${avecCodes(l.article)}</td><td>${esc(l.lot || "")}</td>
         <td class="num">${nf.format(Number(l.quantite))}</td><td class="num">${nf.format(Number(l.valeur_unitaire || 0))}</td><td class="num">${eur(l.montant)}</td>
-        <td>${esc(l.cedant)}</td><td>${esc(l.cessionnaire)}</td><td>${esc(l.destination || "")}</td></tr>`).join("")}
+        <td>${avecCodes(l.cedant)}</td><td>${avecCodes(l.cessionnaire)}</td><td>${avecCodes(l.destination || "")}</td></tr>`).join("")}
     </tbody></table></div>`;
 }
 
@@ -2454,7 +2475,7 @@ function afficherImpacts() {
   const parBloc = blocs.map((b) => {
     if (b.total <= IMPACTS_DETAILLES) {
       const liens = b.lignes.slice(0, IMPACTS_DETAILLES)
-        .map((l) => `<a href="#${b.autre.nom}/${l.id}">${esc(l._etiquette)}</a>`).join(", ");
+        .map((l) => `<a href="#${b.autre.nom}/${l.id}">${avecCodes(l._etiquette)}</a>`).join(", ");
       return `<li><span class="impact-fichier">${esc(b.titre)}</span> ${liens}</li>`;
     }
     return `<li><span class="impact-fichier">${esc(b.titre)}</span>
@@ -2586,7 +2607,7 @@ function ouvrirReferencement() {
   voile.className = "voile";
   voile.innerHTML = `<div class="fenetre petite" role="dialog" aria-modal="true">
       <div class="fenetre-tete"><h2>Référencer des articles</h2><span class="espace"></span><button type="button" class="discret icone fermer" title="Fermer">✕</button></div>
-      <p class="aide">Crée un article-site pour chaque article actif des référentiels utilisés par ${esc(etab._etiquette)}
+      <p class="aide">Crée un article-site pour chaque article actif des référentiels utilisés par ${avecCodes(etab._etiquette)}
         qui n'y est pas encore. Les articles déjà référencés ne changent pas.</p>
       <form id="form-referencer">
         <div class="champ"><label>Nature</label><select name="nature"><option value="">Toutes</option>

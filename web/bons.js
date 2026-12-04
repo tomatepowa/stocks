@@ -27,7 +27,7 @@ async function detailLigne(m) {
   for (const c of etat.entites.mouvement.champs) {
     const v = m[c.col];
     if (DEJA_LU.has(c.col) || v === null || v === undefined || v === "" || v === false) continue;
-    const texte = c.genre === "ref" ? `<a href="#${c.extra}/${v}">${esc(await etiquette(c.extra, v))}</a>` : esc(afficher(c, v));
+    const texte = c.genre === "ref" ? `<a href="#${c.extra}/${v}">${avecCodes(await etiquette(c.extra, v))}</a>` : avecCodes(afficher(c, v));
     morceaux.push(`<span><em>${esc(c.libelle.replace(/^Ou p/, "P"))} :</em> ${texte}</span>`);
   }
   return morceaux.join("");
@@ -57,7 +57,7 @@ function lignesDocument(lignes, titreLieu, lieu, valeur) {
       const [code, lib] = decouper(m._l_article_id);
       return `<tr><td><a href="#article/${m.article_id}"><b class="cell-code">${esc(code)}</b> ${esc(lib)}</a>${m.hors_regle ? ` <span class="badge petit alerte">Hors règle</span>` : ""}</td>
         <td>${esc(m.lot || "")}${m.numero_serie ? ` n° ${esc(m.numero_serie)}` : ""}</td><td class="${classePeremption(m.peremption)}">${dateFr(m.peremption)}</td>
-        <td>${esc(lieu(m) || "")}</td><td class="num">${m.type === "inventaire_moins" ? "−" : ""}${esc(enUnites(m.quantite, m.unite_stock))}${m.saisi_en ? `<div class="discret">${esc(m.saisi_en)}</div>` : ""}${Number(m.renvoye) ? `<div class="ac-bas">renvoyé : ${nf.format(Number(m.renvoye))}</div>` : ""}</td>
+        <td>${avecCodes(lieu(m) || "")}</td><td class="num">${m.type === "inventaire_moins" ? "−" : ""}${esc(enUnites(m.quantite, m.unite_stock))}${m.saisi_en ? `<div class="discret">${esc(m.saisi_en)}</div>` : ""}${Number(m.renvoye) ? `<div class="ac-bas">renvoyé : ${nf.format(Number(m.renvoye))}</div>` : ""}</td>
         <td class="num">${valeur(m) === null ? "" : euros(m.quantite * valeur(m))}</td><td><button type="button" class="petit discret" data-detail="${m.id}">Détail</button></td></tr>`;
     }).join("")}</tbody></table>`;
 }
@@ -69,9 +69,9 @@ async function dessinerReception(r) {
   if (!zone || !zone.isConnected) return;
   const codes = (r.commandes || "").split(", "), restent = attendues.filter((c) => codes.includes(c.code));
   zone.innerHTML = `<div class="prix-connus-tete cd-tete"><strong>${pluriel(lignes.length, "ligne")} · ${euros(r.montant)} HT</strong>
-      ${r.commandes ? `<span>Commande${r.commandes.includes(",") ? "s" : ""} : ${r.commandes.split(", ").map((c) => `<a href="#commande/${c}">${esc(c)}</a>`).join(", ")}</span>` : `<span class="discret">Sans commande</span>`}<span class="espace"></span>
+      ${r.commandes ? `<span>Commande${r.commandes.includes(",") ? "s" : ""} : ${r.commandes.split(", ").map((c) => `<a href="#commande/${c}">${codeHtml(c)}</a>`).join(", ")}</span>` : `<span class="discret">Sans commande</span>`}<span class="espace"></span>
       ${lignes.some((m) => Number(m.renvoye) < Number(m.quantite)) ? `<a class="bouton" href="#preparer?type=retour_fournisseur&amp;reception=${r.code}" title="Reprend tout ce qui a été reçu et se trouve encore en stock">Renvoyer au fournisseur</a>` : `<span class="badge petit gris">Entièrement renvoyée</span>`}</div>
-    ${restent.map((c) => `<div class="rc-commande" data-commande="${c.id}"><span><b>${esc(c.code)}</b> : il reste ${pluriel(resteALivrer(c), "article")} à livrer</span><span class="espace"></span>
+    ${restent.map((c) => `<div class="rc-commande" data-commande="${c.id}"><span>${codeHtml(c.code)} : il reste ${pluriel(resteALivrer(c), "article")} à livrer</span><span class="espace"></span>
       <a class="bouton petit" href="#receptionner/${c.code}">Réceptionner le reste</a><button type="button" class="petit">Le reste n'arrivera pas</button></div>`).join("")}
     ${lignesDocument(lignes, "Rangé à", (m) => m._l_magasin_destination_id, (m) => m.prix_unitaire)}`;
   lierLignesDocument(zone, lignes);
