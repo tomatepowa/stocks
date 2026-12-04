@@ -135,19 +135,26 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
 }
 
 /// En-tête et lignes d'un bon préparé depuis le stock.
-const BON: &[&str] = &["uf_id", "sejour", "prescripteur", "magasin_destination_id", "fournisseur_id", "motif"];
+const BON: &[&str] = &[
+    "bon_id", "uf_id", "sejour", "prescripteur", "magasin_destination_id", "emplacement_destination_id",
+    "proprietaire_destination_id", "fournisseur_id", "motif",
+];
 const LIGNE_BON: &[&str] = &[
     "article_id", "quantite", "conditionnement_id", "nombre", "magasin_source_id", "emplacement_source_id", "proprietaire_id",
-    "lot", "numero_serie", "peremption", "iud", "retour_de_id", "commande_ligne_id",
+    "magasin_destination_id", "emplacement_destination_id", "proprietaire_destination_id",
+    "lot", "gtin", "numero_serie", "peremption", "iud", "retour_de_id", "commande_ligne_id",
 ];
+const TYPES_BON: &[&str] =
+    &["sortie", "retour_service", "transfert", "deplacement", "retour_fournisseur", "destruction", "inventaire"];
 
 /// `POST /api/bon` `{ type, uf_id | magasin_destination_id | fournisseur_id, motif…, lignes: [{ article_id, quantite,
-/// magasin_source_id, lot… }] }` : sortie, transfert, retour fournisseur ou destruction de plusieurs articles, sous un
-/// seul numéro. Tout ou rien.
+/// magasin_source_id, lot… }] }` : un bon de plusieurs articles, sous un seul numéro. Tout ou rien.
+/// `bon_id` : bon du jour auquel ajouter ces lignes. Inventaire : chaque ligne dit son sens
+/// (`type` : `inventaire_plus` ou `inventaire_moins`).
 pub async fn preparer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
     let refus = |msg: &str| Erreur(StatusCode::BAD_REQUEST, msg.into());
     let genre = corps.get("type").and_then(Value::as_str).unwrap_or_default();
-    if !["sortie", "transfert", "retour_fournisseur", "destruction"].contains(&genre) {
+    if !TYPES_BON.contains(&genre) {
         return Err(refus("Type de bon inconnu"));
     }
     let lignes = corps.get("lignes").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -160,7 +167,12 @@ pub async fn preparer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
     let mut crees: Vec<Value> = Vec::with_capacity(lignes.len());
     for (i, l) in lignes.iter().enumerate() {
         let mut m = Map::new();
-        m.insert("type".into(), genre.into());
+        let sens = match l.get("type").and_then(Value::as_str) {
+            Some(t @ ("inventaire_plus" | "inventaire_moins")) if genre == "inventaire" => t,
+            _ if genre == "inventaire" => return Err(refus("Ligne d'inventaire sans son sens (en plus ou en moins)")),
+            _ => genre,
+        };
+        m.insert("type".into(), sens.into());
         for (source, cles) in [(&corps, BON), (l, LIGNE_BON)] {
             for k in cles {
                 if let Some(v) = source.get(*k).map(valeur).filter(|v| !v.is_null()) {

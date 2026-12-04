@@ -225,8 +225,8 @@ body.nav-repliee #montrer-nav { display: inline-flex; }
   position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 200px; padding: 4px;
   background: var(--fond); border: 1px solid var(--trait); border-radius: var(--rayon); box-shadow: var(--ombre);
 }
-.menu-actions button { width: 100%; border: 0; justify-content: flex-start; background: transparent; }
-.menu-actions button:hover { background: var(--fond-doux); }
+.menu-actions button, .menu-actions a.bouton { width: 100%; border: 0; justify-content: flex-start; background: transparent; }
+.menu-actions button:hover, .menu-actions a.bouton:hover { background: var(--fond-doux); }
 
 .champ { margin: 8px 0 10px; }
 .champ label { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--fg-doux); margin-bottom: 3px; }
@@ -325,8 +325,6 @@ dialog.question .actions { justify-content: flex-end; }
 .fenetre-tete .compte { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .saisie-rapide .grille { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }
 .saisie-rapide .champ { margin: 6px 0 8px; }
-.fenetre .aide-mouvement { margin-bottom: 8px; }
-select.choix-lot { width: 100%; }
 input[readonly][name="peremption"] { background: var(--fond-doux); color: var(--fg-doux); cursor: not-allowed; }
 .mouvement-rapide summary { width: auto; padding: 0 12px; font-size: 14px; }
 .resume-stock { margin-top: 6px; font-size: 13px; color: var(--fg-doux); display: flex; flex-wrap: wrap; gap: 4px 14px; }
@@ -1121,3 +1119,16 @@ dialog.question.ev-fenetre { width: min(880px, calc(100% - 32px)); padding: 14px
 .ev-viseur circle { fill: var(--accent); stroke: #fff; stroke-width: 2; }
 .ev-bulle { position: absolute; top: 6px; display: grid; padding: 5px 9px; background: #fff; border: 1px solid var(--trait); border-radius: var(--rayon-petit); box-shadow: 0 3px 10px rgba(31, 30, 28, .14); pointer-events: none; white-space: nowrap; font-size: 12px; color: var(--fg-doux); }
 .ev-bulle b { font-size: 14px; color: var(--fg); }
+
+/* Retour de service et inventaire : un groupe de lots par article. */
+.ct-lignes .ct-article td { background: var(--fond-doux); font-weight: 600; }
+.ct-lignes th:first-child { width: 30%; }
+.ct-lignes th:nth-child(6) { width: 18%; }
+.ct-lignes .ct-autre td { padding: 2px 6px 6px; }
+
+/* Lignes d'un document : le détail se déplie dessous. */
+#bloc-reception td:first-child, #bloc-bon td:first-child, #bloc-reception td:nth-child(4), #bloc-bon td:nth-child(4) { white-space: normal; }
+.prix-connus .ligne-detail td { background: var(--fond-doux); font-size: 12.5px; }
+.ligne-detail span { display: inline-block; margin: 2px 18px 2px 0; }
+.ligne-detail em { color: var(--fg-doux); font-style: normal; }
+.ligne-visee td { background: var(--accent-fond); }

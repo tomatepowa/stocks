@@ -131,7 +131,7 @@ function ouvrirEvolution(serie, titre, unite) {
   f.className = "question ev-fenetre";
   f.innerHTML = `<div class="fenetre-tete"><h2>${esc(titre)}</h2><span class="espace"></span><button type="button" class="discret icone fermer" title="Fermer">✕</button></div>
     <div class="ev-barre"><div class="segments">${DUREES_EVOLUTION.map(([j, l]) => `<button type="button" data-jours="${j}">${l}</button>`).join("")}</div>
-      <span class="espace"></span>${serie.article_id ? `<a href="#mouvement?article_id=${serie.article_id}&amp;circuit=">Voir les mouvements</a>` : ""}</div>
+      <span class="espace"></span>${serie.article_id ? `<a href="#mouvement?article_id=${serie.article_id}&amp;circuit=">Voir l'historique</a>` : ""}</div>
     <div class="ev-bilan"></div><div class="ev-cadre"></div>`;
   document.body.appendChild(f);
   f.addEventListener("close", () => f.remove());

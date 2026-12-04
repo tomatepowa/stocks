@@ -297,49 +297,6 @@ async function choisirArticleScanne(barre, lu, dire, articles) {
   });
 }
 
-/** Barre « Scanner » au-dessus d'un formulaire de mouvement : article, lot, péremption, série et IUD. */
-function activerScan(form) {
-  if (form.previousElementSibling?.classList.contains("scan-barre")) return;
-  form.insertAdjacentHTML("beforebegin", `<div class="scan-barre"><label for="scan-${form.id || "rapide"}">Scanner</label>
-    <input type="text" id="scan-${form.id || "rapide"}" placeholder="Code-barres, EAN, CIP ou DataMatrix (IUD) — Entrée" autocomplete="off">
-    <span class="scan-message"></span></div>`);
-  const barre = form.previousElementSibling, msg = $(".scan-message", barre);
-  ecouterScan(barre, async (lu, dire) => {
-    const val = (n) => (form.elements[n] && form.elements[n].value) || "";
-    const source = val("magasin_source_id"), magasin = source || val("magasin_destination_id");
-    const a = await articleScanne(barre, lu, dire, { magasin, stock: magasin && { magasin_id: magasin }, sortie: !!source, deja: new Set([Number(val("article_id"))]) });
-    if (!a) return;
-    remplirCombo("article_id", a.id, a.etiquette, form);
-    if (form.elements.gtin && lu.gtin) form.elements.gtin.value = lu.gtin;
-    if (form.elements.iud && lu.gs1) form.elements.iud.value = lu.gs1;
-    if (form.elements.numero_serie && lu.serie) form.elements.numero_serie.value = lu.serie;
-    // Code d'une boîte ou d'un carton : un conditionnement ; sinon une unité de stock.
-    if (!lu.serie && a.conditionnement && form.elements.nombre && !form.elements.nombre.value && !form.elements.quantite.value) {
-      form.elements.nombre.value = 1;
-      if (form.elements.conditionnement_id) remplirCombo("conditionnement_id", a.conditionnement.id, a.conditionnement.libelle, form);
-    } else if (form.elements.quantite && !form.elements.quantite.value) form.elements.quantite.value = lu.serie ? 1 : a.quantite;
-    form.elements.article_id.dispatchEvent(new Event("change", { bubbles: true }));
-    // Le champ « Lot » se redessine avec l'article : on y pose le lot lu, puis sa péremption.
-    await aideMouvement(form);
-    if (lu.lot && form.elements.lot) {
-      form.elements.lot.value = lu.lot;
-      const choix = $("select.choix-lot", form);
-      if (choix && !choix.hidden && form._lignesLot) {
-        const i = form._lignesLot.findIndex((l) => l.lot === lu.lot && (!lu.peremption || l.peremption === lu.peremption) && (!lu.serie || l.numero_serie === lu.serie));
-        if (i >= 0) { choix.value = String(i); choix.dispatchEvent(new Event("change")); }
-        else dire(`Lot ${lu.lot} absent de ce magasin`, "erreur");
-      } else {
-        form.elements.lot.dispatchEvent(new Event("input"));
-      }
-    }
-    if (lu.peremption && form.elements.peremption && !form.elements.peremption.readOnly) form.elements.peremption.value = lu.peremption;
-    if (!msg.classList.contains("erreur") || !lu.lot) {
-      dire(`${a.code} – ${a.designation}${lu.lot ? ` · lot ${lu.lot}` : ""}${lu.peremption ? ` · périme le ${afficher({ genre: "date" }, lu.peremption)}` : ""}${lu.serie ? ` · n° ${lu.serie}` : ""}`, "ok");
-    }
-    form.dispatchEvent(new Event("input"));
-  });
-}
-
 // ------------------------------------------------------------------ Sociétés des référentiels officiels
 
 /** Titulaires d'AMM (CIP) et fabricants (LPP) : on coche, on crée les fiches fournisseurs (nom seul :

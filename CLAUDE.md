@@ -70,7 +70,7 @@ référentiels officiels dans [README.md](README.md).
 | `src/officiel.rs` | Référentiels officiels (ATC, LPP, UCD, CIP), recherche, vue unifiée des codes, sociétés |
 | `src/referentiels.rs` | Catalogues des centrales, comparaison et reprise champ par champ |
 | `web/app.js` | Cœur du front : menu, listes, fiches, combos, mouvements, onglets, impacts |
-| `web/bons.js` | Fiches des réceptions et des bons numérotés |
+| `web/bons.js` | Fiches des réceptions et des bons numérotés, détail de leurs lignes |
 | `web/adresses.js` | Adresses lisibles, pages outils, liens internes |
 | `web/etapes.js` | Parcours du produit : lieu de travail, menu par étapes, accueil « À faire », filtres par adresse |
 | `web/parametres.js`, `codes.js`, `plan.js`, `vuestock.js`, `reception.js` | Back-office, codes et scan GS1, plan de la structure, vue du stock, réception |
@@ -79,6 +79,7 @@ référentiels officiels dans [README.md](README.md).
 | `web/article.js` | Fiche article rassemblée : parcours, fournisseurs et prix, conditionnements, établissements et magasins |
 | `web/tarifs.js` | Tarifs par fournisseur, relecture avant application, confirmation des prix inhabituels |
 | `web/preparer.js` | Préparation d'un bon de plusieurs articles, lots pris au premier périmé |
+| `web/compter.js` | Retours de service et inventaires : lots attendus, quantité rendue ou comptée |
 | `outils/groupe_test.py` | Groupe de cliniques de test, chargé par l'API (scénarios 1 et 2) |
 | `outils/produits_reels.py` | Produits réels tirés des référentiels importés, pour le générateur |
 | `outils/seuils_test.py` | Seuils de stock d'essai (lancé par `groupe_test.py`) |
@@ -127,6 +128,8 @@ référentiels officiels dans [README.md](README.md).
 - **Réceptions** : chaque colis a un numéro (`reception`, REC…) attribué par la base, même saisi comme simple mouvement. Les autres mouvements
   ont un **bon** (`bon` : SOR, RSV, TRF, DEP, RTF, DES, INV), qui regroupe les lignes d'un même jour et d'un même destinataire.
   Réceptions et bons ne se modifient pas.
+  À l'écran, seul le numéro du document existe : un mouvement est une ligne de sa réception ou de son bon (pas de fiche, pas de numéro MVT
+  affiché), et toute saisie passe par « Réceptionner un colis » ou la préparation d'un bon.
 - **Lots** : une seule péremption par lot ; en sortie, on choisit parmi les lots disponibles et la
   péremption se remplit. Traçabilité (lot, série, péremption) obligatoire ou non selon le type de produit,
   en entrée et en sortie ; obligatoire pour les DMI.

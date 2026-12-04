@@ -707,13 +707,16 @@ pub static ENTITES: &[Entite] = &[
     Entite {
         nom: "mouvement",
         table: "mouvement",
-        libelle: "Mouvement",
-        pluriel: "Mouvements",
+        libelle: "Ligne de stock",
+        pluriel: "Historique du stock",
         groupe: "Stock",
-        etiquette: "t.code || ' – ' || to_char(t.le, 'DD/MM/YYYY HH24:MI') || ' · ' || t.type || ' · ' \
+        // Le numéro montré est celui du document (réception ou bon) ; celui de la ligne reste interne.
+        etiquette: "coalesce((select r.code from reception r where r.id = t.reception_id), (select b.code from bon b where b.id = t.bon_id)) \
+                    || ' – ' || to_char(t.le, 'DD/MM/YYYY HH24:MI') || ' · ' \
                     || (select a.code from article a where a.id = t.article_id) || ' × ' || trim(to_char(t.quantite, 'FM999999990.###'))",
         champs: &[
-            c("code", "Numéro", Texte).l().calc().aide(CODE_AUTO).s("Mouvement"),
+            c("numero", "Numéro", Texte).l().s("Mouvement").derive("coalesce((select r.code from reception r where r.id = t.reception_id), (select b.code from bon b where b.id = t.bon_id))"),
+            c("code", "Numéro de ligne", Texte).calc().aide(CODE_AUTO).s("Mouvement"),
             c("circuit", "Circuit", Choix(&[("approvisionnement", "Approvisionnement"), ("distribution", "Distribution"), ("interne", "Interne et ajustements")])).calc().s("Mouvement").derive("case when t.type in ('reception', 'retour_fournisseur') then 'approvisionnement' when t.type in ('sortie', 'retour_service') then 'distribution' else 'interne' end").aide("Approvisionnement : réceptions et retours au fournisseur. Distribution : sorties vers les UF et retours des services. Interne : transferts, déplacements, destructions, inventaires."),
             c("type", "Type", Choix(&[("reception", "Réception fournisseur"), ("transfert", "Transfert entre magasins"), ("deplacement", "Déplacement d'emplacement"), ("sortie", "Sortie vers une UF"), ("retour_service", "Retour d'une UF"), ("retour_fournisseur", "Retour au fournisseur"), ("destruction", "Destruction"), ("inventaire_plus", "Inventaire : écart en plus"), ("inventaire_moins", "Inventaire : écart en moins")])).req().l().badge("*").s("Mouvement"),
             c("article_id", "Article", Ref("article")).req().l().p(1).s("Mouvement"),
@@ -743,8 +746,8 @@ pub static ENTITES: &[Entite] = &[
             c("prix_unitaire", "Prix unitaire HT", Decimal).s("Fournisseur et prix").quand("type", &["reception"]).aide("Par unité de stock."),
             c("prix_achat", "Ou prix par conditionnement HT", Decimal).s("Fournisseur et prix").quand("type", &["reception"]).aide("Converti en prix par unité de stock."),
             c("document", "Bon de livraison ou pièce", Texte).s("Fournisseur et prix"),
-            c("bon_id", "Bon", Ref("bon")).l().s("Mouvement").quand("type", &["transfert", "deplacement", "sortie", "retour_service", "retour_fournisseur", "destruction", "inventaire_plus", "inventaire_moins"]).aide("Vide : nouveau numéro. Ou un bon du jour pour le même destinataire, auquel ajouter cette ligne."),
-            c("reception_id", "Réception", Ref("reception")).l().calc().s("Fournisseur et prix").quand("type", &["reception"]),
+            c("bon_id", "Bon", Ref("bon")).s("Mouvement").quand("type", &["transfert", "deplacement", "sortie", "retour_service", "retour_fournisseur", "destruction", "inventaire_plus", "inventaire_moins"]).aide("Vide : nouveau numéro. Ou un bon du jour pour le même destinataire, auquel ajouter cette ligne."),
+            c("reception_id", "Réception", Ref("reception")).calc().s("Fournisseur et prix").quand("type", &["reception"]),
             c("commande_ligne_id", "Ligne de commande", Ref("commande_ligne")).s("Fournisseur et prix").quand("type", &["reception", "retour_fournisseur"]).aide("Réception d'une commande. Pour un retour : ce qui est renvoyé redevient à livrer."),
             c("commande_id", "Commande", Ref("commande")).calc().s("Fournisseur et prix").quand("type", &["reception", "retour_fournisseur"]).derive("(select l.commande_id from commande_ligne l where l.id = coalesce(t.commande_ligne_id, (select o.commande_ligne_id from mouvement o where o.id = t.retour_de_id)))"),
             c("retour_de_id", "Renvoie la ligne reçue", Ref("mouvement")).calc().s("Fournisseur et prix").quand("type", &["retour_fournisseur"]),

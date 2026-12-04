@@ -21,6 +21,7 @@ const decoder = (s) => { try { return decodeURIComponent(s); } catch { return s;
 function pageNommee(mot) {
   if (etat.entites[mot] || PAGES[mot]) return mot;
   const n = normaliser(mot), fichiers = Object.values(etat.entites);
+  if (/^mouvements?$/.test(n)) return "mouvement";
   if (/^(sortie|transfert|deplacement|retour|destruction|inventaire)s?/.test(n)) return "bon";
   const e = fichiers.find((x) => n === normaliser(x.pluriel)) || fichiers.find((x) => n === normaliser(x.nom));
   return (e && e.nom) || Object.keys(PAGES).find((p) => normaliser(p) === n)
@@ -74,7 +75,6 @@ function noterReglages(page, reglages, defauts) {
 /** Filtres, recherche et tri d'une liste, tels qu'ils s'écrivent dans l'adresse (vide : liste d'origine). */
 function requeteListe(nom) {
   const m = etat.memo[nom], defauts = filtresAdresse(nom), p = new URLSearchParams();
-  if (etat.entites[nom].champs.some((c) => c.col === "circuit")) defauts.circuit = "approvisionnement";
   const cles = [...new Set([...Object.keys(defauts), ...Object.keys(m.filtres)])];
   const change = cles.some((k) => String(defauts[k] ?? "") !== String(m.filtres[k] ?? ""));
   if (!change && !m.q.trim() && !m.tri && !m.etape) return "";

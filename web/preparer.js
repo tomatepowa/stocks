@@ -1,36 +1,87 @@
-// Préparer un bon depuis le stock (#preparer?type=…) : sortie vers un service, transfert, retour fournisseur, destruction.
+// Préparer un bon depuis le stock (#preparer?type=…) : sortie vers un service, transfert, changement d'emplacement, retour
+// fournisseur, destruction (retour de service et inventaire : compter.js). `&bon=SOR000003` : ajouter à ce bon du jour.
 // Une ligne par article : les lots qui périment en premier sont pris d'office, on les change si on en sert d'autres. Tout
 // est enregistré d'un coup sous un seul numéro (POST /api/bon).
 // Retour fournisseur : une réception ou une commande entière (#preparer?type=retour_fournisseur&reception=REC000012, ou
 // &commande=CDE000022) remplit le bon avec ce qui en reste en stock ; chaque ligne désigne alors celle qu'elle renvoie.
 "use strict";
 
+/** Demandé seulement si le magasin d'arrivée garde le stock de plusieurs établissements. */
+const PROPRIETAIRE = ["proprietaire_destination_id", "etablissement", "Pour le compte de"];
+
 /** Ce que demande chaque type de bon : titre, bouton, en-tête (* : obligatoire). */
 const PREPARATIONS = {
   sortie: { titre: "Sortie vers un service", verbe: "Délivrer", champs: [["uf_id", "uf", "Service (UF) *"], ["sejour", "", "Séjour ou IPP"], ["prescripteur", "", "Prescripteur"], ["motif", "", "Motif"]] },
-  transfert: { titre: "Transfert entre magasins", verbe: "Transférer", champs: [["magasin_destination_id", "magasin", "Vers *"], ["motif", "", "Motif"]] },
+  transfert: { titre: "Transfert entre magasins", verbe: "Transférer", champs: [["magasin_destination_id", "magasin", "Vers *"], PROPRIETAIRE, ["motif", "", "Motif"]] },
+  deplacement: { titre: "Changement d'emplacement", verbe: "Déplacer", champs: [["emplacement_destination_id", "emplacement", "Vers l'emplacement *"], ["motif", "", "Motif"]] },
   retour_fournisseur: { titre: "Retour au fournisseur", verbe: "Renvoyer", champs: [["fournisseur_id", "fournisseur", "Fournisseur *"], ["motif", "", "Motif"]] },
   destruction: { titre: "Destruction", verbe: "Détruire", champs: [["motif", "", "Motif *"]] },
 };
 
+/** Bon du jour à compléter : son numéro et ce qu'il impose (relu ici : un n° de séjour n'a rien à faire dans l'adresse). */
+async function bonACompleter(p) {
+  if (!p.get("bon")) return null;
+  const b = await api(`/api/e/bon/${encodeURIComponent(p.get("bon"))}`);
+  const derniere = (await api(`/api/e/mouvement?bon_id=${b.id}&limit=1`))[0] || {};
+  return { id: b.id, code: b.code, valeurs: { depuis: b.magasin_id, uf_id: b.uf_id, sejour: b.sejour, fournisseur_id: b.fournisseur_id,
+    magasin_destination_id: b.magasin_destination_id || b.magasin_id, prescripteur: derniere.prescripteur, motif: derniere.motif } };
+}
+
+/** En-tête d'un bon : ses champs, avec leurs valeurs de départ. */
+async function champsBon(t, valeurs) {
+  let html = "";
+  for (const [col, cible, lib] of t.champs) {
+    html += `<label class="filtre"${col === PROPRIETAIRE[0] ? " hidden" : ""}><span>${lib}</span>${cible ? await comboHtml(col, cible, valeurs[col] || "", { placeholder: col === PROPRIETAIRE[0] ? "Établissement habituel" : "Choisir…" })
+      : `<input type="text" name="${col}" autocomplete="off" value="${esc(valeurs[col] || "")}">`}</label>`;
+  }
+  return html;
+}
+
+/** Bon à compléter : son destinataire ne change pas. */
+function figerDestinataire(form) {
+  if (!form._bon) return;
+  for (const col of ["uf_id", "sejour", "fournisseur_id", ...(form._type === "transfert" ? ["magasin_destination_id"] : [])]) {
+    const el = form.elements[col];
+    if (el) (el.type === "hidden" ? $(".combo-texte", el.parentElement) : el).disabled = true;
+  }
+}
+
+async function suivreProprietaire(form) {
+  const el = form.elements[PROPRIETAIRE[0]], magasin = form.elements.magasin_destination_id && form.elements.magasin_destination_id.value;
+  if (!el) return;
+  const admis = magasin ? await api(`/api/e/etablissement?actif=true&_admis_magasin=${magasin}`) : [];
+  el.closest(".filtre").hidden = admis.length < 2;
+  if (!admis.some((e) => String(e.id) === el.value)) remplirCombo(PROPRIETAIRE[0], "", "", form);
+}
+
+/** Article à garder au froid rangé ailleurs qu'au frigo, ou l'inverse : simple alerte, la saisie reste possible. */
+async function alerteConservation(a, magasin) {
+  if (!magasin || parametre("alerte_conservation", "oui") !== "oui") return "";
+  const m = await api(`/api/e/magasin/${magasin}`);
+  if (m.type !== "pui") return "";
+  const froid = !!roleMagasin(m.role)?.refrigere;
+  const garde = { refrigere: "au réfrigérateur", congele: "congelé" }[a.conservation];
+  return garde && !froid ? `À garder ${garde} : ${m.code} n'est pas un frigo` : !garde && froid ? `À température ambiante : ${m.code} est un frigo` : "";
+}
+
 async function pagePreparer() {
   etat.modifie = false;
-  const p = new URLSearchParams(etat.hash.split("?")[1] || ""), type = PREPARATIONS[p.get("type")] ? p.get("type") : "sortie", t = PREPARATIONS[type], l = etat.lieu;
+  const p = new URLSearchParams(etat.hash.split("?")[1] || ""), l = etat.lieu;
+  const type = PREPARATIONS[p.get("type")] || COMPTAGES[p.get("type")] ? p.get("type") : "sortie", t = PREPARATIONS[type];
   marquerMenu("preparer", BONS[type][0]);
+  if (l && COMPTAGES[type]) { await pageCompter(type, p); return; }
   if (!l) { $("#page").innerHTML = `<p class="vide">Aucun magasin : créez d'abord la <a href="#plan">structure</a>.</p>`; return; }
-  let champs = "";
-  for (const [col, cible, lib] of t.champs) {
-    champs += `<label class="filtre"><span>${lib}</span>${cible ? await comboHtml(col, cible, p.get(col) || "", { placeholder: "Choisir…" }) : `<input type="text" name="${col}" autocomplete="off">`}</label>`;
-  }
-  if (type === "retour_fournisseur") {
+  const bon = await bonACompleter(p), valeurs = { depuis: type === "deplacement" ? l.id : "", ...Object.fromEntries(p), ...(bon ? bon.valeurs : {}) };
+  let champs = await champsBon(t, valeurs);
+  if (type === "retour_fournisseur" && !bon) {
     for (const [cible, lib] of [["reception", "Toute une réception"], ["commande", "ou toute une commande"]]) {
       champs += `<label class="filtre"><span>${lib}</span>${await comboHtml(`origine_${cible}`, cible, "", { placeholder: "N° ou fournisseur…" })}</label>`;
     }
   }
   $("#page").innerHTML = `
-    <div class="tete-liste"><h1>${t.titre}</h1><span class="compte">${esc(l.nom)} · plusieurs articles, un seul bon</span></div>
+    <div class="tete-liste"><h1>${t.titre}</h1><span class="compte">${bon ? `À ajouter au bon ${esc(bon.code)}` : `${esc(l.nom)} · plusieurs articles, un seul bon`}</span></div>
     <form id="pb-form" class="pb" novalidate autocomplete="off">
-      <div class="ligne-champs ac-tete"><label class="filtre"><span title="Vide : tous les magasins de ce lieu (réserve, frigo, coffre…)">Depuis</span>${await comboHtml("depuis", "magasin", p.get("depuis") || "", { placeholder: "Tous les magasins du lieu" })}</label>${champs}</div>
+      <div class="ligne-champs ac-tete"><label class="filtre"><span title="Vide : tous les magasins de ce lieu (réserve, frigo, coffre…)">Depuis</span>${await comboHtml("depuis", "magasin", valeurs.depuis || "", { placeholder: "Tous les magasins du lieu" })}</label>${champs}</div>
       <div id="pb-propositions" class="rc-commandes" hidden></div>
       <div class="scan-barre"><label for="pb-scan">Scanner</label><input type="text" id="pb-scan" placeholder="Code-barres ou DataMatrix — Entrée ; le lot scanné est celui qui sort" autocomplete="off"><span class="scan-message"></span></div>
       <div class="tableau"><table class="rc-lignes pb-lignes"><thead><tr><th>Article</th><th>Disponible</th><th>Quantité</th><th>Lots pris</th><th></th></tr></thead><tbody></tbody>
@@ -38,15 +89,23 @@ async function pagePreparer() {
       <div class="actions"><button type="submit" class="principal" id="pb-valider">${t.verbe}</button><span id="pb-message"></span></div>
     </form><div id="pb-resultat"></div>`;
   const form = $("#pb-form");
-  form._type = type;
+  Object.assign(form, { _type: type, _bon: bon });
   form._perimes = p.get("perimes") === "oui";
   const deChez = () => ({ _lieu: l.id, ...(form.elements.fournisseur_id.value ? { fournisseur_id: form.elements.fournisseur_id.value } : {}) });
-  const contexte = { reception: deChez, commande: () => ({ ...deChez(), _recue: "oui" }), uf: () => ({ actif: "true", _admis_magasin: l.id }), magasin: () => ({ actif: "true" }), fournisseur: () => ({ actif: "true" }) };
+  const contexte = { reception: deChez, commande: () => ({ ...deChez(), _recue: "oui" }), uf: () => ({ actif: "true", _admis_magasin: l.id }), magasin: () => ({ actif: "true" }), fournisseur: () => ({ actif: "true" }),
+    etablissement: () => ({ actif: "true", _admis_magasin: form.elements.magasin_destination_id.value }),
+    emplacement: () => ({ actif: "true", ...(form.elements.depuis.value ? { magasin_id: form.elements.depuis.value } : {}) }) };
   for (const div of $$(".ac-tete .combo", form)) {
     activerCombo(div, contexte[div.dataset.cible], async (id) => {
       if (div.dataset.col.startsWith("origine_")) { if (id) await chargerOrigine(form, div.dataset.cible, id); else retirerOrigine(form); return; }
       // Autre fournisseur : on ne lui renvoie pas ce qu'un autre a livré.
       if (div.dataset.col === "fournisseur_id" && form._origine && String(form._origine.fournisseur_id) !== id) await retirerOrigine(form);
+      // Un emplacement n'a de sens que dans son magasin.
+      if (type === "deplacement" && div.dataset.col === "depuis") remplirCombo("emplacement_destination_id", "", "", form);
+      if (div.dataset.col === "emplacement_destination_id" && id) {
+        const m = (await api(`/api/e/emplacement/${id}`)).magasin_id;
+        remplirCombo("depuis", m, await etiquette("magasin", m), form);
+      }
       await suivreDestinataire(form);
       for (const tr of $$("tbody tr", form)) if (tr._p) await chargerStockBon(form, tr);
       majBon(form);
@@ -57,6 +116,7 @@ async function pagePreparer() {
   form.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && ev.target.matches("input")) ev.preventDefault(); });
   form.addEventListener("submit", (ev) => { ev.preventDefault(); enregistrerBon(form); });
   activerScanBon(form);
+  figerDestinataire(form);
   await suivreDestinataire(form);
   for (const cible of ["reception", "commande"]) if (type === "retour_fournisseur" && p.get(cible)) { await chargerOrigine(form, cible, p.get(cible)); return; }
   const article = p.get("article") && (await api(`/api/e/article/${encodeURIComponent(p.get("article"))}`).catch(() => null));
@@ -71,6 +131,7 @@ async function pagePreparer() {
 /** À qui ira la marchandise : son propre stock est pris en premier (PUI qui garde celui de plusieurs établissements). */
 async function suivreDestinataire(form) {
   const el = ["uf_id", "magasin_destination_id"].map((k) => form.elements[k]).find((x) => x && x.value);
+  await suivreProprietaire(form);
   form._etab = el ? (await api(`/api/e/${el.name === "uf_id" ? "uf" : "magasin"}/${el.value}`)).etablissement_id : null;
 }
 
@@ -242,7 +303,9 @@ async function chargerStockBon(form, tr) {
   let lignes = await api(`/api/e/stock?${new URLSearchParams({ article_id: tr._p.article.id, limit: "1000", ...(depuis ? { magasin_id: depuis } : recues ? {} : { _lieu: etat.lieu.id }) })}`);
   if (recues) lignes = limiterAuRecu(recues, lignes);
   const autre = (l) => (form._etab && l.proprietaire_id !== form._etab ? 1 : 0);
-  tr._p.stock = lignes.filter((l) => Number(l.quantite) > 0 && String(l.magasin_id) !== vers)
+  const rayon = form.elements.emplacement_destination_id && form.elements.emplacement_destination_id.value;
+  tr._p.froid = form._type === "transfert" ? await alerteConservation(tr._p.article, vers) : "";
+  tr._p.stock = lignes.filter((l) => Number(l.quantite) > 0 && (form._type !== "transfert" || String(l.magasin_id) !== vers) && (!rayon || String(l.emplacement_id) !== rayon))
     .sort((a, b) => autre(a) - autre(b) || (a.peremption || "9999").localeCompare(b.peremption || "9999") || a.id - b.id);
 }
 
@@ -292,6 +355,7 @@ function majBon(form) {
     } else {
       const serie = stock.some((l) => l.numero_serie);
       $(".pb-lots", tr).innerHTML = prises.map((x) => `<div>${prises.length > 1 ? `<b>${nf.format(x.q)}</b> × ` : ""}${nomLot(x.l)}</div>`).join("")
+        + (tr._p.froid ? `<div class="pb-manque">${esc(tr._p.froid)}</div>` : "")
         + (manque > 0 ? `<div class="pb-manque">${serie ? "Choisissez les n° de série" : `Il manque ${enUnites(manque, esc(article.unite_stock))}`}</div>` : "")
         + (stock.length > 1 || serie || (stock.length && manque > 0) ? `<button type="button" class="petit discret">Choisir les lots</button>` : "");
       const b = $(".pb-lots button", tr);
@@ -323,6 +387,7 @@ function activerScanBon(form) {
       const lots = new Map(repartirBon(form, tr).prises.map((x) => [x.l.id, x.q])), q = (lots.get(l.id) || 0) + n;
       if (q > Number(l.quantite)) { dire(`${a.code} : il n'y a que ${nf.format(Number(l.quantite))} du lot ${l.lot || l.numero_serie}.`, "erreur"); return; }
       tr._p.lots = lots.set(l.id, q);
+      if (lu.gs1) (tr._p.iud ??= new Map()).set(l.id, lu.gs1);  // identifiant lu sur le dispositif, suivi jusqu'au patient
     } else {
       const avant = quantiteBon(tr);
       tr._p.lots = null;
@@ -347,7 +412,8 @@ async function enregistrerBon(form) {
     if (manque > 0) { tr.scrollIntoView({ block: "center" }); return dire(`${tr._p.article.designation} : quantité non couverte par le stock`); }
     for (const { l, q, recue } of tr._p.recues ? partagerRecu(tr._p.recues, prises) : prises) {
       lignes.push({ article_id: l.article_id, magasin_source_id: l.magasin_id, emplacement_source_id: l.emplacement_id, proprietaire_id: l.proprietaire_id,
-        lot: l.lot, numero_serie: l.numero_serie, peremption: l.peremption,
+        lot: l.lot, numero_serie: l.numero_serie, peremption: l.peremption, iud: tr._p.iud && tr._p.iud.get(l.id),
+        ...(form._type === "deplacement" ? { magasin_destination_id: l.magasin_id } : {}),
         ...(recue ? { retour_de_id: recue.id, commande_ligne_id: remplacement ? recue.commande_ligne_id : null } : {}),
         ...(k.value && Number.isInteger(+(q / coef).toFixed(6)) ? { conditionnement_id: Number(k.value), nombre: Math.round(q / coef) } : { quantite: q }) });
       de.push(tr);
@@ -355,29 +421,38 @@ async function enregistrerBon(form) {
   }
   if (!lignes.length) return dire("Indiquez au moins un article et sa quantité.");
   if (form._type === "destruction" && !(await demander(`Détruire ${pluriel(lignes.length, "lot")} ?\nLe stock est retiré définitivement.`, "Détruire"))) return undefined;
-  const corps = { type: form._type, lignes };
-  for (const [col, cible] of t.champs) corps[col] = cible ? Number(form.elements[col].value) : form.elements[col].value;
-  $("#pb-valider").disabled = true;
-  try {
-    const faits = await api("/api/bon", { method: "POST", body: JSON.stringify(corps) }), bon = faits[0]._bon;
-    etat.nav.cle = null;
-    zone.innerHTML = "";
-    $("#pb-resultat").innerHTML = `<div class="prix-connus"><div class="prix-connus-tete"><strong>Bon <a href="#bon/${esc(bon)}">${esc(bon)}</a> enregistré</strong><span class="compte">${pluriel(faits.length, "ligne")}</span></div></div>`;
+  return envoyerBon(form, t, lignes, de, async () => {
     if (form._origine) {
       form._origine = null;
       for (const c of ["fournisseur_id", "origine_reception", "origine_commande"]) remplirCombo(c, "", "", form);
     }
     viderBon(form);
-    // Bon suivant : le séjour et le prescripteur ne se reportent pas d'un patient à l'autre.
-    for (const c of ["sejour", "prescripteur"]) if (form.elements[c]) form.elements[c].value = "";
     await ajouterLigneBon(form);
     majBon(form);
     await dessinerPropositions(form);
+  });
+}
+
+/** Enregistre un bon : `de` donne la ligne à l'écran de chaque ligne envoyée, `vider` prépare le bon suivant. */
+async function envoyerBon(form, t, lignes, de, vider) {
+  const zone = $("#pb-message"), corps = { type: form._type, lignes };
+  if (form._bon) corps.bon_id = form._bon.id;
+  for (const [col, cible] of t.champs) { const v = form.elements[col].value; corps[col] = cible && v ? Number(v) : v; }
+  $("#pb-valider").disabled = true;
+  try {
+    const faits = await api("/api/bon", { method: "POST", body: JSON.stringify(corps) }), bon = faits[0]._bon;
+    etat.nav.cle = null;
+    etat.modifie = false;
+    if (form._bon) { location.hash = `#bon/${bon}`; return; }
+    zone.innerHTML = "";
+    $("#pb-resultat").innerHTML = `<div class="prix-connus"><div class="prix-connus-tete"><strong>Bon <a href="#bon/${esc(bon)}">${esc(bon)}</a> enregistré</strong><span class="compte">${pluriel(faits.length, "ligne")}</span></div></div>`;
+    // Bon suivant : le séjour et le prescripteur ne se reportent pas d'un patient à l'autre.
+    for (const c of ["sejour", "prescripteur"]) if (form.elements[c]) form.elements[c].value = "";
+    await vider();
   } catch (err) {
     const n = Number((/^Ligne (\d+)/.exec(err.message) || [])[1]);
     if (n && de[n - 1]) { de[n - 1].classList.add("rc-erreur"); de[n - 1].scrollIntoView({ block: "center" }); }
-    dire(err.message);
+    zone.innerHTML = `<span class="message erreur">${esc(err.message)}</span>`;
   }
   $("#pb-valider").disabled = false;
-  return undefined;
 }

@@ -205,8 +205,7 @@ fn colonnes_derivees(e: &Entite) -> String {
 /// `~col` : la valeur, ou vide (ex. : familles d'un référentiel et familles communes).
 /// `_utilisable_par` (articles) : articles des référentiels qu'utilise l'établissement.
 /// `_reception` (magasins) : magasins pouvant recevoir cet article d'un fournisseur.
-/// `_avec_stock` (magasins) : magasins ayant cet article en stock ; `_en_stock` (articles) : articles en
-/// stock dans ce magasin.
+/// `_en_stock` (articles) : articles en stock dans ce magasin.
 /// `_lieu` : lignes d'une pharmacie ou d'un économat (magasins commandés ensemble) ; `_attendue`, `_peremption`,
 /// `_rupture`, `_a_remplir`, `_depuis` : travail en attente (accueil).
 /// En-tête `X-Total` : nombre de lignes sans la limite (`limit=0` : seulement ce nombre).
@@ -238,15 +237,11 @@ pub async fn lister(
     for (k, v) in &params {
         let filtre_special = match (k.as_str(), e.table) {
             ("_reception", "magasin") => Some("magasin_peut_recevoir(t.id, $::text::bigint)"),
-            ("_avec_stock", "magasin") => Some(
-                "exists (select 1 from stock s where s.magasin_id = t.id and s.article_id = $::text::bigint and s.quantite > 0)",
-            ),
             // Magasins qui reçoivent des fournisseurs (livraison d'une commande).
             ("_livrable", "magasin") => Some("(t.type <> 'service' and (t.magasin_source_id is null or t.reception_directe) and $::text <> '')"),
             // Établissements dont ce magasin peut garder le stock ; UF qu'il peut servir.
             ("_admis_magasin", "etablissement") => Some("proprietaire_admis($::text::bigint, t.id)"),
             ("_admis_magasin", "uf") => Some("proprietaire_admis($::text::bigint, t.etablissement_id)"),
-            ("_utilise_article", "etablissement") => Some("article_utilisable($::text::bigint, t.id)"),
             ("_en_stock", "article") => Some(
                 "exists (select 1 from stock s where s.article_id = t.id and s.magasin_id = $::text::bigint and s.quantite > 0)",
             ),
@@ -260,10 +255,6 @@ pub async fn lister(
             ("_lieu", "bon") => Some(
                 "exists (select 1 from magasins_commandes_ensemble($::text::bigint) x(id)
                           where x.id in (t.magasin_id, t.magasin_destination_id))",
-            ),
-            // Bons du jour où ajouter une ligne de ce type.
-            ("_ajoutable", "bon") => Some(
-                "(t.le::date = current_date and t.type = case when $::text like 'inventaire%' then 'inventaire' else $::text end)",
             ),
             ("_lieu", "mouvement") => Some(
                 "exists (select 1 from magasins_commandes_ensemble($::text::bigint) x(id)

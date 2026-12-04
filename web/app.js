@@ -288,26 +288,6 @@ function contexteFormulaire(form, c, source = etat.courant) {
     const magasin = ["magasin_id", "magasin_source_id", "magasin_destination_id"].map((k) => form.elements[k]).find((el) => el && el.value);
     if (magasin) p._utilisable_magasin = magasin.value;
   }
-  // Mouvement : on ne propose que ce qui a un sens pour le type choisi.
-  if (source.nom === "mouvement" && form.elements.type) {
-    const type = form.elements.type.value;
-    const val = (k) => (form.elements[k] ? form.elements[k].value : "");
-    const depuisStock = ["transfert", "deplacement", "sortie", "retour_fournisseur", "destruction", "inventaire_moins"].includes(type);
-    // Réception : seulement les magasins pouvant recevoir cet article d'un fournisseur (tête de chaîne,
-    // bon type, coffre pour un stupéfiant).
-    if (c.col === "magasin_destination_id" && type === "reception" && val("article_id")) p._reception = val("article_id");
-    // Sorties, transferts… : seulement les magasins ayant l'article en stock, et inversement.
-    if (c.col === "bon_id") p._ajoutable = type;
-    if (c.col === "magasin_source_id" && depuisStock && val("article_id")) p._avec_stock = val("article_id");
-    if (c.col === "article_id" && depuisStock && val("magasin_source_id")) p._en_stock = val("magasin_source_id");
-    // UF : celles que le magasin peut servir (une PUI centrale sert les UF des établissements desservis).
-    const magasin = depuisStock ? val("magasin_source_id") : val("magasin_destination_id");
-    if (c.col === "uf_id" && magasin) { delete p.etablissement_id; delete p["~etablissement_id"]; p._admis_magasin = magasin; }
-    // Propriétaires : établissements dont le magasin garde le stock, et qui utilisent l'article.
-    if (c.col === "proprietaire_id" && val("magasin_source_id")) p._admis_magasin = val("magasin_source_id");
-    if (c.col === "proprietaire_destination_id" && val("magasin_destination_id")) p._admis_magasin = val("magasin_destination_id");
-    if (c.col.startsWith("proprietaire") && val("article_id")) p._utilise_article = val("article_id");
-  }
   if (cible.champs.some((x) => x.col === "actif")) p.actif = "true";
   return p;
 }
@@ -390,15 +370,16 @@ const OUTILS = {
   cessions: ["Cessions entre établissements", "⇄", "Transferts à facturer, valorisés au PUMP du cédant."],
   admin_pui: ["Administration de la PUI", "℞", "Contrôle des stupéfiants, magasins sécurisés, écarts."],
   import: ["Import de catalogues", "⇪", "Fichiers des centrales, colonne par colonne."],
-  attendues: ["Livraisons attendues", "◷", "Commandes validées qui restent à livrer.", "#commande?etape=Recevoir&_attendue=oui"],
+  attendues: ["Commandes à recevoir", "◷", "Commandes validées qui restent à livrer.", "#commande?etape=Recevoir&_attendue=oui"],
   retour_fournisseur: ["Retour au fournisseur", "↩", "Renvoyer un produit livré.", "#preparer?type=retour_fournisseur"],
   transfert: ["Transfert entre magasins", "⇆", "Réserve, frigo, armoires, autres sites.", "#preparer?type=transfert"],
+  deplacement: ["Changement d'emplacement", "↔", "Ranger ailleurs dans le même magasin.", "#preparer?type=deplacement"],
+  inventaire: ["Inventaire", "☑", "Compter un magasin ; les écarts corrigent le stock.", "#preparer?type=inventaire"],
   destruction: ["Destruction", "✕", "Périmés, casse.", "#preparer?type=destruction"],
   sortie: ["Sortie vers un service", "→", "Délivrer à une UF, au besoin pour un séjour.", "#preparer?type=sortie"],
-  retour_service: ["Retour d'un service", "←", "Reprendre ce qu'une UF renvoie.", "#mouvement/nouveau?etape=Distribuer&type=retour_service"],
+  retour_service: ["Retour d'un service", "←", "Reprendre ce qu'une UF renvoie.", "#preparer?type=retour_service"],
   armoires: ["Armoires à remplir", "▥", "Articles sous leur seuil dans les services.", "#article_magasin?etape=Distribuer&_lieu=&_a_remplir=lieu"],
-  bons_sortie: ["Bons de sortie", "▭", "Délivrances aux services, par numéro.", "#bon?etape=Distribuer&type=sortie"],
-  distributions: ["Sorties et retours", "≡", "Historique de la distribution.", "#mouvement?etape=Distribuer&circuit=distribution"],
+  distributions: ["Sorties et retours", "≡", "Tout ce qui a été délivré ou repris, avec son bon.", "#mouvement?etape=Distribuer&circuit=distribution"],
 };
 const entreeOutil = (nom) => ({ nom, pluriel: OUTILS[nom][0], outil: true, lien: OUTILS[nom][3] });
 const lienEntree = (e) => esc(e.lien || `#${e.nom}`);
@@ -454,7 +435,7 @@ function fermerPanneau() {
 /** Étape en cours : celle du lien suivi, sinon celle où la page est rangée. */
 function marquerMenu(nom, etape) {
   etat.nomCourant = nom;
-  const g = etape || (HORS_MENU.has(nom) && nom !== "commande_ligne" && "Référentiels") || (nom && ([...(etat.groupes || [])].find(([, l]) => l.some((e) => e.nom === nom)) || [])[0]);
+  const g = etape || (HORS_MENU.has(nom) && !["commande_ligne", "bon"].includes(nom) && "Référentiels") || (nom && ([...(etat.groupes || [])].find(([, l]) => l.some((e) => e.nom === nom)) || [])[0]);
   for (const b of $$("#espaces button")) b.classList.toggle("actif", !!g && b.dataset.groupe === g);
 }
 
@@ -572,6 +553,7 @@ function router(demandee = lireAdresse()) {
   etat.sectionAGarder = new URLSearchParams(requete || "").get("section") || (garder ? (etat.sectionVue || {})[nom] : null);
   // Une commande se prépare depuis les catalogues, pas sur une fiche vide.
   if (nom === "commande" && id === "nouveau") { poserAdresse(`#achats${requete ? `?${requete}` : ""}`); router(); return; }
+  if (nom === "mouvement" && id) { ouvrirLigneStock(id); return; }
   if (!nom) { marquerMenu(null); pageAccueil(); return; }
   if (PAGES[nom]) {
     marquerMenu(nom);
@@ -659,8 +641,6 @@ function ongletsCircuit(e, m) {
 
 async function pageListe() {
   const e = etat.courant, m = memo(e);
-  // Les mouvements s'ouvrent sur le circuit d'approvisionnement.
-  if (!m.vu && e.champs.some((x) => x.col === "circuit")) { m.vu = true; m.filtres.circuit ??= "approvisionnement"; }
   etat.fiche = null;
   const action = actionListe(e.nom, m.filtres);
   $("#page").innerHTML = `
@@ -674,8 +654,8 @@ async function pageListe() {
       <span class="espace"></span>
       ${e.nom === "stock" ? choixDuree() : ""}
       ${action ? `<a class="bouton principal" href="${action[1]}">${action[0]}</a>` : ""}
-      ${["mouvement", "reception"].includes(e.nom) ? `<a class="bouton" href="#receptionner" title="Plusieurs références d'un même bon de livraison">Réceptionner un colis</a>` : ""}
-      ${["reception", "bon"].includes(e.nom) ? "" : e.mode === "lecture" ? `<span class="compte">Calculé par la base</span>` : `<button type="button" class="${action ? "" : "principal"}" id="nouveau">Nouveau</button>`}
+      ${e.nom === "reception" ? `<a class="bouton" href="#receptionner" title="Plusieurs références d'un même bon de livraison">Réceptionner un colis</a>` : ""}
+      ${["reception", "bon", "mouvement"].includes(e.nom) ? "" : e.mode === "lecture" ? `<span class="compte">Calculé par la base</span>` : `<button type="button" class="${action ? "" : "principal"}" id="nouveau">Nouveau</button>`}
     </div>
     ${ongletsCircuit(e, m)}
     <div class="puces-filtres" id="puces-filtres"></div>
@@ -707,12 +687,6 @@ async function pageListe() {
   }
   if ($("#nouveau")) $("#nouveau").addEventListener("click", () => {
     const f = Object.fromEntries(Object.entries(m.filtres).filter(([k]) => !k.startsWith("_")));
-    // Un circuit n'est pas un champ saisi : il propose le type de mouvement le plus courant.
-    if (f.circuit) {
-      if (!f.type) f.type = { approvisionnement: "reception", distribution: "sortie" }[f.circuit];
-      delete f.circuit;
-      if (!f.type) delete f.type;
-    }
     const p = new URLSearchParams(f).toString();
     location.hash = `#${e.nom}/nouveau${p ? "?" + p : ""}`;
   });
@@ -751,7 +725,7 @@ async function chargerListe() {
 const FUSIONS = {
   bon: { type: ["fournisseur_id"], magasin_id: ["etablissement_id"], uf_id: ["magasin_destination_id"] },
   reception: { fournisseur_id: ["document"], magasin_id: ["etablissement_id"], le: ["montant"] },
-  mouvement: { type: ["reception_id", "bon_id", "etablissement_id"], code: ["le"], article_id: ["lot"], quantite: ["saisi_en"], magasin_source_id: ["proprietaire_id"], magasin_destination_id: ["proprietaire_destination_id"] },
+  mouvement: { numero: ["le"], type: ["etablissement_id"], article_id: ["lot"], quantite: ["saisi_en"], magasin_source_id: ["proprietaire_id"], magasin_destination_id: ["proprietaire_destination_id"] },
   stock: { magasin_id: ["emplacement_id"], etablissement_id: ["proprietaire_id"], lot: ["numero_serie", "peremption"] },
   magasin: { etablissement_id: ["pui_id"], type: ["role"] },
   article: { referentiel_id: ["famille_id"], code: ["ucd13"], designation: ["dci"], nature: ["liste"] },
@@ -1073,10 +1047,6 @@ async function pageFiche(id, valeursInitiales = {}) {
     if (ligne._adresse && !/^\d+$/.test(ligne._adresse)) poserAdresse(`#${e.nom}/${encodeURIComponent(ligne._adresse)}`);
     document.title = ligne._etiquette;
     noterRecent(e, ligne);
-  } else if (e.nom === "mouvement" && valeursInitiales.bon_id) {
-    try { valeursInitiales = await valeursDuBon(valeursInitiales); }
-    catch (err) { $("#page").innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; return; }
-    if (etat.hash !== adresse) return;
   }
   etat.fiche = ligne;
   const nouveau = !ligne;
@@ -1092,8 +1062,8 @@ async function pageFiche(id, valeursInitiales = {}) {
     <a class="bouton" href="#receptionner?article=${encodeURIComponent(article.code)}" title="Réceptionner cet article">Réceptionner</a>
     <a class="bouton" href="#preparer?type=sortie&article=${encodeURIComponent(article.code)}" title="Délivrer à un service (UF)">Délivrer</a>` : "";
   const mouvement = !nouveau && MOUVEMENT_RAPIDE.includes(e.nom) ? `${gestes}<details class="plus-actions mouvement-rapide">
-      <summary title="Saisir un mouvement pour cette fiche">${article ? "Autre mouvement" : "Mouvement"} ▾</summary><div class="menu-actions">
-      ${TYPES_RAPIDES.filter(([k]) => !article || !["reception", "sortie"].includes(k)).map(([k, l]) => `<button type="button" data-mouvement="${k}">${esc(l)}</button>`).join("")}</div></details>` : "";
+      <summary title="Préparer un bon à partir de cette fiche">${article ? "Autre bon" : "Nouveau bon"} ▾</summary><div class="menu-actions">
+      ${(article ? BONS_FICHE : ["sortie", ...BONS_FICHE]).map((t) => `<a class="bouton" href="${esc(lienBon(t, ligne, article))}">${esc((PREPARATIONS[t] || COMPTAGES[t]).titre)}</a>`).join("")}</div></details>` : "";
   const extra = mouvement + (nouveau ? "" : {
     article: `<button type="button" id="sources" title="Comparer et reprendre les données des centrales">Centrales</button>`,
     fournisseur: `<a class="bouton" href="#achats?fournisseur_id=${ligne && ligne.id}">Commander</a><a class="bouton" href="#tarifs?fournisseur_id=${ligne && ligne.id}" title="Tous ses prix, à mettre à jour ensemble">Tarifs</a>`,
@@ -1154,14 +1124,6 @@ async function pageFiche(id, valeursInitiales = {}) {
     }
   });
   if (e.nom === "article_fournisseur") afficherPrixConnus();
-  if (e.nom === "mouvement" && nouveau) {
-    form.addEventListener("change", (ev) => {
-      if (["type", "article_id", "magasin_source_id", "magasin_destination_id"].includes(ev.target.name)) aideMouvement();
-      else if (["conditionnement_id", "fournisseur_id"].includes(ev.target.name)) uniteMouvement(form);
-    });
-    aideMouvement();
-    activerScan(form);
-  }
   for (const div of $$(".combo", form)) {
     const c = e.champs.find((x) => x.col === div.dataset.col);
     activerCombo(div, () => contexteFormulaire(form, c));
@@ -1178,9 +1140,6 @@ async function pageFiche(id, valeursInitiales = {}) {
   }
   if (!nouveau && e.nom === "etablissement") $("#referencer").addEventListener("click", ouvrirReferencement);
   if (!nouveau && MOUVEMENT_RAPIDE.includes(e.nom)) {
-    for (const b of $$("[data-mouvement]")) {
-      b.addEventListener("click", () => { const d = b.closest("details"); if (d) d.open = false; ouvrirMouvementRapide(b.dataset.mouvement); });
-    }
     dessinerResumeStock();
   }
   if (e.nom === "article" && nouveau && form.elements.nature && form.elements.nature.value) valeursDuType(form);
@@ -1765,8 +1724,7 @@ async function enregistrer(ev) {
     oublierEtiquettes(e.nom);
     etat.nav.cle = null;  // le libellé ou les filtres de la liste latérale ont pu changer
     etat.modifie = false;
-    // Un mouvement saisi mène à son document numéroté (bon ou réception).
-    if (!etat.fiche) { location.hash = ligne.bon_id ? `#bon/${ligne.bon_id}` : ligne.reception_id ? `#reception/${ligne.reception_id}` : `#${e.nom}/${ligne.id}`; return; }
+    if (!etat.fiche) { location.hash = `#${e.nom}/${ligne.id}`; return; }
     await pageFiche(ligne.id);
     message("Fiche enregistrée.", "ok");
     setTimeout(() => { if ($("#message .ok")) message(""); }, 3000);
@@ -1858,231 +1816,20 @@ function remplirCombo(col, id, libelle, form = $("#formulaire")) {
   if (id) cacheEtiquettes.set(`${div.dataset.cible}/${id}`, libelle);
 }
 
-/** Champ « Lot » d'un mouvement.
- *  Départ d'un magasin (sortie, transfert…) : liste des seuls lots disponibles ; le choix remplit la
- *  péremption (verrouillée), le n° de série et l'emplacement.
- *  Entrée : saisie libre avec les lots connus de l'article ; un lot connu reprend sa péremption. */
-const DEPUIS_STOCK = ["transfert", "deplacement", "sortie", "retour_fournisseur", "destruction", "inventaire_moins"];
-async function champLot(form) {
-  const el = form.elements.lot, per = form.elements.peremption;
-  if (!el || !per) return;
-  const div = el.closest(".champ");
-  const type = form.elements.type ? form.elements.type.value : "";
-  const article = form.elements.article_id ? form.elements.article_id.value : "";
-  let choix = $("select.choix-lot", div);
-  if (!choix) {
-    form._idLots = form._idLots || `lots-${Math.random().toString(36).slice(2)}`;
-    el.insertAdjacentHTML("afterend", `<select class="choix-lot" hidden></select><datalist id="${form._idLots}"></datalist>`);
-    choix = $("select.choix-lot", div);
-  }
-  const date = (v) => afficher({ genre: "date" }, v);
-  if (DEPUIS_STOCK.includes(type)) {
-    el.hidden = true;
-    choix.hidden = false;
-    per.readOnly = true;
-    per.title = "Péremption du lot choisi";
-    const source = form.elements.magasin_source_id ? form.elements.magasin_source_id.value : "";
-    if (!article || !source) {
-      choix.innerHTML = `<option value="">Choisissez d'abord l'article et le magasin de départ</option>`;
-      choix.disabled = true;
-      return;
-    }
-    const lignes = (await api(`/api/e/stock?article_id=${article}&magasin_id=${source}&limit=300`))
-      .sort((a, b) => (a.peremption || "9999").localeCompare(b.peremption || "9999"));
-    form._lignesLot = lignes;
-    choix.disabled = !lignes.length;
-    const plusieurs = new Set(lignes.map((l) => l.proprietaire_id)).size > 1 || lignes.some((l) => l.proprietaire_id !== l.etablissement_id);
-    const proprio = (l) => (plusieurs && l._l_proprietaire_id ? ` · à ${esc(decouper(l._l_proprietaire_id)[0])}` : "");
-    choix.innerHTML = `<option value="">${lignes.length ? "Choisir un lot disponible…" : "Aucun lot disponible dans ce magasin"}</option>`
-      + lignes.map((l, i) => `<option value="${i}" class="${classePeremption(l.peremption)}">${etatPeremption(l.peremption) === "perime" ? "PÉRIMÉ · " : ""}${esc(l.lot || "sans lot")} · ${l.peremption ? `périme le ${date(l.peremption)}` : "sans péremption"}`
-        + ` · ${nf.format(Number(l.quantite))} disponible${Number(l.quantite) > 1 ? "s" : ""}${l.emplacement_id ? ` · ${esc(decouper(l._l_emplacement_id)[1])}` : ""}${proprio(l)}</option>`).join("");
-    const prop = form.elements.proprietaire_id ? form.elements.proprietaire_id.value : "";
-    const actuel = lignes.findIndex((l) => (l.lot || "") === el.value && (l.peremption || "") === per.value && (!prop || String(l.proprietaire_id) === prop));
-    choix.value = actuel >= 0 ? String(actuel) : "";
-    choix.onchange = () => {
-      const l = lignes[Number(choix.value)];
-      if (!l) { el.value = ""; per.value = ""; return; }
-      el.value = l.lot || "";
-      remplirCombo("proprietaire_id", l.proprietaire_id, l._l_proprietaire_id || "", form);
-      per.value = l.peremption || "";
-      if (form.elements.numero_serie) form.elements.numero_serie.value = l.numero_serie || "";
-      remplirCombo("emplacement_source_id", l.emplacement_id, l._l_emplacement_id || "", form);
-      form.elements.quantite.max = l.quantite;
-      form.dispatchEvent(new Event("input"));
-    };
-  } else {
-    el.hidden = false;
-    choix.hidden = true;
-    el.setAttribute("list", form._idLots);
-    el.setAttribute("autocomplete", "off");
-    form._lots = article ? await api(`/api/e/lot?article_id=${article}&limit=500`) : [];
-    $(`#${form._idLots}`).innerHTML = form._lots.map((l) => `<option value="${esc(l.lot)}">${l.peremption ? `périme le ${date(l.peremption)}` : ""}${l.gtin ? ` · GTIN ${esc(l.gtin)}` : ""}</option>`).join("");
-    const reprendre = () => {
-      const memes = form._lots.filter((x) => x.lot === el.value.trim());
-      // Même n° chez deux fabricants : on ne devine pas, la saisie reste libre (GTIN ou péremption).
-      const l = memes.length === 1 ? memes[0] : null;
-      if (l && l.gtin && form.elements.gtin && !form.elements.gtin.value) form.elements.gtin.value = l.gtin;
-      if (l && l.peremption) {
-        per.value = l.peremption;
-        per.readOnly = true;
-        per.title = `Lot connu : il périme le ${date(l.peremption)}`;
-      } else {
-        per.readOnly = false;
-        per.title = "";
-      }
-    };
-    el.oninput = reprendre;
-    reprendre();
-  }
-}
-
-/** Nouveau mouvement. Avec un départ : stock disponible de l'article dans ce magasin, du premier au
- *  dernier périmé, avec « Prendre ce lot » (emplacement, lot, série, péremption). Avec une arrivée :
- *  emplacement principal de l'article dans ce magasin, proposé s'il n'est pas déjà choisi. */
-/** Conservation : un article réfrigéré ou congelé qui n'entre pas dans un frigo de pharmacie, ou un
- *  article à température ambiante qui y entre. Simple alerte : la saisie reste possible. */
-async function alerteConservation(form, article, destination) {
-  let el = $(".alerte-conservation", form.parentElement);
-  if (!el) {
-    form.insertAdjacentHTML("beforebegin", `<p class="message attention alerte-conservation" hidden></p>`);
-    el = $(".alerte-conservation", form.parentElement);
-  }
-  el.hidden = true;
-  if (!article || !destination || parametre("alerte_conservation", "oui") !== "oui") return;
-  const [a, m] = await Promise.all([api(`/api/e/article/${article}`), api(`/api/e/magasin/${destination}`)]);
-  if (m.type !== "pui") return;
-  const froid = !!roleMagasin(m.role)?.refrigere;
-  const garde = { refrigere: "au réfrigérateur (entre +2 et +8 °C)", congele: "congelé" }[a.conservation];
-  if (garde && !froid) el.textContent = `Cet article se conserve ${garde} : ${m.code} n'est pas un frigo.`;
-  else if (!garde && froid) el.textContent = `Cet article se conserve à température ambiante : vous le rangez dans un frigo (${m.code}).`;
-  else return;
-  el.hidden = false;
-}
-
-/** Conditionnement choisi, sinon celui qui s'appliquera (fournisseur, établissement, article), et total en unités de stock. */
-async function uniteMouvement(form) {
-  const article = form.elements.article_id.value;
-  if (!form.elements.nombre) return;
-  if (!article) { form._unites = null; direUnites(form); return; }
-  const tour = (form._tourUnites = (form._tourUnites || 0) + 1);
-  const mag = form.elements.magasin_destination_id && form.elements.magasin_destination_id.value || form.elements.magasin_source_id && form.elements.magasin_source_id.value;
-  const etab = mag ? (await api(`/api/e/magasin/${mag}`).catch(() => ({}))).etablissement_id : null;
-  const a = await articleDuSite(article, etab);
-  const type = form.elements.type ? form.elements.type.value : "";
-  const delivrance = ["sortie", "retour_service"].includes(type);
-  let cond = form.elements.conditionnement_id && form.elements.conditionnement_id.value;
-  const fournisseur = form.elements.fournisseur_id && form.elements.fournisseur_id.value;
-  if (!cond && fournisseur && !delivrance) {
-    const prix = await api(`/api/e/article_fournisseur?article_id=${article}&fournisseur_id=${fournisseur}&actif=true&limit=20`);
-    const p = prix.filter((x) => x.conditionnement_id && (!x.etablissement_id || x.etablissement_id === etab))
-      .sort((x, y) => (x.etablissement_id ? 0 : 1) - (y.etablissement_id ? 0 : 1) || x.rang - y.rang)[0];
-    if (p) cond = p.conditionnement_id;
-  }
-  cond = cond || (delivrance ? a.conditionnement_delivrance_id : a.conditionnement_achat_id);
-  const k = cond ? await api(`/api/e/conditionnement/${cond}`).catch(() => null) : null;
-  if (form._tourUnites !== tour) return;  // un autre choix a été fait entre-temps
-  const us = a.unite_stock || "unité";
-  form.elements.nombre.placeholder = k ? `${k.libelle} (= ${nf.format(Number(k.quantite))} × ${us})` : "aucun conditionnement par défaut";
-  if (form.elements.prix_achat) form.elements.prix_achat.placeholder = k ? `€ HT par ${k.libelle.toLowerCase()}` : "";
-  if (form.elements.quantite) form.elements.quantite.placeholder = `en ${us}`;
-  form._unites = { unite: us, contenu: k ? Number(k.quantite) : null };
-  if (!form._direUnites) {
-    form._direUnites = true;
-    form.addEventListener("input", () => direUnites(form));
-  }
-  direUnites(form);
-}
-
-/** Sous la quantité et le nombre de conditionnements saisis : ce que cela fait en unités de stock. */
-function direUnites(form) {
-  const u = form._unites;
-  for (const [col, coef] of [["quantite", 1], ["nombre", u && u.contenu]]) {
-    const el = form.elements[col], div = el && el.closest(".champ");
-    if (!div) continue;
-    if (!$(".soit", div)) div.insertAdjacentHTML("beforeend", `<div class="soit"></div>`);
-    const n = Number(el.value.replace(",", "."));
-    $(".soit", div).textContent = u && coef && n ? `= ${enUnites(n * coef, u.unite)}` : "";
-  }
-}
-
-async function aideMouvement(form = $("#formulaire")) {
-  // Un emplacement n'a de sens que dans son magasin : changer de magasin vide celui qui n'en est pas
-  // (l'emplacement habituel du nouveau magasin est ensuite proposé).
-  for (const [mag, emp] of [["magasin_source_id", "emplacement_source_id"], ["magasin_destination_id", "emplacement_destination_id"]]) {
-    const m = form.elements[mag], e = form.elements[emp];
-    if (!m || !e || !e.value) continue;
-    const lieu = await api(`/api/e/emplacement/${e.value}`).catch(() => null);
-    if (!lieu || String(lieu.magasin_id) !== m.value) remplirCombo(emp, "", "", form);
-  }
-  await champLot(form);
-  let zone = form.previousElementSibling;
-  if (!zone || !zone.classList.contains("aide-mouvement")) {
-    form.insertAdjacentHTML("beforebegin", `<div class="prix-connus aide-mouvement" hidden></div>`);
-    zone = form.previousElementSibling;
-  }
-  const article = form.elements.article_id.value;
-  const visible = (col) => { const d = $(`.champ[data-col="${col}"]`, form); return d && !d.hidden; };
-  const source = visible("magasin_source_id") ? form.elements.magasin_source_id.value : "";
-  const destination = visible("magasin_destination_id") ? form.elements.magasin_destination_id.value : "";
-
-  await alerteConservation(form, article, destination);
-
-  // Emplacement proposé à l'arrivée.
-  if (article && destination && !form.elements.emplacement_destination_id.value) {
-    const am = (await api(`/api/e/article_magasin?article_id=${article}&magasin_id=${destination}&limit=1`))[0];
-    if (am && am.emplacement_principal_id) {
-      remplirCombo("emplacement_destination_id", am.emplacement_principal_id, await etiquette("emplacement", am.emplacement_principal_id), form);
-    }
-  }
-  // Réception : fournisseur principal et son dernier prix (de l'établissement, sinon du groupe).
-  if (article && destination && form.elements.type.value === "reception" && form.elements.fournisseur_id && !form.elements.fournisseur_id.value) {
-    const magasin = await api(`/api/e/magasin/${destination}`);
-    const prix = await api(`/api/e/article_fournisseur?article_id=${article}&rang=1&actif=true&limit=20`);
-    const p = prix.find((x) => x.etablissement_id === magasin.etablissement_id) || prix.find((x) => !x.etablissement_id);
-    if (p) {
-      remplirCombo("fournisseur_id", p.fournisseur_id, p._l_fournisseur_id, form);
-      if (!form.elements.prix_unitaire.value && p.prix_unitaire_ht !== null) form.elements.prix_unitaire.value = p.prix_unitaire_ht;
-    }
-  }
-  await uniteMouvement(form);
-  if (!article || !source) { zone.hidden = true; return; }
-  const lignes = (await api(`/api/e/stock?article_id=${article}&magasin_id=${source}&limit=200`))
-    .sort((a, b) => (a.peremption || "9999").localeCompare(b.peremption || "9999"));
-  const total = lignes.reduce((n, l) => n + Number(l.quantite), 0);
-  zone.hidden = false;
-  zone.innerHTML = `
-    <div class="prix-connus-tete"><strong>Stock disponible dans ce magasin</strong>
-      <span class="compte">${lignes.length ? `${enUnites(total, form._unites && form._unites.unite)} en ${lignes.length} ligne${lignes.length > 1 ? "s" : ""}, du premier au dernier périmé` : "aucun stock"}</span></div>
-    ${lignes.length ? `<table><thead><tr><th>Emplacement</th><th>Propriétaire</th><th>Lot</th><th>N° de série</th><th>Péremption</th><th class="num">Quantité</th><th></th></tr></thead><tbody>
-      ${lignes.map((l, i) => `<tr><td>${esc(l._l_emplacement_id || "—")}</td><td>${esc(decouper(l._l_proprietaire_id || "")[0])}</td><td>${esc(l.lot || "")}</td><td>${esc(l.numero_serie || "")}</td>
-        <td class="${classePeremption(l.peremption)}">${l.peremption ? afficher({ genre: "date" }, l.peremption) : ""}</td><td class="num">${nf.format(Number(l.quantite))}</td>
-        <td><button type="button" class="petit" data-prendre="${i}">Prendre ce lot</button></td></tr>`).join("")}
-      </tbody></table>` : `<p class="vide">Rien à prélever : choisissez un autre magasin, ou faites d'abord une entrée.</p>`}`;
-  for (const b of $$("[data-prendre]", zone)) {
-    b.addEventListener("click", async () => {
-      const l = lignes[Number(b.dataset.prendre)];
-      remplirCombo("emplacement_source_id", l.emplacement_id, l._l_emplacement_id || "", form);
-      remplirCombo("proprietaire_id", l.proprietaire_id, l._l_proprietaire_id || "", form);
-      const choix = $("select.choix-lot", form);
-      if (choix && form._lignesLot) { const i = form._lignesLot.findIndex((x) => x.id === l.id); if (i >= 0) choix.value = String(i); }
-      form.elements.lot.value = l.lot || "";
-      form.elements.numero_serie.value = l.numero_serie || "";
-      form.elements.peremption.value = l.peremption || "";
-      if (!form.elements.quantite.value) form.elements.quantite.value = l.quantite;
-      form.elements.quantite.max = l.quantite;
-      form.dispatchEvent(new Event("input"));
-      form.elements.quantite.focus();
-    });
-  }
-}
-
-// ------------------------------------------------------------------ Saisie rapide d'un mouvement depuis une fiche
+// ------------------------------------------------------------------ Bons préparés depuis une fiche
 
 const MOUVEMENT_RAPIDE = ["article", "article_site", "article_magasin", "magasin"];
-const TYPES_RAPIDES = [["reception", "Réception fournisseur"], ["sortie", "Sortie vers une UF"], ["transfert", "Transfert"],
-  ["inventaire_plus", "Inventaire : écart en plus"], ["inventaire_moins", "Inventaire : écart en moins"], ["destruction", "Destruction"]];
+const BONS_FICHE = ["transfert", "retour_service", "deplacement", "inventaire", "destruction"];
 
-/** Ce que la fiche ouverte apporte au mouvement : article, magasin, établissement. */
+/** Bon à préparer, avec l'article et le magasin de la fiche ouverte. */
+function lienBon(type, fiche, article) {
+  const p = new URLSearchParams({ type }), magasin = etat.courant.nom === "magasin" ? fiche.id : fiche.magasin_id;
+  if (article) p.set("article", article.code);
+  if (magasin) p.set(COMPTAGES[type] ? "magasin_destination_id" : "depuis", magasin);
+  return `#preparer?${p}`;
+}
+
+/** Stock à résumer d'après la fiche ouverte : article, magasin, établissement. */
 function contexteMouvement() {
   const e = etat.courant, f = etat.fiche;
   if (e.nom === "article") return { article: f.id };
@@ -2090,79 +1837,6 @@ function contexteMouvement() {
   if (e.nom === "article_magasin") return { article: f.article_id, magasin: f.magasin_id, etab: f.etablissement_id };
   if (e.nom === "magasin") return { magasin: f.id, etab: f.etablissement_id };
   return {};
-}
-
-/** Fenêtre de saisie d'un mouvement, pré-remplie selon la fiche ; seuls les champs du type choisi.
- *  « Enregistrer et continuer » garde la fenêtre ouverte pour la ligne suivante (autre lot…). */
-async function ouvrirMouvementRapide(type) {
-  const m = etat.entites.mouvement, ctx = contexteMouvement();
-  const entree = ["reception", "inventaire_plus", "retour_service"].includes(type);
-  const valeurs = { article_id: ctx.article, [entree ? "magasin_destination_id" : "magasin_source_id"]: ctx.magasin };
-  const libelle = m.champs.find((c) => c.col === "type").extra.find(([k]) => k === type)[1];
-  const visibles = m.champs.filter((c) => !c.calcule && c.col !== "type" && (!c.quand || c.quand.valeurs.includes(type)));
-  let champs = "";
-  for (const c of visibles) champs += await champHtml(c, valeurs[c.col], true);
-  const voile = document.createElement("div");
-  voile.className = "voile";
-  voile.innerHTML = `<div class="fenetre moyenne" role="dialog" aria-modal="true">
-      <div class="fenetre-tete"><h2>${esc(libelle)}</h2><span class="compte">depuis ${esc(etat.fiche._etiquette)}</span>
-        <span class="espace"></span><button type="button" class="discret icone fermer" title="Fermer">✕</button></div>
-      <form class="saisie-rapide" novalidate>
-        <input type="hidden" name="type" value="${type}">
-        ${ctx.etab ? `<input type="hidden" name="etablissement_id" value="${ctx.etab}">` : ""}
-        <div class="grille">${champs}</div>
-        <div class="actions"><button type="submit" class="principal" data-suite="0">Enregistrer</button>
-          <button type="submit" data-suite="1">Enregistrer et continuer</button>
-          <button type="button" class="fermer">Fermer</button><span class="message-mouvement"></span></div>
-      </form></div>`;
-  document.body.appendChild(voile);
-  const form = $("form", voile);
-  const fermer = () => voile.remove();
-  for (const b of $$(".fermer", voile)) b.addEventListener("click", fermer);
-  for (const div of $$(".combo", form)) {
-    const c = m.champs.find((x) => x.col === div.dataset.col);
-    activerCombo(div, () => contexteFormulaire(form, c, m));
-  }
-  form.addEventListener("change", (ev) => {
-    if (["article_id", "magasin_source_id", "magasin_destination_id"].includes(ev.target.name)) aideMouvement(form);
-    else if (["conditionnement_id", "fournisseur_id"].includes(ev.target.name)) uniteMouvement(form);
-  });
-  aideMouvement(form);
-  activerScan(form);
-  const premier = visibles.find((c) => !valeurs[c.col]);
-  if (premier && form.elements[premier.col]) {
-    const el = form.elements[premier.col].type === "hidden" ? $(`.combo[data-col="${premier.col}"] .combo-texte`, form) : form.elements[premier.col];
-    el.focus();
-  }
-
-  form.addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const suite = ev.submitter && ev.submitter.dataset.suite === "1";
-    const corps = { type };
-    for (const c of visibles) {
-      const el = form.elements[c.col];
-      if (!el || el.value === "") continue;
-      corps[c.col] = c.genre === "ref" || c.genre === "entier" ? Number(el.value) : el.value;
-    }
-    const zone = $(".message-mouvement", voile);
-    try {
-      const r = await api("/api/e/mouvement", { method: "POST", body: JSON.stringify(corps) });
-      const quoi = `${enUnites(r.quantite, form._unites && form._unites.unite)}${r.lot ? ` · lot ${r.lot}` : ""}, valeur ${nf.format(Number(r.valeur_unitaire))} €`;
-      etat.nav.cle = null;
-      if (suite) {
-        for (const k of ["quantite", "nombre", "lot", "gtin", "numero_serie", "peremption"]) if (form.elements[k]) form.elements[k].value = "";
-        zone.innerHTML = `<span class="message ok">Enregistré : ${esc(quoi)}.</span>`;
-        aideMouvement(form);
-      } else {
-        fermer();
-        message(`Mouvement enregistré : ${libelle.charAt(0).toLowerCase() + libelle.slice(1)}, ${quoi}.`, "ok");
-      }
-      dessinerResumeStock();
-      if (etat.fiche) chargerLies(etat.fiche);
-    } catch (err) {
-      zone.innerHTML = `<span class="message erreur">${esc(err.message)}</span>`;
-    }
-  });
 }
 
 /** En-tête d'un article, d'un article-site ou d'un seuil de stock : quantité en stock, répartition
@@ -2233,7 +1907,7 @@ const IDENTITE = {
   article_fournisseur: ["#b26a00", "PRIX", "Prix d'achat d'un article chez un fournisseur, pour le groupe ou un établissement."],
   source_externe: ["#8e24aa", "SRC", "Centrale ou référentiel dont on importe les fiches produit."],
   stock: ["#6a1b9a", "STK", "Quantité en stock d'un article par magasin, emplacement et lot (calculée par les mouvements)."],
-  mouvement: ["#ad1457", "MVT", "Entrée, sortie ou transfert de stock (enregistré, ne se modifie pas)."],
+  mouvement: ["#ad1457", "HIST", "Tout ce qui est entré ou sorti, ligne par ligne. Une ligne ouvre sa réception ou son bon."],
   valorisation: ["#4527a0", "PUMP", "Prix unitaire moyen pondéré d'un article dans un établissement (calculé)."],
   compteur: ["#616161", "CPT", "Numérotation automatique des codes d'un fichier."],
   forme_conditionnement: ["#827717", "FORM", "Forme de conditionnement (boîte, carton, sachet…) qui compose le libellé des conditionnements."],
@@ -2273,10 +1947,6 @@ async function titreLisible(e, l) {
     case "etablissement_referentiel": return {
       titre: `${await nom("etablissement", l.etablissement_id)} : ${choix("etablissement_referentiel", "nature", l.nature).toLowerCase()}`,
       sous: `référentiel ${await nom("referentiel", l.referentiel_id)}`,
-    };
-    case "mouvement": return {
-      titre: `${choix("mouvement", "type", l.type)} : ${enUnites(l.quantite, l.unite_stock)} · ${await article()}`,
-      sous: [afficher({ genre: "horodatage" }, l.le), l.utilisateur ? `par ${l.utilisateur}` : ""].filter(Boolean).join(" · "),
     };
     case "valorisation": return { titre: `PUMP de ${await article()} — ${await nom("etablissement", l.etablissement_id)}`,
       sous: `${nf.format(Number(l.pump))} € par unité de stock` };
@@ -2680,7 +2350,7 @@ async function dessinerRappel() {
     ${d.stock.length ? `<div class="tableau"><table><thead><tr><th>Établissement</th><th>Magasin</th><th>Emplacement</th><th>Propriétaire</th><th>Article</th><th>Lot</th><th>N° de série</th><th class="num">Quantité</th><th class="sans-impression"></th></tr></thead><tbody>
       ${d.stock.map((s) => `<tr><td>${esc(s.etablissement)}</td><td><a href="#magasin/${s.magasin_id}">${esc(s.magasin)}</a></td><td>${esc(s.emplacement || "")}</td>
         <td>${esc(s.proprietaire)}</td><td>${esc(s.article)}</td><td>${esc(s.lot)}</td><td>${esc(s.numero_serie || "")}</td><td class="num">${nf.format(Number(s.quantite))}</td>
-        <td class="sans-impression"><a class="petit" href="#mouvement/nouveau?type=destruction&article_id=${s.article_id}&magasin_source_id=${s.magasin_id}">Détruire ou retourner…</a></td></tr>`).join("")}
+        <td class="sans-impression"><a class="petit" href="#preparer?type=destruction&article=${s.article_id}&depuis=${s.magasin_id}">Détruire</a> <a class="petit" href="#preparer?type=retour_fournisseur&article=${s.article_id}&depuis=${s.magasin_id}">Renvoyer</a></td></tr>`).join("")}
     </tbody></table></div>` : `<p class="vide">Plus aucune unité en stock.</p>`}
     <h2 class="sous-titre-page">Mouvements du lot</h2>
     <div class="tableau"><table><thead><tr><th>Date</th><th>Mouvement</th><th>Article</th><th class="num">Quantité</th><th>Origine</th><th>Destination</th><th>Séjour ou IPP</th><th>Prescripteur</th></tr></thead><tbody>
@@ -2813,6 +2483,8 @@ async function chargerLies(ligne) {
   for (const nom of etat.ordre) {
     for (const c of etat.entites[nom].champs) {
       if ((e.nom === "commande" && nom === "commande_ligne") || (["reception", "bon", "commande"].includes(e.nom) && nom === "mouvement")) continue;  // déjà en tête de la fiche
+      // Une même opération n'apparaît qu'une fois : ligne par ligne pour un magasin, par document pour les autres.
+      if ((e.nom === "magasin" ? ["reception", "bon"] : ["fournisseur", "uf", "etablissement"].includes(e.nom) ? ["mouvement"] : []).includes(nom)) continue;
       if (c.genre === "ref" && c.extra === e.nom) liens.push({ autre: etat.entites[nom], col: c.col });
     }
   }
@@ -2845,14 +2517,14 @@ async function chargerLies(ligne) {
         <span class="espace"></span>
         ${b.lignes.length > LIGNES_VISIBLES ? `<button type="button" class="petit discret deplier">Afficher ${plus ? "les " + b.lignes.length + " premières" : "les " + b.lignes.length}</button>` : ""}
         ${plus ? `<a class="bouton petit voir-tout" href="#${b.autre.nom}" data-cle="${b.cle}">Ouvrir les ${nf.format(b.total)} dans la liste</a>` : ""}
-        ${b.autre.mode === "lecture" || (e.nom === "article" && ["commande_ligne", "mouvement"].includes(b.autre.nom)) ? "" : `<a class="bouton petit" href="#${b.autre.nom}/nouveau?${b.col}=${ligne.id}">＋ Ajouter</a>`}</header>
+        ${b.autre.mode === "lecture" || b.autre.nom === "mouvement" || (e.nom === "article" && b.autre.nom === "commande_ligne") ? "" : `<a class="bouton petit" href="#${b.autre.nom}/nouveau?${b.col}=${ligne.id}">＋ Ajouter</a>`}</header>
       <div class="lie-corps" data-cle="${b.cle}">${await tableau(b.autre, b.lignes.slice(0, LIGNES_VISIBLES), b.col)}</div></section>`;
   }
   if (vides.length) {
     html += `<div class="lie-vides"><span>Rien de lié pour l'instant :</span>${vides.map((b) =>
       `<a href="#${b.autre.nom}/nouveau?${b.col}=${ligne.id}" style="--teinte: ${teinte(b.autre)}" title="Ajouter : ${esc(b.autre.libelle)}">＋ ${esc(b.titre)}</a>`).join("")}</div>`;
   }
-  html += `<section class="lie" id="s-historique" data-sommaire="Historique"><header class="lie-tete"><h2>Historique</h2>
+  html += `<section class="lie" id="s-historique" data-sommaire="Modifications"><header class="lie-tete"><h2>Modifications</h2>
     <span class="compte">qui a créé ou modifié la fiche, et quoi</span></header><div class="lie-corps" id="lie-historique"><p class="vide">…</p></div></section>`;
   const zone = $("#lies");
   zone.innerHTML = html;

@@ -295,7 +295,7 @@ async function creerCommandes(valider) {
     ${faites.map((c) => `<tr><td><a href="#commande/${c.id}">${esc(c.code)}</a></td><td>${esc(c.fournisseur)}</td><td class="num">${c.lignes}</td>
       <td class="num">${euros(c.montant)}</td><td>${valider ? `<a href="#bon_commande/${c.code}">Bon de commande</a>` : ""}</td></tr>`).join("")}</tbody></table>
     <div class="suite"><span>${valider ? "Bons à envoyer aux fournisseurs, puis :" : "À relire, puis à valider :"}</span>${valider
-      ? `<a class="bouton" href="${esc(OUTILS.attendues[3])}">Livraisons attendues</a>`
+      ? `<a class="bouton" href="${esc(OUTILS.attendues[3])}">Commandes à recevoir</a>`
       : `<a class="bouton" href="#commande?etape=Commander&amp;statut=brouillon">Commandes à valider</a>`}</div></div>`;
 }
 

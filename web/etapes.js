@@ -108,6 +108,7 @@ function actionListe(nom, f) {
   if (nom === "article_magasin" && f._a_remplir) return ["Remplir les armoires", "#preparer?type=transfert"];
   if (nom === "article" && f._rupture) return ["Préparer des commandes", "#achats"];
   if (nom === "commande" && f._attendue) return ["Réceptionner un colis", "#receptionner"];
+  if (nom === "mouvement" && f.circuit === "distribution") return ["Sortie vers un service", OUTILS.sortie[3]];
   return null;
 }
 
@@ -117,8 +118,8 @@ function actionListe(nom, f) {
 const ETAPES = {
   Commander: ["achats", "commande", "tarifs"],
   Recevoir: ["receptionner", "attendues", "reception", "retour_fournisseur"],
-  Stocker: ["vue_stock", "stock", "lot", "bon", "mouvement", "transfert", "destruction", "article_magasin"],
-  Distribuer: ["sortie", "retour_service", "armoires", "bons_sortie", "distributions"],
+  Stocker: ["vue_stock", "stock", "lot", "mouvement", "transfert", "deplacement", "inventaire", "destruction", "article_magasin"],
+  Distribuer: ["sortie", "retour_service", "armoires", "distributions"],
   "Contrôler": ["registre", "rappel", "admin_pui", "cessions", "valorisation"],
 };
 /** Référentiels : outils ajoutés à chaque rubrique, et fichiers changés de rubrique. */
@@ -127,7 +128,8 @@ const RUBRIQUES = { referentiel: "Articles", magasin_partage: "Structure" };
 const PREMIERS = ["article", "fournisseur", "etablissement"];
 // Fichiers sans entrée de menu : ils se gèrent depuis la fiche de leur parent (ex. : les sites qui utilisent
 // un référentiel, sur la fiche du référentiel ; les prix, conditionnements et codes d'un article, sur la fiche de l'article).
-const HORS_MENU = new Set(["etablissement_referentiel", "commande_ligne", "article_fournisseur", "article_site", "conditionnement", "code_barre", "article_code_externe"]);
+// Les bons se retrouvent par l'historique du stock, ou par leur numéro.
+const HORS_MENU = new Set(["bon", "etablissement_referentiel", "commande_ligne", "article_fournisseur", "article_site", "conditionnement", "code_barre", "article_code_externe"]);
 
 function groupesMenu() {
   const entree = (nom) => (etat.entites[nom] ? etat.entites[nom] : entreeOutil(nom));
@@ -157,8 +159,8 @@ function travailDuLieu(l) {
       actions: [["Préparer des commandes", "#achats"]],
     },
     Recevoir: {
-      compteurs: [["livraison attendue", "livraisons attendues", "#commande?etape=Recevoir&_attendue=oui"],
-        ["livraison en retard", "livraisons en retard", "#commande?etape=Recevoir&_attendue=retard", true],
+      compteurs: [["commande à recevoir", "commandes à recevoir", "#commande?etape=Recevoir&_attendue=oui"],
+        ["commande en retard", "commandes en retard", "#commande?etape=Recevoir&_attendue=retard", true],
         ["commande reçue en partie", "commandes reçues en partie", "#commande?etape=Recevoir&statut=partielle"]],
       actions: [["Réceptionner un colis", "#receptionner"]],
     },

@@ -1,17 +1,55 @@
 // Documents de stock : fiche d'une réception (REC…) et d'un bon (sortie SOR…, transfert TRF…, retour fournisseur RTF…).
-// Leurs lignes sont des mouvements.
+// Chaque ligne est un mouvement de stock : elle n'a pas de page à elle, son détail se déplie dans le document.
 "use strict";
 
-/** Étape du menu où se range un bon, et ce qu'on peut lui ajouter. */
-const BONS = {
-  sortie: ["Distribuer", [["sortie", "Ajouter une ligne"]]],
-  retour_service: ["Distribuer", [["retour_service", "Ajouter une ligne"]]],
-  transfert: ["Stocker", [["transfert", "Ajouter une ligne"]]],
-  deplacement: ["Stocker", [["deplacement", "Ajouter une ligne"]]],
-  destruction: ["Stocker", [["destruction", "Ajouter une ligne"]]],
-  inventaire: ["Stocker", [["inventaire_plus", "Ajouter un écart en plus"], ["inventaire_moins", "Ajouter un écart en moins"]]],
-  retour_fournisseur: ["Recevoir", [["retour_fournisseur", "Ajouter une ligne"]]],
-};
+/** Étape du menu où se range un bon. */
+const BONS = { sortie: ["Distribuer"], retour_service: ["Distribuer"], transfert: ["Stocker"], deplacement: ["Stocker"],
+  destruction: ["Stocker"], inventaire: ["Stocker"], retour_fournisseur: ["Recevoir"] };
+
+/** Ligne de l'historique, du registre, d'un rappel… : ouvre son document, sur cette ligne. */
+async function ouvrirLigneStock(cle) {
+  const adresse = etat.hash;
+  if (cle === "nouveau") { router("#mouvement"); return; }
+  let m;
+  try { m = await api(`/api/e/mouvement/${encodeURIComponent(cle)}`); }
+  catch (err) { $("#page").innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; return; }
+  if (etat.hash !== adresse) return;
+  etat.ligneVisee = m.id;
+  router(m.bon_id ? `#bon/${m.bon_id}` : `#reception/${m.reception_id}`);
+}
+
+/** Déjà lisible dans le tableau, ou sans intérêt pour qui lit le document. */
+const DEJA_LU = new Set(["numero", "code", "circuit", "article_id", "quantite", "nombre", "conditionnement_id", "contenance", "unite_stock", "saisi_en",
+  "lot", "numero_serie", "peremption", "bon_id", "reception_id", "renvoye", "etablissement_id", "type", "hors_regle", "document", "commande_ligne_id"]);
+
+async function detailLigne(m) {
+  const morceaux = [];
+  for (const c of etat.entites.mouvement.champs) {
+    const v = m[c.col];
+    if (DEJA_LU.has(c.col) || v === null || v === undefined || v === "" || v === false) continue;
+    const texte = c.genre === "ref" ? `<a href="#${c.extra}/${v}">${esc(await etiquette(c.extra, v))}</a>` : esc(afficher(c, v));
+    morceaux.push(`<span><em>${esc(c.libelle.replace(/^Ou p/, "P"))} :</em> ${texte}</span>`);
+  }
+  return morceaux.join("");
+}
+
+/** « Détail » déplie une ligne ; celle qu'on cherchait est dépliée et surlignée d'office. */
+function lierLignesDocument(zone, lignes) {
+  for (const b of $$("[data-detail]", zone)) {
+    b.addEventListener("click", async () => {
+      const tr = b.closest("tr"), suite = tr.nextElementSibling;
+      if (suite && suite.classList.contains("ligne-detail")) { suite.remove(); return; }
+      const html = await detailLigne(lignes.find((m) => String(m.id) === b.dataset.detail));
+      tr.insertAdjacentHTML("afterend", `<tr class="ligne-detail"><td colspan="7">${html}</td></tr>`);
+    });
+  }
+  const visee = etat.ligneVisee && $(`[data-detail="${etat.ligneVisee}"]`, zone);
+  etat.ligneVisee = null;
+  if (!visee) return;
+  visee.closest("tr").classList.add("ligne-visee");
+  visee.click();
+  if (lignes.length > 5) visee.closest("tr").scrollIntoView({ block: "center" });
+}
 
 function lignesDocument(lignes, titreLieu, lieu, valeur) {
   return `<table><thead><tr><th>Article</th><th>Lot</th><th>Péremption</th><th>${titreLieu}</th><th class="num">Quantité</th><th class="num">Montant HT</th><th></th></tr></thead><tbody>
@@ -20,7 +58,7 @@ function lignesDocument(lignes, titreLieu, lieu, valeur) {
       return `<tr><td><a href="#article/${m.article_id}"><b class="cell-code">${esc(code)}</b> ${esc(lib)}</a>${m.hors_regle ? ` <span class="badge petit alerte">Hors règle</span>` : ""}</td>
         <td>${esc(m.lot || "")}${m.numero_serie ? ` n° ${esc(m.numero_serie)}` : ""}</td><td class="${classePeremption(m.peremption)}">${dateFr(m.peremption)}</td>
         <td>${esc(lieu(m) || "")}</td><td class="num">${m.type === "inventaire_moins" ? "−" : ""}${esc(enUnites(m.quantite, m.unite_stock))}${m.saisi_en ? `<div class="discret">${esc(m.saisi_en)}</div>` : ""}${Number(m.renvoye) ? `<div class="ac-bas">renvoyé : ${nf.format(Number(m.renvoye))}</div>` : ""}</td>
-        <td class="num">${valeur(m) === null ? "" : euros(m.quantite * valeur(m))}</td><td><a href="#mouvement/${m.id}">Détail</a></td></tr>`;
+        <td class="num">${valeur(m) === null ? "" : euros(m.quantite * valeur(m))}</td><td><button type="button" class="petit discret" data-detail="${m.id}">Détail</button></td></tr>`;
     }).join("")}</tbody></table>`;
 }
 
@@ -36,6 +74,7 @@ async function dessinerReception(r) {
     ${restent.map((c) => `<div class="rc-commande" data-commande="${c.id}"><span><b>${esc(c.code)}</b> : il reste ${pluriel(resteALivrer(c), "article")} à livrer</span><span class="espace"></span>
       <a class="bouton petit" href="#receptionner/${c.code}">Réceptionner le reste</a><button type="button" class="petit">Le reste n'arrivera pas</button></div>`).join("")}
     ${lignesDocument(lignes, "Rangé à", (m) => m._l_magasin_destination_id, (m) => m.prix_unitaire)}`;
+  lierLignesDocument(zone, lignes);
   for (const b of $$(".rc-commande button", zone)) {
     b.addEventListener("click", async () => {
       const c = restent.find((x) => String(x.id) === b.parentElement.dataset.commande);
@@ -44,27 +83,15 @@ async function dessinerReception(r) {
   }
 }
 
-/** Nouvelle ligne d'un bon : même magasin, même destinataire. Relu ici : un n° de séjour n'a rien à faire dans l'adresse. */
-async function valeursDuBon(v) {
-  const [b, lignes] = await Promise.all([api(`/api/e/bon/${encodeURIComponent(v.bon_id)}`),
-    api(`/api/e/mouvement?${new URLSearchParams({ bon_id: v.bon_id, limit: "1000" })}`)]);
-  const derniere = lignes.reduce((a, m) => (m.id > (a.id || 0) ? m : a), {});
-  const magasin = ["retour_service", "inventaire_plus"].includes(v.type) ? "magasin_destination_id" : "magasin_source_id";
-  const p = { magasin_destination_id: b.magasin_destination_id, [magasin]: b.magasin_id, uf_id: b.uf_id, sejour: b.sejour,
-    fournisseur_id: b.fournisseur_id, prescripteur: derniere.prescripteur, motif: derniere.motif };
-  return { ...Object.fromEntries(Object.entries(p).filter(([, x]) => x)), ...v };
-}
-
 /** Fiche d'un bon : ses lignes ; le jour même, on peut en ajouter pour le même destinataire. */
 async function dessinerBon(b) {
-  const [etape, ajouts] = BONS[b.type];
-  marquerMenu("bon", etape);
+  marquerMenu("bon", BONS[b.type][0]);
   const zone = $("#bloc-bon"), lignes = await api(`/api/e/mouvement?bon_id=${b.id}&limit=1000`);
   if (!zone || !zone.isConnected) return;
   const duJour = new Date(b.le).toDateString() === new Date().toDateString();
-  const lien = (type) => `#mouvement/nouveau?${new URLSearchParams({ etape, type, bon_id: b.id })}`;
   const valeur = lignes.reduce((n, m) => n + (m.type === "inventaire_moins" ? -1 : 1) * m.quantite * (m.valeur_unitaire || 0), 0);
   zone.innerHTML = `<div class="prix-connus-tete cd-tete"><strong>${pluriel(lignes.length, "ligne")} · ${euros(valeur)} HT</strong><span class="espace"></span>
-      ${duJour ? ajouts.map(([type, lib]) => `<a class="bouton" href="${esc(lien(type))}">＋ ${lib}</a>`).join("") : ""}</div>
+      ${duJour ? `<a class="bouton" href="#preparer?type=${b.type}&amp;bon=${b.code}">＋ Ajouter des lignes</a>` : ""}</div>
     ${lignesDocument(lignes, "Magasin", (m) => m._l_magasin_source_id || m._l_magasin_destination_id, (m) => m.valeur_unitaire)}`;
+  lierLignesDocument(zone, lignes);
 }
