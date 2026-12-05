@@ -221,6 +221,22 @@ const COMMANDE_JSON: &str = "json_build_object(
               left join mouvement o on o.id = v.retour_de_id
               join commande_ligne l on l.id = coalesce(v.commande_ligne_id, o.commande_ligne_id)
              where l.commande_id = c.id group by b.id) r),
+    'historique', (select coalesce(json_agg(h order by h.le, h.quoi in ('solde', 'attendre'), h.ordre), '[]') from (
+            select v.le, v.id as ordre, v.type as quoi, coalesce(x.code, b.code) as document, x.document as bl,
+                   l.id as ligne_id, v.quantite, v.nombre, v.contenance, v.lot, v.numero_serie,
+                   v.commande_ligne_id is not null as a_remplacer
+              from mouvement v
+              left join mouvement o on o.id = v.retour_de_id
+              join commande_ligne l on l.id = coalesce(v.commande_ligne_id, o.commande_ligne_id)
+              left join reception x on x.id = v.reception_id
+              left join bon b on b.id = v.bon_id
+             where l.commande_id = c.id and v.type in ('reception', 'retour_fournisseur')
+            union all
+            select j.le, j.id, case when (j.apres->>'soldee')::boolean then 'solde' else 'attendre' end, null, null,
+                   j.ligne_id, null, null, null, null, null, false
+              from journal j join commande_ligne l on l.id = j.ligne_id
+             where j.table_nom = 'commande_ligne' and l.commande_id = c.id and j.operation = 'modification'
+               and (j.avant->>'soldee') is distinct from (j.apres->>'soldee')) h),
     'livraison_prevue', c.livraison_prevue,
     'reference_externe', c.reference_externe, 'observations', c.observations,
     'fournisseur_id', c.fournisseur_id,

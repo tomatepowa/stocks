@@ -345,6 +345,58 @@ function avancementCommande(l) {
     `<i class="${i < ici ? "fait" : i === ici ? "cours" : ""}"></i>`).join("")}</span>`}${esc(choixLibelle("commande", "statut", l.statut))}${retard ? ` <span class="badge petit alerte">en retard</span>` : ""}`;
 }
 
+/** Ce qui s'est passé depuis la validation, dans l'ordre : réceptions, renvois, articles qu'on n'attend plus,
+ *  avec après chaque étape où en est l'article (reçu sur commandé, reste, remplacement attendu). */
+function historiqueCommande(c) {
+  if (!c.historique.length) return "";
+  const lignes = new Map(c.lignes.map((l) => [l.id, l]));
+  const suivi = new Map(c.lignes.map((l) => [l.id, { net: 0, aRemplacer: 0, soldee: false }]));
+  const quand = (v) => new Date(v).toLocaleString("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).split(" ");
+  let jourPrecedent = "", docPrecedent = null;
+  const rangs = c.historique.map((h) => {
+    const l = lignes.get(h.ligne_id), s = suivi.get(h.ligne_id);
+    if (!l || !s) return "";
+    const q = Number(h.quantite);
+    let operation, quantite = "", effet = "";
+    if (h.quoi === "reception") {
+      const remplacement = s.aRemplacer > 0;
+      s.aRemplacer = Math.max(0, s.aRemplacer - q);
+      s.net += q;
+      operation = `<span class="hc-op recu">↓ Reçu</span>`;
+      quantite = `+${esc(enUnites(q, l.unite))}`;
+      effet = remplacement ? `<span class="badge petit">remplacement</span>` : "";
+    } else if (h.quoi === "retour_fournisseur") {
+      operation = `<span class="hc-op renvoi">↑ Renvoyé</span>`;
+      quantite = `−${esc(enUnites(q, l.unite))}`;
+      if (h.a_remplacer) {
+        s.net -= q;
+        s.aRemplacer += q;
+        effet = `<span class="badge petit attention" title="Le fournisseur doit renvoyer la même quantité : elle redevient à recevoir">à remplacer</span>`;
+      } else effet = `<span class="badge petit gris" title="Renvoyé sans attendre de remplacement : la commande le compte toujours comme reçu (avoir)">sans remplacement</span>`;
+    } else {
+      s.soldee = h.quoi === "solde";
+      operation = `<span class="hc-op solde">${s.soldee ? "⊘ Ne plus attendre" : "↺ Attendre de nouveau"}</span>`;
+    }
+    const qte = Number(l.quantite), u = (x) => esc(enUnites(x, l.unite));
+    const etatLigne = s.net >= qte ? `<span class="hc-ok">✓ complet</span> <span class="discret">${u(s.net)} / ${u(qte)}</span>`
+      : s.soldee ? `<span class="discret">${u(s.net)} / ${u(qte)}, le reste n'arrivera pas</span>`
+      : `${u(s.net)} / ${u(qte)} · <b class="ac-bas">reste ${u(qte - s.net)}</b>`;
+    const [jour, heure] = quand(h.le);
+    const doc = h.document ? `<a href="#${h.quoi === "reception" ? "reception" : "bon"}/${h.document}">${codeHtml(h.document)}</a>${h.bl ? ` <span class="discret">BL ${esc(h.bl)}</span>` : ""}` : "";
+    const memeDoc = h.document && h.document === docPrecedent;
+    const rang = `<tr class="${memeDoc ? "hc-suite" : ""}">
+      <td class="hc-quand">${memeDoc ? "" : `${jour === jourPrecedent ? "" : `<b>${jour}</b> `}${heure}`}</td>
+      <td>${memeDoc ? "" : `${operation} ${doc}`}</td>
+      <td><b class="cell-code">${esc(l.code)}</b> ${esc(l.designation)}${h.lot ? ` <span class="discret">lot ${esc(h.lot)}</span>` : ""}</td>
+      <td class="num">${quantite}</td><td>${effet}</td><td>${etatLigne}</td></tr>`;
+    jourPrecedent = jour;
+    docPrecedent = h.document;
+    return rang;
+  });
+  return `<h3 class="hc-titre">Historique de la livraison</h3><table class="cd-lignes hc"><thead><tr><th>Quand</th><th>Opération</th><th>Article</th>
+    <th class="num">Quantité</th><th></th><th>Où en est l'article ensuite</th></tr></thead><tbody>${rangs.join("")}</tbody></table>`;
+}
+
 /** Lignes et actions de la commande, en tête de sa fiche. */
 async function dessinerCommande(id) {
   const zone = $("#bloc-commande");
@@ -367,8 +419,6 @@ async function dessinerCommande(id) {
       ${recu ? `<a class="bouton" href="#preparer?type=retour_fournisseur&amp;commande=${c.code}" title="Reprend tout ce qui a été reçu et se trouve encore en stock">Renvoyer au fournisseur</a>` : ""}
       ${prepa || c.statut === "annulee" ? "" : `<a class="bouton" href="#bon_commande/${c.code}">Bon de commande</a>`}
       ${attendue ? `<a class="bouton principal" href="#receptionner/${c.code}">${recu ? "Réceptionner le reste" : "Réceptionner"}</a>` : ""}</div>
-    ${c.receptions.length ? `<div class="cd-receptions">Reçu : ${c.receptions.map((r) => `<span><a href="#reception/${r.code}">${codeHtml(r.code)}</a> le ${dateFr(r.le)}${r.document ? `, BL ${esc(r.document)}` : ""} (${pluriel(r.articles, "article")})</span>`).join("")}</div>` : ""}
-    ${c.retours.length ? `<div class="cd-receptions">Renvoyé : ${c.retours.map((r) => `<span><a href="#bon/${r.code}">${codeHtml(r.code)}</a> le ${dateFr(r.le)} (${pluriel(r.articles, "article")})</span>`).join("")}</div>` : ""}
     ${c.lignes.length ? `<table class="cd-lignes"><thead><tr><th>Article</th><th>Conditionnement</th><th class="num">Commandé</th>${prepa ? "" : `<th class="num">Reçu</th><th class="num">Reste</th>`}
       <th class="num">Prix HT</th><th class="num">Montant HT</th>${prepa ? "<th></th>" : ""}</tr></thead><tbody>${c.lignes.map((l) => `<tr data-ligne="${l.id}">
       <td><a href="#article/${l.article_id}"><b class="cell-code">${esc(l.code)}</b> ${esc(l.designation)}</a>${l.reference ? ` <span class="discret">réf. ${esc(l.reference)}</span>` : ""}</td>
@@ -381,7 +431,7 @@ async function dessinerCommande(id) {
         : `${l.prix_unitaire === null ? "" : euros(l.prix_unitaire * l.contenance)}${ecartRecu(l) ? `<br><span class="discret" title="Prix constaté à la réception">reçu à ${euros(l.valeur_recue * l.contenance)}</span> ${ecartRecu(l)}` : ""}`}</td>
       <td class="num">${euros(l.quantite * l.prix_unitaire)}</td>
       ${prepa ? `<td><button type="button" class="discret icone" title="Retirer de la commande">✕</button></td>` : ""}</tr>`).join("")}</tbody></table>`
-    : `<p class="vide">Commande vide.</p>`}<div id="cd-message"></div>`;
+    : `<p class="vide">Commande vide.</p>`}<div id="cd-message"></div>${historiqueCommande(c)}`;
   const faire = async (f) => {
     try { await f(); } catch (err) { $("#cd-message").innerHTML = `<span class="message erreur">${esc(err.message)}</span>`; }
   };

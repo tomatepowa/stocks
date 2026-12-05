@@ -1041,7 +1041,16 @@ body.defile .sommaire { padding: 5px 0 6px; }
 .frise-mini .fait { background: var(--ok); }
 .frise-mini .cours { background: var(--accent); }
 .frise-mini.retard .cours { background: var(--alerte); }
-.cd-receptions { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 0 0 8px; font-size: 12.5px; color: var(--fg-doux); }
+.hc-titre { margin: 16px 0 6px; font-size: 14px; font-weight: 650; }
+.hc td { vertical-align: top; }
+.hc .hc-quand { white-space: nowrap; color: var(--fg-doux); }
+.hc .hc-quand b { color: var(--fg); font-weight: 600; }
+.hc tr.hc-suite td { border-top-color: transparent; }
+.hc-op { font-weight: 650; white-space: nowrap; }
+.hc-op.recu { color: var(--ok); }
+.hc-op.renvoi { color: #8a5300; }
+.hc-op.solde { color: var(--fg-doux); }
+.hc-ok { color: var(--ok); font-weight: 650; }
 .suite { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; }
 
 /* Fiche article : où il en est dans le parcours, puis sections regroupées */
