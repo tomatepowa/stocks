@@ -68,9 +68,12 @@ async function dessinerReception(r) {
   const [lignes, attendues] = await Promise.all([api(`/api/e/mouvement?reception_id=${r.id}&limit=1000`), r.commandes ? api("/api/commandes/attendues") : []]);
   if (!zone || !zone.isConnected) return;
   const codes = (r.commandes || "").split(", "), restent = attendues.filter((c) => codes.includes(c.code));
+  // Close : tout est renvoyé, ou plus rien n'est attendu des commandes qu'elle sert.
+  const toutRenvoye = !lignes.some((m) => Number(m.renvoye) < Number(m.quantite));
+  marquerClos(zone, toutRenvoye || (!!r.commandes && !restent.length));
   zone.innerHTML = `<div class="prix-connus-tete cd-tete"><strong>${pluriel(lignes.length, "ligne")} · ${euros(r.montant)} HT</strong>
       ${r.commandes ? `<span>Commande${r.commandes.includes(",") ? "s" : ""} : ${r.commandes.split(", ").map((c) => `<a href="#commande/${c}">${codeHtml(c)}</a>`).join(", ")}</span>` : `<span class="discret">Sans commande</span>`}<span class="espace"></span>
-      ${lignes.some((m) => Number(m.renvoye) < Number(m.quantite)) ? `<a class="bouton" href="#preparer?type=retour_fournisseur&amp;reception=${r.code}" title="Reprend tout ce qui a été reçu et se trouve encore en stock">Renvoyer au fournisseur</a>` : `<span class="badge petit gris">Entièrement renvoyée</span>`}</div>
+      ${!toutRenvoye ? `<a class="bouton" href="#preparer?type=retour_fournisseur&amp;reception=${r.code}" title="Reprend tout ce qui a été reçu et se trouve encore en stock">Renvoyer au fournisseur</a>` : `<span class="badge petit gris">Entièrement renvoyée</span>`}</div>
     ${restent.map((c) => `<div class="rc-commande" data-commande="${c.id}"><span>${codeHtml(c.code)} : il reste ${pluriel(resteALivrer(c), "article")} à livrer</span><span class="espace"></span>
       <a class="bouton petit" href="#receptionner/${c.code}">Réceptionner le reste</a><button type="button" class="petit">Le reste n'arrivera pas</button></div>`).join("")}
     ${lignesDocument(lignes, "Rangé à", (m) => m._l_magasin_destination_id, (m) => m.prix_unitaire)}`;

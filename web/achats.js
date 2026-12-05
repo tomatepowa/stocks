@@ -397,6 +397,11 @@ function historiqueCommande(c) {
     <th class="num">Quantité</th><th></th><th>Où en est l'article ensuite</th></tr></thead><tbody>${rangs.join("")}</tbody></table>`;
 }
 
+/** Grise une fiche de document clos (zone du document, formulaire, objets liés) ; les boutons gardent leurs couleurs. */
+function marquerClos(zone, clos) {
+  for (const el of [zone, $("#formulaire"), $("#lies")]) if (el) el.classList.toggle("doc-clos", clos);
+}
+
 /** Lignes et actions de la commande, en tête de sa fiche. */
 async function dessinerCommande(id) {
   const zone = $("#bloc-commande");
@@ -411,6 +416,7 @@ async function dessinerCommande(id) {
   const prixCond = (l, p) => (p === null ? null : +(Number(p) * Number(l.contenance)).toFixed(4));
   const ecart = (l, p, connu, quoi) => ecartPrix(prixCond(l, p), prixCond(l, connu), l.contenance, quoi);
   const ecartRecu = (l) => ecart(l, l.valeur_recue, l.prix_unitaire, "Commandé à");
+  marquerClos(zone, ["terminee", "annulee"].includes(c.statut));
   zone.innerHTML = `${friseCommande(c)}<div class="prix-connus-tete cd-tete">
       <strong>${pluriel(c.lignes.length, "article")} · ${euros(total)} HT</strong><span class="espace"></span>
       ${prepa ? `<a class="bouton${c.lignes.length ? "" : " principal"}" href="#achats?commande=${c.id}">＋ Ajouter des articles</a>${c.lignes.length ? bouton("valider", "principal") : ""}` : ""}

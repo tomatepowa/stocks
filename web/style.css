@@ -1041,6 +1041,20 @@ body.defile .sommaire { padding: 5px 0 6px; }
 .frise-mini .fait { background: var(--ok); }
 .frise-mini .cours { background: var(--accent); }
 .frise-mini.retard .cours { background: var(--alerte); }
+/* Document clos (commande terminée, réception dont plus rien n'est attendu ni à renvoyer) : tout en gris,
+   sauf les boutons des actions encore possibles, qui reprennent leurs couleurs. */
+.doc-clos {
+  --fg: #8f8b82; --fg-doux: #a29e95; --fg-pale: #b3afa6; --accent: #8f8b82; --accent-fonce: #77736b; --accent-fond: #efede8;
+  --ok: #8f8b82; --ok-fond: #efede8; --alerte: #8f8b82; --alerte-fond: #efede8; --attention-fond: #efede8; --teinte: #a29e95;
+  color: var(--fg);
+}
+.doc-clos button, .doc-clos a.bouton {
+  --fg: #1a1917; --fg-doux: #615e57; --accent: #2b5f8a; --accent-fonce: #234f73; --accent-fond: #e8f0f7; --alerte: #b3372d;
+}
+.doc-clos .cell-code { color: #8f8b82; background: #f3f1ed; border-color: #e1ddd5; }
+.doc-clos .ac-bas, .doc-clos .hc-op.renvoi { color: #8f8b82; }
+.doc-clos .badge { color: #8f8b82; background: #efede8; }
+.doc-clos img, .doc-clos svg { filter: grayscale(1); opacity: .6; }
 .hc-titre { margin: 16px 0 6px; font-size: 14px; font-weight: 650; }
 .hc td { vertical-align: top; }
 .hc .hc-quand { white-space: nowrap; color: var(--fg-doux); }
