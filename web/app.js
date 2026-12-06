@@ -598,7 +598,7 @@ function router(demandee = lireAdresse()) {
   etat.courant = e;
   window.scrollTo(0, 0);
   if (!id) pageListe();
-  else if (id === "nouveau") pageFiche(null, initiales);
+  else if (id === "nouveau") { if (initiales.copie) pageCopie(e, initiales); else pageFiche(null, initiales); }
   else pageFiche(id);
 }
 
@@ -1118,6 +1118,7 @@ async function pageFiche(id, valeursInitiales = {}) {
           <span id="position"></span>
           <button type="button" class="discret icone" id="suivant" title="Fiche suivante (Alt+↓)">›</button></div>`}
         ${extra}
+        ${boutonDupliquer(e, ligne)}
         ${etat.lectureSeule ? `<span class="compte">${e.mode === "lecture" && !["reception", "bon"].includes(e.nom) ? "Calculé par la base" : "Enregistré : ne se modifie pas"}</span>`
           : `${nouveau ? "" : `<button type="button" class="${e.nom === "commande" ? "" : "principal"}" id="modifier" title="Modifier la fiche (F2 ou double-clic sur un champ)">Modifier</button>
              <button type="button" id="annuler" hidden>Annuler</button>`}
@@ -1174,7 +1175,8 @@ async function pageFiche(id, valeursInitiales = {}) {
   if (!nouveau && MOUVEMENT_RAPIDE.includes(e.nom)) {
     dessinerResumeStock();
   }
-  if (e.nom === "article" && nouveau && form.elements.nature && form.elements.nature.value) valeursDuType(form);
+  // Copie d'un article : ses propres réglages, pas ceux proposés par son type.
+  if (e.nom === "article" && nouveau && form.elements.nature && form.elements.nature.value && !valeursInitiales._copie) valeursDuType(form);
   appliquerConditions();
   dessinerBadges();
   dessinerSommaire();
@@ -1206,7 +1208,8 @@ async function pageFiche(id, valeursInitiales = {}) {
     }
   }
   if (nouveau) { const premier = $("input:not([type=checkbox]):not([type=hidden]), select", form); if (premier) premier.focus(); }
-  else await chargerLies(ligne);
+  if (etat.aDire) { message(...etat.aDire); etat.aDire = null; }
+  if (!nouveau) await chargerLies(ligne);
 }
 
 // ------------------------------------------------------------------ Sommaire de la fiche (défilement par sections)
@@ -1785,7 +1788,13 @@ async function enregistrer(ev) {
     if (!etat.fiche || e.nom === "compteur") await chargerCodes();
     etat.nav.cle = null;  // le libellé ou les filtres de la liste latérale ont pu changer
     etat.modifie = false;
-    if (!etat.fiche) { location.hash = `#${e.nom}/${ligne.id}`; return; }
+    if (!etat.fiche) {
+      // Copie d'une fiche : ses fiches liées cochées sont recopiées à leur tour.
+      const erreurs = await recopierLies(ligne);
+      if (erreurs.length) etat.aDire = [`Fiche créée, mais ${erreurs.length > 1 ? `${erreurs.length} fiches liées n'ont pas pu être reprises` : "une fiche liée n'a pas pu être reprise"} : ${erreurs.slice(0, 5).join(" · ")}`, "erreur"];
+      location.hash = `#${e.nom}/${ligne.id}`;
+      return;
+    }
     await pageFiche(ligne.id);
     message("Fiche enregistrée.", "ok");
     setTimeout(() => { if ($("#message .ok")) message(""); }, 3000);

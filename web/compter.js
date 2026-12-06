@@ -10,10 +10,11 @@ const COMPTAGES = {
 };
 
 async function pageCompter(type, p) {
-  const t = COMPTAGES[type], l = etat.lieu, bon = await bonACompleter(p);
-  const valeurs = { magasin_destination_id: l.id, motif: type === "inventaire" ? "Inventaire" : "", ...Object.fromEntries(p), ...(bon ? bon.valeurs : {}) };
+  const t = COMPTAGES[type], l = etat.lieu, bon = await bonACompleter(p), copie = await documentACopier(p, "bon");
+  const valeurs = { magasin_destination_id: l.id, motif: type === "inventaire" ? "Inventaire" : "", ...Object.fromEntries(p),
+    ...(copie ? valeursBonCopie(copie.doc, copie.lignes) : {}), ...(bon ? bon.valeurs : {}) };
   $("#page").innerHTML = `
-    <div class="tete-liste"><h1>${t.titre}</h1><span class="compte">${bon ? `À ajouter au bon ${codeHtml(bon.code)}` : "plusieurs articles, un seul bon"}</span></div>
+    <div class="tete-liste"><h1>${t.titre}</h1><span class="compte">${bon ? `À ajouter au bon ${codeHtml(bon.code)}` : copie ? `Mêmes articles que ${codeHtml(copie.doc.code)} : comptez de nouveau` : "plusieurs articles, un seul bon"}</span></div>
     <form id="pb-form" class="pb" novalidate autocomplete="off">
       <div class="ligne-champs ac-tete">${await champsBon(t, valeurs)}</div>
       <div class="scan-barre"><label for="pb-scan">Scanner</label><input type="text" id="pb-scan" placeholder="Code-barres ou DataMatrix — Entrée" autocomplete="off"><span class="scan-message"></span></div>
@@ -45,6 +46,8 @@ async function pageCompter(type, p) {
   scanCompte(form);
   await suivreProprietaire(form);
   if (p.get("article")) await ajouterArticleCompte(form, p.get("article"));
+  // Refaire un retour ou un inventaire : les mêmes articles, à compter de nouveau (les quantités d'hier ne disent rien d'aujourd'hui).
+  if (copie) for (const x of articlesDuBon(copie.lignes)) await ajouterArticleCompte(form, x.article_id);
   const vide = $$(".ac-tete .filtre", form).find((x) => !x.hidden && $("span", x).textContent.includes("*") && !$("input[name]", x).value);
   $("input", vide || $(".ct-lignes", form)).focus();
 }

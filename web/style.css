@@ -1201,3 +1201,11 @@ button.principal.rouge { background: var(--alerte); border-color: var(--alerte);
 .date-ref-badge { height: 28px; padding: 0 10px; margin-right: 10px; border: 1px solid #e0a040; border-radius: 14px; background: var(--attention-fond); color: #8a5300; font-size: 12.5px; white-space: nowrap; }
 .date-ref-badge:hover { background: #ffecc7; }
 .date-ref-badge span { margin-left: 4px; font-weight: 700; }
+
+/* Copie d'une fiche : fiches liées à reprendre aussi. */
+.copie-lies {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 12px; padding: 8px 12px; font-size: 13px;
+  border: 1px solid var(--trait); border-left: 4px solid var(--accent); border-radius: var(--rayon); background: var(--accent-fond);
+}
+.copie-lies label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.copie-lies label:has(input:disabled) { color: var(--fg-pale); cursor: default; }

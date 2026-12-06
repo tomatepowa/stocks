@@ -80,6 +80,7 @@ référentiels officiels dans [README.md](README.md).
 | `web/tarifs.js` | Tarifs par fournisseur, relecture avant application, confirmation des prix inhabituels |
 | `web/preparer.js` | Préparation d'un bon de plusieurs articles, lots pris au premier périmé |
 | `web/compter.js` | Retours de service et inventaires : lots attendus, quantité rendue ou comptée |
+| `web/dupliquer.js` | Dupliquer : toute fiche (`#fichier/nouveau?copie=ID`, fiches liées au choix), commande (`#achats?copie=`), réception (`#receptionner?copie=`), bon (`#preparer?type=…&copie=`, `&ligne=ID`) |
 | `outils/groupe_test.py` | Groupe de cliniques de test, chargé par l'API (scénarios 1 et 2) |
 | `outils/produits_reels.py` | Produits réels tirés des référentiels importés, pour le générateur |
 | `outils/seuils_test.py` | Seuils de stock d'essai (lancé par `groupe_test.py`) |

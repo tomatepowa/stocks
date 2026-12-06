@@ -11,11 +11,15 @@ async function pageReception() {
   etat.modifie = false;
   const r = (etat.reception ??= { magasin: (etat.lieu || {}).id || "" });
   // Depuis la fiche d'un article (#receptionner?article=MED000005) : sa commande attendue, sinon une ligne à son nom.
-  const demande = new URLSearchParams(etat.hash.split("?")[1] || "").get("article");
+  const p = new URLSearchParams(etat.hash.split("?")[1] || ""), demande = p.get("article");
   const article = demande && (await api(`/api/e/article/${encodeURIComponent(demande)}`).catch(() => null));
+  // Réceptionner la même chose (#receptionner?copie=REC000012) : même fournisseur, mêmes magasins et quantités.
+  const copie = await documentACopier(p, "reception");
+  if (copie) r.magasin = copie.doc.magasin_id;
   $("#page").innerHTML = `
     <div class="tete-liste"><h1>Réception d'un colis</h1>
-      <span class="compte">Plusieurs références d'un même bon de livraison, enregistrées ensemble</span></div>
+      <span class="compte">${copie ? `Comme ${codeHtml(copie.doc.code)} : relisez les quantités, saisissez lots, péremptions et BL`
+        : "Plusieurs références d'un même bon de livraison, enregistrées ensemble"}</span></div>
     <form id="rc-form" class="rc" novalidate autocomplete="off">
       <div class="ligne-champs rc-tete">
         <label class="filtre"><span title="Magasin proposé pour chaque ligne ; une ligne peut arriver ailleurs (frigo…)">Magasin par défaut *</span>${await comboHtml("magasin_destination_id", "magasin", r.magasin, { placeholder: "PUI, économat…" })}</label>
@@ -83,10 +87,31 @@ async function pageReception() {
   const voulue = codeAdresse() && (await api(`/api/e/commande/${encodeURIComponent(codeAdresse())}`).catch(() => null));
   const commande = voulue ? form._attendues.find((c) => c.id === voulue.id)
     : article && commandesPossibles(form).find((c) => c.lignes.some((l) => l.article_id === article.id && Number(l.reste) > 0));
-  if (commande) await chargerCommande(form, commande); else await ajouterLigneReception(form, article ? { article: article.id } : {});
+  if (copie) await copierReception(form, copie);
+  else if (commande) await chargerCommande(form, commande); else await ajouterLigneReception(form, article ? { article: article.id } : {});
   dessinerAttendues(form);
   const ligne = article && $$("tbody tr", form).find((tr) => $("[name=article_id]", tr).value === String(article.id));
   (ligne ? $("[name=quantite]", ligne) : $(".scan-barre input")).focus();
+}
+
+/** Colis refait d'après une réception : fournisseur, puis chaque ligne avec son magasin, son emplacement et sa quantité,
+ *  dans le même conditionnement s'il existe encore. Lot, péremption, n° de série et BL sont ceux du nouveau colis. */
+async function copierReception(form, { doc, lignes }) {
+  remplirCombo("fournisseur_id", doc.fournisseur_id, await etiquette("fournisseur", doc.fournisseur_id), form);
+  form._fournisseurAuto = false;
+  for (const m of lignes) {
+    const tr = await ajouterLigneReception(form, { article: m.article_id, unite: m.conditionnement_id || "stock" });
+    if (m.magasin_destination_id && String(m.magasin_destination_id) !== form.elements.magasin_destination_id.value) {
+      remplirCombo("ligne_magasin_id", m.magasin_destination_id, await etiquette("magasin", m.magasin_destination_id), tr);
+      tr.dataset.magasinChoisi = "1";
+      await preparerLigneReception(form, tr, m.conditionnement_id || "stock", true);
+    }
+    if (m.emplacement_destination_id) remplirCombo("emplacement_destination_id", m.emplacement_destination_id, await etiquette("emplacement", m.emplacement_destination_id), tr);
+    const unite = $("[name=unite]", tr);
+    $("[name=quantite]", tr).value = unite.value === String(m.conditionnement_id || "stock") ? Number(m.nombre || m.quantite) : +(Number(m.quantite) / contenuUnite(unite)).toFixed(3);
+  }
+  if (!lignes.length) await ajouterLigneReception(form);
+  form.dispatchEvent(new Event("input"));
 }
 
 // ------------------------------------------------------------------ Commandes attendues
@@ -613,7 +638,8 @@ async function enregistrerReception(form) {
     }).join("");
     const total = faits.reduce((s, m) => s + Number(m.quantite) * Number(m.prix_unitaire || 0), 0);
     $("#rc-resultat").innerHTML = `<div class="prix-connus"><div class="prix-connus-tete"><strong>Réception <a href="#reception/${faits[0]._reception}">${esc(faits[0]._reception)}</a> enregistrée${corps.document ? ` : BL ${esc(corps.document)}` : ""}</strong>
-      <span class="compte">${pluriel(faits.length, "ligne")}, ${nf.format(+total.toFixed(2))} € HT</span>${suites}</div>
+      <span class="compte">${pluriel(faits.length, "ligne")}, ${nf.format(+total.toFixed(2))} € HT</span>${suites}<span class="espace"></span>
+      <a class="bouton petit" href="#receptionner?copie=${esc(faits[0]._reception)}" title="Nouveau colis avec les mêmes articles et quantités">Réceptionner la même chose</a></div>
       <table><thead><tr><th>Article</th><th>Magasin</th><th>Lot</th><th>Péremption</th><th class="num">Quantité</th><th class="num">Prix unitaire HT</th></tr></thead><tbody>
       ${faits.map((m) => `<tr><td>${avecCodes(m._article)}</td><td>${avecCodes(m._magasin || "")}</td><td>${esc(m.lot || "")}</td>
         <td>${m.peremption ? afficher({ genre: "date" }, m.peremption) : ""}</td><td class="num">${esc(enUnites(m.quantite, m._unite))}</td>

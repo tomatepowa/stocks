@@ -71,7 +71,10 @@ async function pagePreparer() {
   marquerMenu("preparer", BONS[type][0]);
   if (l && COMPTAGES[type]) { await pageCompter(type, p); return; }
   if (!l) { $("#page").innerHTML = `<p class="vide">Aucun magasin : créez d'abord la <a href="#plan">structure</a>.</p>`; return; }
-  const bon = await bonACompleter(p), valeurs = { depuis: type === "deplacement" ? l.id : "", ...Object.fromEntries(p), ...(bon ? bon.valeurs : {}) };
+  // Refaire un bon (#preparer?type=sortie&copie=SOR000003) : même destinataire, mêmes articles et quantités.
+  const copie = await documentACopier(p, "bon");
+  const bon = await bonACompleter(p), valeurs = { depuis: type === "deplacement" ? l.id : "", ...Object.fromEntries(p),
+    ...(copie ? valeursBonCopie(copie.doc, copie.lignes) : {}), ...(bon ? bon.valeurs : {}) };
   let champs = await champsBon(t, valeurs);
   if (type === "retour_fournisseur" && !bon) {
     for (const [cible, lib] of [["reception", "Toute une réception"], ["commande", "ou toute une commande"]]) {
@@ -79,7 +82,8 @@ async function pagePreparer() {
     }
   }
   $("#page").innerHTML = `
-    <div class="tete-liste"><h1>${t.titre}</h1><span class="compte">${bon ? `À ajouter au bon ${codeHtml(bon.code)}` : `${esc(l.nom)} · plusieurs articles, un seul bon`}</span></div>
+    <div class="tete-liste"><h1>${t.titre}</h1><span class="compte">${bon ? `À ajouter au bon ${codeHtml(bon.code)}` : copie ? `Comme ${codeHtml(copie.doc.code)} : relisez les quantités, les lots sont repris au premier périmé`
+      : `${esc(l.nom)} · plusieurs articles, un seul bon`}</span></div>
     <form id="pb-form" class="pb" novalidate autocomplete="off">
       <div class="ligne-champs ac-tete"><label class="filtre"><span title="Vide : tous les magasins de ce lieu (réserve, frigo, coffre…)">Depuis</span>${await comboHtml("depuis", "magasin", valeurs.depuis || "", { placeholder: "Tous les magasins du lieu" })}</label>${champs}</div>
       <div id="pb-propositions" class="rc-commandes" hidden></div>
@@ -119,6 +123,21 @@ async function pagePreparer() {
   figerDestinataire(form);
   await suivreDestinataire(form);
   for (const cible of ["reception", "commande"]) if (type === "retour_fournisseur" && p.get(cible)) { await chargerOrigine(form, cible, p.get(cible)); return; }
+  if (copie) {
+    for (const x of articlesDuBon(copie.lignes)) {
+      const n = await ajouterLigneBon(form, { article: await api(`/api/e/article/${x.article_id}`), quantite: x.quantite });
+      const unite = $(".pb-unite", n);
+      if (x.conditionnement_id && [...unite.options].some((o) => o.value === String(x.conditionnement_id))) {
+        unite.value = String(x.conditionnement_id);
+        $(".pb-qte", n).value = String(x.nombre).replace(".", ",");
+        unite.dispatchEvent(new Event("change"));
+      }
+    }
+    etat.modifie = true;
+    await dessinerPropositions(form);
+    $(".pb-qte", form).focus();
+    return;
+  }
   const article = p.get("article") && (await api(`/api/e/article/${encodeURIComponent(p.get("article"))}`).catch(() => null));
   const tr = await ajouterLigneBon(form, article ? { article } : {});
   await dessinerPropositions(form);
@@ -456,7 +475,8 @@ async function envoyerBon(form, t, lignes, de, recap, vider) {
     etat.modifie = false;
     if (form._bon) { location.hash = `#bon/${bon}`; return; }
     zone.innerHTML = "";
-    $("#pb-resultat").innerHTML = `<div class="prix-connus"><div class="prix-connus-tete"><strong>Bon <a href="#bon/${esc(bon)}">${esc(bon)}</a> enregistré</strong><span class="compte">${pluriel(faits.length, "ligne")}</span></div></div>`;
+    $("#pb-resultat").innerHTML = `<div class="prix-connus"><div class="prix-connus-tete"><strong>Bon <a href="#bon/${esc(bon)}">${esc(bon)}</a> enregistré</strong><span class="compte">${pluriel(faits.length, "ligne")}</span><span class="espace"></span>
+      <a class="bouton petit" href="#preparer?type=${form._type}&amp;copie=${esc(bon)}" title="Nouveau bon avec le même destinataire, les mêmes articles et quantités">Refaire ce bon</a></div></div>`;
     // Bon suivant : le séjour et le prescripteur ne se reportent pas d'un patient à l'autre.
     for (const c of ["sejour", "prescripteur"]) if (form.elements[c]) form.elements[c].value = "";
     await vider();

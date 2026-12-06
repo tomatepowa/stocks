@@ -33,8 +33,17 @@ async function pageAchats() {
   etat.modifie = false;
   const requete = new URLSearchParams(etat.hash.split("?")[1] || "");
   const a = (etat.achats ??= { magasin: "", etab: "", panier: new Map(), prix: new Map() });
-  Object.assign(a, { fournisseur: requete.get("fournisseur_id") || "", vue: "besoins", q: requete.get("q") || "", commande: null });
+  Object.assign(a, { fournisseur: requete.get("fournisseur_id") || "", vue: "besoins", q: requete.get("q") || "", commande: null, copie: null });
   viderPanier();
+  // Commander la même chose (#achats?copie=CDE000022) : mêmes magasin, fournisseur, articles et quantités, au tarif du jour.
+  if (requete.get("copie")) {
+    const source = await api(`/api/e/commande/${encodeURIComponent(requete.get("copie"))}`).catch(() => null);
+    if (source) {
+      a.copie = await api(`/api/commandes/${source.id}`);
+      Object.assign(a, { fournisseur: String(a.copie.fournisseur_id), vue: "catalogue" });
+      for (const l of a.copie.lignes) a.panier.set(l.article_id, { copie: l });
+    }
+  }
   if (requete.get("commande")) {
     a.commande = await api(`/api/commandes/${requete.get("commande")}`);
     Object.assign(a, { magasin: a.commande.magasin_id, etab: a.commande.etablissement_id, fournisseur: a.commande.fournisseur_id, vue: "catalogue" });
@@ -43,14 +52,15 @@ async function pageAchats() {
   // Magasin demandé, sinon celui du lieu de travail.
   if (!a.commande) {
     const possibles = await api("/api/e/magasin?_livrable=oui&actif=true");
-    const voulu = requete.get("magasin_id") || (etat.lieu || {}).id;
-    a.etab = "";
+    const voulu = (a.copie && a.copie.magasin_id) || requete.get("magasin_id") || (etat.lieu || {}).id;
+    a.etab = a.copie && String(a.copie.magasin_id) === String(voulu) ? a.copie.etablissement_id : "";
     a.magasin = (possibles.find((m) => String(m.id) === String(voulu)) || possibles[0] || { id: "" }).id;
   }
   const fixe = a.commande;
   $("#page").innerHTML = `
     <div class="tete-liste"><h1>${fixe ? `Compléter la commande ${codeHtml(fixe.code)}` : "Préparer des commandes"}</h1>
-      <span class="compte">${fixe ? `${esc(fixe.fournisseur.raison_sociale)} · ${avecCodes(fixe.magasin)}` : "Un panier, une commande par fournisseur"}</span>
+      <span class="compte">${fixe ? `${esc(fixe.fournisseur.raison_sociale)} · ${avecCodes(fixe.magasin)}`
+        : a.copie ? `Mêmes articles que ${codeHtml(a.copie.code)}, au tarif du jour : relisez les quantités` : "Un panier, une commande par fournisseur"}</span>
       <span class="espace"></span>${fixe ? `<a class="bouton" href="#commande/${fixe.id}">Retour à la commande</a>` : `<a class="bouton" href="#commande">Commandes en cours</a>`}</div>
     <div class="ligne-champs ac-tete">
       ${fixe ? "" : `<div class="filtre"><span>Livrer à</span>${await comboHtml("ac-magasin", "magasin", a.magasin, { placeholder: "Pharmacie, économat…" })}</div>
@@ -128,10 +138,23 @@ async function chargerAchats(proposer = false) {
   for (const l of r.lignes) {
     l.offre = l.offres.find((o) => String(o.fournisseur_id) === String(a.fournisseur)) || l.offres[0] || null;
     const x = a.panier.get(l.id);
+    if (x && x.copie) {
+      // Ligne reprise d'une commande : même fournisseur et même conditionnement si possible, sinon la même quantité en unités de stock.
+      const c = x.copie, f = String(a.copie.fournisseur_id);
+      const offre = l.offres.find((o) => String(o.fournisseur_id) === f && o.conditionnement_id === c.conditionnement_id) || l.offres.find((o) => String(o.fournisseur_id) === f) || l.offre;
+      if (!offre) { a.panier.delete(l.id); continue; }
+      l.offre = offre;
+      a.panier.set(l.id, { article: l, offre, auto: false,
+        nombre: offre.conditionnement_id === c.conditionnement_id ? Number(c.nombre) : Math.ceil(Number(c.quantite) / Number(offre.contenance) - 1e-9) });
+      continue;
+    }
     if (x) { l.offre = l.offres.find((o) => o.fournisseur_id === x.offre.fournisseur_id) || l.offre; continue; }
     if ((proposer || (a.vue === "besoins" && !a.q)) && l.offre && Number(l.besoin) > 0 && vaAvecCommande(l)) a.panier.set(l.id, { article: l, offre: l.offre, nombre: nombrePropose(l), auto: true });
   }
   a.lignes = r.lignes;
+  // Articles de la commande copiée qu'on ne peut plus commander ici (inactifs, plus de fournisseur…) : signalés, pas repris.
+  const perdus = [...a.panier].filter(([, x]) => x.copie).map(([, x]) => x.copie);
+  for (const l of perdus) a.panier.delete(l.article_id);
   if (!r.lignes.length) {
     zone.innerHTML = `<p class="vide">${a.q ? "Aucun article pour cette recherche." : a.vue === "besoins"
       ? "Rien à commander : aucun article sous son point de commande. « Tout le catalogue » montre les autres."
@@ -140,7 +163,7 @@ async function chargerAchats(proposer = false) {
     return;
   }
   const aCommander = r.lignes.filter((l) => a.panier.has(l.id)).length;
-  zone.innerHTML = `${proposer ? `<p class="discret ac-bilan">${pluriel(r.total, "article")} chez ce fournisseur, ${aCommander
+  zone.innerHTML = `${perdus.length ? `<p class="message erreur">Non repris de ${codeHtml(a.copie.code)} (plus commandable ici) : ${perdus.map((l) => `${codeHtml(l.code)} ${esc(l.designation)}`).join(", ")}</p>` : ""}${proposer ? `<p class="discret ac-bilan">${pluriel(r.total, "article")} chez ce fournisseur, ${aCommander
       ? `${nf.format(aCommander)} avec une quantité proposée d'après les seuils` : "aucun sous son seuil de commande"}.</p>` : ""}<div class="tableau principal"><table class="ac-lignes"><thead><tr><th>Article</th><th>Stock</th><th>${choixDuree()}</th><th>Fournisseur et conditionnement</th>
       <th class="num">Commander</th><th class="num">Prix HT</th><th class="num">Montant HT</th></tr></thead><tbody>${r.lignes.map(ligneAchat).join("")}</tbody></table></div>
     ${r.total > r.lignes.length ? `<p class="discret">${nf.format(r.lignes.length)} articles affichés sur ${nf.format(r.total)} : précisez la recherche.</p>` : ""}`;
@@ -431,6 +454,7 @@ async function dessinerCommande(id) {
       ${attendue && recu ? `<button type="button" id="cd-solder">Ne plus attendre le reste</button>` : ""}
       ${recu ? `<a class="bouton" href="#preparer?type=retour_fournisseur&amp;commande=${c.code}" title="Reprend tout ce qui a été reçu et se trouve encore en stock">Renvoyer au fournisseur</a>` : ""}
       ${prepa || c.statut === "annulee" ? "" : `<a class="bouton" href="#bon_commande/${c.code}">Bon de commande</a>`}
+      ${c.lignes.length ? `<a class="bouton" href="#achats?copie=${c.code}" title="Nouvelle commande avec les mêmes articles et quantités, à modifier avant de commander">Commander la même chose</a>` : ""}
       ${attendue ? `<a class="bouton principal" href="#receptionner/${c.code}">${recu ? "Réceptionner le reste" : "Réceptionner"}</a>` : ""}</div>
     ${c.lignes.length ? `<table class="cd-lignes"><thead><tr><th>Article</th><th>Conditionnement</th><th class="num">Commandé</th>${prepa ? "" : `<th class="num">Reçu</th><th class="num">Reste</th>`}
       <th class="num">Prix HT</th><th class="num">Montant HT</th>${prepa ? "<th></th>" : ""}</tr></thead><tbody>${c.lignes.map((l) => `<tr data-ligne="${l.id}">

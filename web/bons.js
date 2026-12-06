@@ -24,6 +24,10 @@ const DEJA_LU = new Set(["numero", "code", "circuit", "article_id", "quantite", 
 
 async function detailLigne(m) {
   const morceaux = [];
+  // Refaire seulement cette ligne : même article, même quantité, même destinataire.
+  const type = m.type.startsWith("inventaire") ? "inventaire" : m.type;
+  morceaux.push(`<a class="bouton petit" href="${m.reception_id ? `#receptionner?copie=${m.reception_id}&amp;ligne=${m.id}`
+    : `#preparer?type=${type}&amp;copie=${m.bon_id}&amp;ligne=${m.id}`}">${m.reception_id ? "Réceptionner" : "Refaire"} cette ligne</a>`);
   for (const c of etat.entites.mouvement.champs) {
     const v = m[c.col];
     if (DEJA_LU.has(c.col) || v === null || v === undefined || v === "" || v === false) continue;
@@ -73,6 +77,7 @@ async function dessinerReception(r) {
   marquerClos(zone, toutRenvoye || (!!r.commandes && !restent.length));
   zone.innerHTML = `<div class="prix-connus-tete cd-tete"><strong>${pluriel(lignes.length, "ligne")} · ${euros(r.montant)} HT</strong>
       ${r.commandes ? `<span>Commande${r.commandes.includes(",") ? "s" : ""} : ${r.commandes.split(", ").map((c) => `<a href="#commande/${c}">${codeHtml(c)}</a>`).join(", ")}</span>` : `<span class="discret">Sans commande</span>`}<span class="espace"></span>
+      <a class="bouton" href="#receptionner?copie=${r.code}" title="Nouveau colis avec le même fournisseur, les mêmes articles et quantités, à modifier avant d'enregistrer">Réceptionner la même chose</a>
       ${!toutRenvoye ? `<a class="bouton" href="#preparer?type=retour_fournisseur&amp;reception=${r.code}" title="Reprend tout ce qui a été reçu et se trouve encore en stock">Renvoyer au fournisseur</a>` : `<span class="badge petit gris">Entièrement renvoyée</span>`}</div>
     ${restent.map((c) => `<div class="rc-commande" data-commande="${c.id}"><span>${codeHtml(c.code)} : il reste ${pluriel(resteALivrer(c), "article")} à livrer</span><span class="espace"></span>
       <a class="bouton petit" href="#receptionner/${c.code}">Réceptionner le reste</a><button type="button" class="petit">Le reste n'arrivera pas</button></div>`).join("")}
@@ -94,7 +99,8 @@ async function dessinerBon(b) {
   const duJour = new Date(b.le).toDateString() === new Date().toDateString();
   const valeur = lignes.reduce((n, m) => n + (m.type === "inventaire_moins" ? -1 : 1) * m.quantite * (m.valeur_unitaire || 0), 0);
   zone.innerHTML = `<div class="prix-connus-tete cd-tete"><strong>${pluriel(lignes.length, "ligne")} · ${euros(valeur)} HT</strong><span class="espace"></span>
-      ${duJour ? `<a class="bouton" href="#preparer?type=${b.type}&amp;bon=${b.code}">＋ Ajouter des lignes</a>` : ""}</div>
+      ${duJour ? `<a class="bouton" href="#preparer?type=${b.type}&amp;bon=${b.code}">＋ Ajouter des lignes</a>` : ""}
+      <a class="bouton" href="#preparer?type=${b.type}&amp;copie=${b.code}" title="Nouveau bon avec le même destinataire, les mêmes articles et quantités, à modifier avant d'enregistrer">Refaire ce bon</a></div>
     ${lignesDocument(lignes, "Magasin", (m) => m._l_magasin_source_id || m._l_magasin_destination_id, (m) => m.valeur_unitaire)}`;
   lierLignesDocument(zone, lignes);
 }
