@@ -429,10 +429,14 @@ function dessinerMenu() {
   for (const b of $$("#espaces button")) {
     b.addEventListener("click", () => (etat.panneau === b.dataset.groupe ? fermerPanneau() : ouvrirPanneau(b.dataset.groupe)));
     // Panneau déjà ouvert : survoler un autre espace l'affiche (comme une barre de menus), mais seulement
-    // quand la souris s'y arrête : la traverser en descendant vers le panneau ne le change pas.
-    const basculer = () => { if (etat.panneau && etat.panneau !== b.dataset.groupe) ouvrirPanneau(b.dataset.groupe); };
-    b.addEventListener("mousemove", () => { clearTimeout(etat.survolMenu); etat.survolMenu = setTimeout(basculer, 180); });
-    b.addEventListener("mouseleave", () => clearTimeout(etat.survolMenu));
+    // quand la souris y reste un instant (l'espace se remplit en attendant) : le traverser en descendant
+    // vers le panneau ne le change pas.
+    b.addEventListener("mouseenter", () => {
+      if (!etat.panneau || etat.panneau === b.dataset.groupe) return;
+      b.classList.add("en-attente");
+      etat.survolMenu = setTimeout(() => { b.classList.remove("en-attente"); if (etat.panneau) ouvrirPanneau(b.dataset.groupe); }, 280);
+    });
+    b.addEventListener("mouseleave", () => { clearTimeout(etat.survolMenu); b.classList.remove("en-attente"); });
   }
 }
 

@@ -788,6 +788,11 @@ a.bouton.principal:hover { background: var(--accent-fonce); }
   box-shadow: inset 0 -3px 0 transparent; gap: 4px; }
 .espaces button:hover, .espaces button.ouvert { color: var(--fg); background: #f6f4ef; }
 .espaces button.actif { color: var(--fg); box-shadow: inset 0 -3px 0 var(--accent); }
+/* Survol d'un autre espace, panneau ouvert : il se remplit le temps que son panneau s'affiche. */
+.espaces button.en-attente { --remplissage: color-mix(in srgb, var(--accent) 22%, #fff);
+  background: #f6f4ef linear-gradient(var(--remplissage), var(--remplissage)) no-repeat left / 0 100%;
+  animation: remplir-espace var(--delai-menu, 280ms) linear forwards; }
+@keyframes remplir-espace { to { background-size: 100% 100%; } }
 /* Les étapes se suivent ; les référentiels et les réglages sont à côté du parcours. */
 .espaces .pas { position: relative; }
 .espaces .pas + .pas::before { content: "›"; position: absolute; left: -3px; top: 50%; transform: translateY(-54%); color: var(--trait-fort); font-size: 17px; }
