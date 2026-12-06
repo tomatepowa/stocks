@@ -413,7 +413,8 @@ pub async fn lister(
         e.etiquette.to_string()
     };
     // Fiches proposées en tête, marquées `_d_abord` : `_d_abord=1,2,3` (ex. : fournisseurs des articles affichés) ;
-    // `_d_abord_article=id` (magasins) : ceux où l'article a un seuil ou du stock.
+    // `_d_abord_article=id` (magasins) : ceux où l'article a un seuil ou du stock ;
+    // `_d_abord_fournisseur=id` (magasins) : ceux où un article ayant un prix actif chez ce fournisseur a un seuil ou du stock.
     let nombres = |k: &str| {
         params.get(k).map(|v| v.trim_matches(',')).filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == ','))
     };
@@ -423,6 +424,12 @@ pub async fn lister(
         format!(
             "(exists (select 1 from article_magasin am where am.magasin_id = t.id and am.article_id = {v} and am.actif)
               or exists (select 1 from stock s where s.magasin_id = t.id and s.article_id = {v} and s.quantite > 0))"
+        )
+    } else if let Some(v) = params.get("_d_abord_fournisseur").filter(|v| e.table == "magasin" && !v.is_empty() && v.chars().all(|c| c.is_ascii_digit())) {
+        format!(
+            "exists (select 1 from article_fournisseur af where af.fournisseur_id = {v} and af.actif
+                      and (exists (select 1 from article_magasin am where am.magasin_id = t.id and am.article_id = af.article_id and am.actif)
+                        or exists (select 1 from stock s where s.magasin_id = t.id and s.article_id = af.article_id and s.quantite > 0)))"
         )
     } else {
         "t.id is null".into() // toujours faux (une constante ne se trie pas)

@@ -70,23 +70,26 @@ async function pageAchats() {
       <button type="button" id="ac-charger" title="Tous ses articles, avec la quantité à commander d'après les seuils de stock" hidden>Charger tous ses articles</button>
       <label class="filtre"><span>Rechercher</span><input type="search" id="ac-q" value="${esc(a.q)}" placeholder="Nom, code, CIP, référence…" autocomplete="off"></label>
     </div>
+    <div id="message"></div>
     <div id="ac-liste"></div>
     <div class="ac-panier" id="ac-panier" hidden></div>`;
   const recharger = () => chargerAchats();
+  let ouvrir = false;  // magasin de livraison à choisir parmi ceux du fournisseur
   if (!fixe) {
-    // Magasins du lieu de travail en tête.
+    // En tête : les magasins où le fournisseur choisi a des articles, sinon ceux du lieu de travail.
     activerCombo($(".combo[data-col=ac-magasin]"), () => ({ actif: "true", _livrable: "oui",
-      ...(etat.lieu ? { _d_abord: [...etat.lieu.magasins].join(",") } : {}) }), async (id) => {
+      ...(a.fournisseur ? { _d_abord_fournisseur: a.fournisseur } : etat.lieu ? { _d_abord: [...etat.lieu.magasins].join(",") } : {}) }), async (id) => {
       if (!id) return;
-      a.magasin = id; a.etab = ""; viderPanier();
+      a.magasin = id; a.etab = ""; viderPanier(); message("");
       await choisirEtablissementAchats();
       recharger();
-    }, { enTete: etat.lieu ? `Magasins de ${etat.lieu.nom}` : "" });
+    }, { enTete: () => (a.fournisseur ? "Magasins où ce fournisseur a des articles" : etat.lieu ? `Magasins de ${etat.lieu.nom}` : "") });
     // Fournisseurs ayant un prix pour les articles affichés : en tête de la liste.
     activerCombo($(".combo[data-col=ac-fournisseur]"), () => ({ actif: "true",
       _d_abord: [...new Set((a.lignes || []).flatMap((l) => l.offres.map((o) => o.fournisseur_id)))].join(",") }),
-      (id) => { a.fournisseur = id; recharger(); }, { enTete: "Fournisseurs des articles affichés" });
+      async (id) => { a.fournisseur = id; const ouvrir = await magasinDuFournisseur(); await recharger(); if (ouvrir) ouvrirMagasins(); }, { enTete: "Fournisseurs des articles affichés" });
     $("#ac-etab").addEventListener("change", (ev) => { a.etab = ev.target.value; viderPanier(); recharger(); });
+    ouvrir = !a.copie && !requete.get("magasin_id") && await magasinDuFournisseur();
     await choisirEtablissementAchats();
   }
   for (const b of $$("[data-vue]")) b.addEventListener("click", () => { a.vue = b.dataset.vue; recharger(); });
@@ -94,6 +97,7 @@ async function pageAchats() {
   let minuterie;
   $("#ac-q").addEventListener("input", (ev) => { clearTimeout(minuterie); minuterie = setTimeout(() => { a.q = ev.target.value.trim(); recharger(); }, 250); });
   await recharger();
+  if (ouvrir) ouvrirMagasins();
   // Un seul article cherché (bouton « Commander » de sa fiche) : il reste à saisir la quantité.
   const quantites = $$("#ac-liste .ac-qte");
   if (requete.get("q") && quantites.length === 1) quantites[0].focus();
@@ -108,6 +112,36 @@ async function choisirEtablissementAchats() {
   $("#ac-etab").innerHTML = admis.map((e) => `<option value="${e.id}" ${String(e.id) === String(a.etab) ? "selected" : ""}>${esc(e._etiquette)}</option>`).join("");
   $("#ac-etab-zone").hidden = admis.length < 2;
 }
+
+/** Fournisseur choisi : si le magasin de livraison n'a aucun de ses articles (ni seuil ni stock), en prendre un qui en a.
+ *  Jamais au détriment d'une saisie (quantité tapée dans le panier). D'office seulement si le choix est clair : le magasin
+ *  du lieu de travail, ou le seul concerné ; sinon vrai : la liste est à ouvrir (`ouvrirMagasins`), ces magasins en tête. */
+async function magasinDuFournisseur() {
+  const a = etat.achats;
+  if (!a.fournisseur || a.commande || [...a.panier.values()].some((x) => !x.auto)) return;
+  const concernes = (await api(`/api/e/magasin?_livrable=oui&actif=true&_d_abord_fournisseur=${a.fournisseur}&limit=30`)).filter((m) => m._d_abord);
+  if (!concernes.length || concernes.some((m) => String(m.id) === String(a.magasin))) return;
+  // Par ordre de préférence : un magasin du lieu de travail, de son établissement, ou le seul concerné.
+  const l = etat.lieu, lieu = l ? concernes.filter((m) => l.magasins.has(Number(m.id))) : [];
+  const site = l ? concernes.filter((m) => String(m.etablissement_id) === String(l.etablissement_id)) : [];
+  const meilleurs = [lieu, site, concernes].find((x) => x.length), m = meilleurs.length === 1 ? meilleurs[0] : null;
+  const combo = $(".combo[data-col=ac-magasin]");
+  if (!m) {
+    message(`${concernes.length} magasins reçoivent des articles de ce fournisseur : choisissez où livrer.`, "attention");
+    return true;
+  }
+  a.magasin = m.id; a.etab = ""; viderPanier();
+  $("input[type=hidden]", combo).value = m.id;
+  const texte = $(".combo-texte", combo);
+  texte.value = m._etiquette;
+  texte.dispatchEvent(new Event("rempli"));
+  await choisirEtablissementAchats();
+  message(`Livraison à ${m._etiquette}, le magasin où ce fournisseur a des articles`
+    + (l && !lieu.length ? ` (hors de ${l.nom}).` : "."), "ok");
+}
+
+/** Ouvre la liste « Livrer à » (le focus la déroule). */
+const ouvrirMagasins = () => $(".combo[data-col=ac-magasin] .combo-texte").focus();
 
 function viderPanier() {
   etat.achats.panier.clear();
