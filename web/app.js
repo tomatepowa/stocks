@@ -397,6 +397,7 @@ async function demarrer() {
   dessinerLieu();
   activerDateReference();
   document.body.classList.toggle("nav-repliee", prefs.lire("navRepliee", false));
+  if (prefs.lire("navLargeur", null)) document.documentElement.style.setProperty("--nav-l", `${prefs.lire("navLargeur", null)}px`);
   $("#aller").addEventListener("click", ouvrirPalette);
   activerAdresses();
   activerEvolutions();
@@ -909,13 +910,17 @@ async function dessinerNavigation() {
         <div class="puces-filtres nav-puces" id="nav-puces"></div>
       </div>
       <div class="nav-liste"></div>
-      <div class="nav-pied" hidden></div>`;
+      <div class="nav-pied" hidden></div>
+      <div class="nav-poignee" title="Glisser pour élargir ou rétrécir la liste ; double-clic : à la largeur des libellés"></div>`;
     etat.nav = { tete: e.nom, cle: null };
-    activerRecherche($("#nav-recherche", nav), e, m, { surTexte: dessinerNavigation, surFiltres: dessinerNavigation });
+    const recherche = activerRecherche($("#nav-recherche", nav), e, m, { surTexte: dessinerNavigation, surFiltres: dessinerNavigation });
     $("#nav-rapides", nav).addEventListener("click", (ev) => {
       const b = ev.target.closest("[data-rapide]");
-      if (b) { basculerFiltreRapide(e, m, Number(b.dataset.rapide)); dessinerNavigation(); }
+      if (!b) return;
+      const cle = basculerFiltreRapide(e, m, Number(b.dataset.rapide));
+      if (cle) recherche.saisir(`${cle}:`); else dessinerNavigation();
     });
+    activerPoigneeNav($(".nav-poignee", nav));
     $("#nav-puces", nav).addEventListener("click", (ev) => {
       const b = ev.target.closest("[data-retirer]");
       if (b) { delete m.filtres[b.dataset.retirer]; dessinerNavigation(); }
@@ -966,6 +971,33 @@ async function dessinerNavigation() {
     if (actif) a.scrollIntoView({ block: "nearest" });
   }
   majPosition();
+}
+
+/** Largeur de la liste latérale : glissée à la souris (gardée d'une visite à l'autre), ou ajustée aux libellés
+ *  par un double-clic. */
+function activerPoigneeNav(poignee) {
+  const poser = (l) => {
+    const largeur = Math.round(Math.min(Math.max(l, 180), Math.min(520, innerWidth * 0.45)));
+    document.documentElement.style.setProperty("--nav-l", `${largeur}px`);
+    prefs.ecrire("navLargeur", largeur);
+  };
+  poignee.addEventListener("pointerdown", (ev) => {
+    ev.preventDefault();
+    poignee.setPointerCapture(ev.pointerId);
+    document.body.classList.add("nav-glisse");
+    const bouger = (e2) => poser(e2.clientX);
+    const lacher = () => {
+      poignee.removeEventListener("pointermove", bouger);
+      document.body.classList.remove("nav-glisse");
+    };
+    poignee.addEventListener("pointermove", bouger);
+    poignee.addEventListener("pointerup", lacher, { once: true });
+  });
+  poignee.addEventListener("dblclick", () => {
+    const libelles = $$("#navigation .nav-lib, #navigation .nav-item");
+    const besoin = Math.max(0, ...libelles.map((x) => x.scrollWidth - x.clientWidth));
+    poser($("#navigation").offsetWidth + besoin + 4);
+  });
 }
 
 function majPosition() {

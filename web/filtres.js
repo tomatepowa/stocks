@@ -75,7 +75,7 @@ async function valeursCle(e, def, saisie) {
   }
   if (def.genre === "ref" || def.genre === "fournisseur") {
     const cible = def.genre === "ref" ? def.champ.extra : "fournisseur";
-    const lignes = await api(`/api/e/${cible}?${new URLSearchParams({ q: saisie, limit: "8" })}`).catch(() => []);
+    const lignes = await api(`/api/e/${cible}?${new URLSearchParams({ q: saisie, limit: "10" })}`).catch(() => []);
     return lignes.map((l) => ({ valeur: def.genre === "ref" ? String(l.id) : l.code, html: avecCodes(l._etiquette), code: decouper(l._etiquette)[0] }));
   }
   const col = def.param.replace(/^[%^]/, "");
@@ -151,18 +151,30 @@ function filtresRapides(e) {
     r.push({ lib: "Au livret", col: "au_livret", val: "true" });
     r.push({ lib: "Stupéfiants", col: "liste", val: "stupefiant" });
   }
+  // Fournisseur : choisi dans la recherche (« fou: » et ses propositions).
+  const fou = [...clesRecherche(e)].find(([, d]) => d.genre === "fournisseur" || (d.genre === "ref" && d.champ.extra === "fournisseur"));
+  if (fou && e.nom !== "fournisseur") r.push({ lib: "Fournisseur…", col: fou[1].param, cle: fou[0], titre: "Choisir un fournisseur" });
   return r;
 }
 
 function filtresRapidesHtml(e, m) {
-  return filtresRapides(e).map((f, i) => `<button type="button" class="filtre-rapide${m.filtres[f.col] === f.val ? " actif" : ""}${f.couleur ? ` type-${f.couleur}` : ""}"
-    data-rapide="${i}" title="${esc(f.titre || f.lib)}" aria-pressed="${m.filtres[f.col] === f.val}">${esc(f.lib)}</button>`).join("");
+  return filtresRapides(e).map((f, i) => {
+    const actif = f.cle ? m.filtres[f.col] !== undefined : m.filtres[f.col] === f.val;
+    return `<button type="button" class="filtre-rapide${actif ? " actif" : ""}${f.couleur ? ` type-${f.couleur}` : ""}"
+      data-rapide="${i}" title="${esc(actif && f.cle ? "Retirer ce filtre" : f.titre || f.lib)}" aria-pressed="${actif}">${esc(actif && f.cle ? f.lib.replace("…", " ✕") : f.lib)}</button>`;
+  }).join("");
 }
 
-/** Un clic sur un filtre rapide : le pose, ou le retire s'il était posé. */
+/** Un clic sur un filtre rapide : le pose, ou le retire s'il était posé. Rend la clé à saisir quand la valeur
+ *  se choisit dans la recherche (fournisseur). */
 function basculerFiltreRapide(e, m, i) {
   const f = filtresRapides(e)[i];
+  if (f.cle) {
+    if (m.filtres[f.col] !== undefined) { poserFiltre(m, f.col, null); return null; }
+    return f.cle;
+  }
   poserFiltre(m, f.col, m.filtres[f.col] === f.val ? null : f.val);
+  return null;
 }
 
 /** Branche un champ de recherche : propositions sous le champ, morceaux « clé:valeur » changés en filtres.
@@ -280,5 +292,12 @@ function activerRecherche(champ, e, m, { surTexte, surFiltres }) {
     const b = ev.target.closest("[data-i]");
     if (b && choix[Number(b.dataset.i)]) choix[Number(b.dataset.i)].agir();
   });
-  return { proposer, fermer };
+  // Commence un morceau « clé: » au bout du champ et montre ses valeurs.
+  const saisir = (debut) => {
+    champ.value = (champ.value.trim() ? `${champ.value.trim()} ` : "") + debut;
+    champ.focus();
+    champ.setSelectionRange(champ.value.length, champ.value.length);
+    proposer();
+  };
+  return { proposer, fermer, saisir };
 }

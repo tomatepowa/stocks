@@ -1299,3 +1299,10 @@ button.filtre-rapide.actif[class*="type-"] { background: var(--type); border-col
 .propositions-recherche button.vif, .propositions-recherche button:hover { background: var(--accent-fond); }
 .propositions-recherche .note { padding: 3px 8px; font-size: 12px; color: var(--fg-doux); }
 .propositions-recherche small { color: var(--fg-pale); margin-left: 4px; }
+
+/* Liste latérale : rien ne déborde (le champ de recherche se plie à la largeur) ; poignée pour la largeur. */
+.nav-tete > *, .recherche-avancee, .recherche-avancee input { min-width: 0; }
+.nav-poignee { position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; cursor: col-resize; z-index: 7; }
+.nav-poignee:hover, body.nav-glisse .nav-poignee { background: linear-gradient(90deg, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
+body.nav-glisse { cursor: col-resize; user-select: none; }
+body.nav-repliee .nav-poignee { display: none; }
