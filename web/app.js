@@ -669,6 +669,7 @@ async function pageListe() {
       <button type="button" id="bouton-filtres" class="filtres-bouton">Filtres</button>
       <span class="compte" id="compte"></span>
       <span class="espace"></span>
+      ${["stock", "lot"].includes(e.nom) ? champDateReference() : ""}
       ${e.nom === "stock" ? choixDuree() : ""}
       ${action ? `<a class="bouton principal" href="${action[1]}">${action[0]}</a>` : ""}
       ${e.nom === "reception" ? `<a class="bouton" href="#receptionner" title="Plusieurs références d'un même bon de livraison">Réceptionner un colis</a>` : ""}
@@ -1728,6 +1729,33 @@ function demander(question, oui) {
     d.showModal();
   });
 }
+
+/** Relecture avant de toucher au stock : tout ce qui va être enregistré, d'un coup d'œil. Le stock ne change qu'après
+ *  le bouton `oui` ; « Retour » a la main, comme dans `demander`.
+ *  `entete` : [[libellé, html]] ; `lignes` : [{ article, lot, lieu, quantite, montant, alerte }] (html) ;
+ *  `notes` : phrases sous le tableau ; `danger` : bouton rouge (destruction). */
+function recapituler({ titre, entete = [], lignes, total = "", notes = [], oui, danger = false }) {
+  const d = document.createElement("dialog"), montants = lignes.some((l) => l.montant), alertes = lignes.filter((l) => l.alerte).length;
+  for (const x of $$("dialog.question")) x.close("");
+  d.className = "question recap";
+  d.innerHTML = `<form method="dialog"><h2>${esc(titre)}</h2>
+    ${entete.length ? `<div class="recap-entete">${entete.filter(([, v]) => v).map(([k, v]) => `<span><span class="discret">${esc(k)}</span> ${v}</span>`).join("")}</div>` : ""}
+    ${alertes ? `<p class="recap-alerte">${alertes > 1 ? `${alertes} lignes à vérifier` : "Une ligne à vérifier"} : surlignée${alertes > 1 ? "s" : ""} ci-dessous.</p>` : ""}
+    <div class="recap-table"><table><thead><tr><th>Article</th><th>Lot · péremption</th><th>Magasin</th><th class="num">Quantité</th>${montants ? `<th class="num">Montant HT</th>` : ""}</tr></thead>
+    <tbody>${lignes.map((l) => `<tr${l.alerte ? ` class="recap-ecart"` : ""}><td>${l.article}${l.alerte ? `<div class="recap-motif">${l.alerte}</div>` : ""}</td><td>${l.lot || ""}</td><td>${l.lieu || ""}</td>
+      <td class="num">${l.quantite}</td>${montants ? `<td class="num">${l.montant || ""}</td>` : ""}</tr>`).join("")}</tbody></table></div>
+    <div class="recap-pied"><span>${pluriel(lignes.length, "ligne")}${total ? ` · <strong>${total}</strong>` : ""}</span>${notes.map((n) => `<span>${n}</span>`).join("")}</div>
+    <div class="actions"><button value="" autofocus>Retour</button><button value="oui" class="principal${danger ? " rouge" : ""}">${esc(oui)}</button></div></form>`;
+  document.body.append(d);
+  d.addEventListener("keydown", (ev) => ev.stopPropagation());
+  return new Promise((rendre) => {
+    d.addEventListener("close", () => { d.remove(); rendre(d.returnValue === "oui"); });
+    d.showModal();
+  });
+}
+
+/** Texte affiché d'un champ de lien (combo) d'un formulaire. */
+const texteCombo = (col, el = document) => { const c = $(`.combo[data-col="${col}"] .combo-texte`, el); return c ? c.value.trim() : ""; };
 
 async function enregistrer(ev) {
   ev.preventDefault();

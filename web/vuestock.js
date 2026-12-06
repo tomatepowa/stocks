@@ -18,6 +18,7 @@ async function pageVueStock() {
       <label class="filtre"><span>Article ou lot</span><input type="search" id="vs-texte" value="${esc(v.texte)}" placeholder="Code, désignation, lot…"></label>
       <label class="case"><input type="checkbox" id="vs-stup" ${v.stup ? "checked" : ""}> Stupéfiants seulement</label>
       <label class="case"><input type="checkbox" id="vs-peri" ${v.perissables ? "checked" : ""}> Périmés ou à moins de ${moisAlerte()} mois</label>
+      ${champDateReference()}
       <span class="espace"></span>
       <label class="filtre vs-duree"><span>Courbes sur</span>${choixDuree()}</label>
       <button type="button" id="vs-tout">Tout déplier</button><button type="button" id="vs-rien">Tout replier</button>

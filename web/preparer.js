@@ -401,7 +401,7 @@ function activerScanBon(form) {
 }
 
 async function enregistrerBon(form) {
-  const zone = $("#pb-message"), t = PREPARATIONS[form._type], lignes = [], de = [];
+  const zone = $("#pb-message"), t = PREPARATIONS[form._type], lignes = [], de = [], recap = [];
   const remplacement = !!form._origine && !!form.elements.remplacement && form.elements.remplacement.checked;
   const dire = (m) => { zone.innerHTML = `<span class="message erreur">${esc(m)}</span>`; };
   if ($(".scan-choix", form)) return dire("Choisissez d'abord l'article scanné");
@@ -417,11 +417,12 @@ async function enregistrerBon(form) {
         ...(recue ? { retour_de_id: recue.id, commande_ligne_id: remplacement ? recue.commande_ligne_id : null } : {}),
         ...(k.value && Number.isInteger(+(q / coef).toFixed(6)) ? { conditionnement_id: Number(k.value), nombre: Math.round(q / coef) } : { quantite: q }) });
       de.push(tr);
+      recap.push({ article: `${codeHtml(tr._p.article.code)} ${esc(tr._p.article.designation)}`, lot: lotRecap(l), lieu: avecCodes(l._l_magasin_id || ""),
+        quantite: esc(enUnites(q, tr._p.article.unite_stock)) });
     }
   }
   if (!lignes.length) return dire("Indiquez au moins un article et sa quantité.");
-  if (form._type === "destruction" && !(await demander(`Détruire ${pluriel(lignes.length, "lot")} ?\nLe stock est retiré définitivement.`, "Détruire"))) return undefined;
-  return envoyerBon(form, t, lignes, de, async () => {
+  return envoyerBon(form, t, lignes, de, recap, async () => {
     if (form._origine) {
       form._origine = null;
       for (const c of ["fournisseur_id", "origine_reception", "origine_commande"]) remplirCombo(c, "", "", form);
@@ -433,11 +434,21 @@ async function enregistrerBon(form) {
   });
 }
 
-/** Enregistre un bon : `de` donne la ligne à l'écran de chaque ligne envoyée, `vider` prépare le bon suivant. */
-async function envoyerBon(form, t, lignes, de, vider) {
+/** Lot, série et péremption d'une ligne de récapitulatif. */
+const lotRecap = (l) => [l.numero_serie && `n° ${esc(l.numero_serie)}`, l.lot ? esc(l.lot) : "",
+  l.peremption && `<span class="${classePeremption(l.peremption)}">${dateFr(l.peremption)}</span>`].filter(Boolean).join(" · ");
+
+/** Enregistre un bon après relecture : `de` donne la ligne à l'écran de chaque ligne envoyée, `recap` ce qui s'en affiche,
+ *  `vider` prépare le bon suivant. */
+async function envoyerBon(form, t, lignes, de, recap, vider) {
   const zone = $("#pb-message"), corps = { type: form._type, lignes };
   if (form._bon) corps.bon_id = form._bon.id;
   for (const [col, cible] of t.champs) { const v = form.elements[col].value; corps[col] = cible && v ? Number(v) : v; }
+  const entete = t.champs.map(([col, cible, lib]) => [lib.replace(" *", ""), cible ? avecCodes(texteCombo(col, form)) : esc(form.elements[col].value.trim())]);
+  const destruction = form._type === "destruction";
+  if (!(await recapituler({ titre: `${t.titre} : à relire avant d'enregistrer`, entete, lignes: recap, danger: destruction,
+    notes: [destruction ? "Le stock est retiré définitivement." : "Le stock change à l'enregistrement ; le bon ne se modifie plus."],
+    oui: recap.length > 1 ? `${t.verbe} (${recap.length} lignes)` : t.verbe }))) return;
   $("#pb-valider").disabled = true;
   try {
     const faits = await api("/api/bon", { method: "POST", body: JSON.stringify(corps) }), bon = faits[0]._bon;
