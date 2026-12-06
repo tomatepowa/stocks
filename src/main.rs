@@ -99,7 +99,9 @@ async fn main() -> Result<()> {
     let cli = Cli::parse();
     let mut config: tokio_postgres::Config = cli.db.parse().context("chaîne de connexion")?;
     // Journées du registre et des exports : celles de Paris, quel que soit le fuseau du serveur.
-    config.options("-c TimeZone=Europe/Paris");
+    // Sans compilation JIT : sur les listes (beaucoup de sous-requêtes, peu de lignes), elle coûtait
+    // plusieurs secondes pour une requête de 0,1 s.
+    config.options("-c TimeZone=Europe/Paris -c jit=off");
     let pool = Pool::builder(Manager::new(config, NoTls)).max_size(16).build()?;
     migrer(&pool).await?;
 

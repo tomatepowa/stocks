@@ -233,6 +233,7 @@ fn colonnes_derivees(e: &Entite) -> String {
 /// `_en_stock` (articles) : articles en stock dans ce magasin.
 /// `_lieu` : lignes d'une pharmacie ou d'un économat (magasins commandés ensemble) ; `_attendue`, `_peremption`,
 /// `_rupture`, `_a_remplir`, `_depuis` : travail en attente (accueil).
+/// `tri=col` / `tri=-col` : ordre d'une colonne ; `offset=n` : page suivante (avec `limit`).
 /// En-tête `X-Total` : nombre de lignes sans la limite (`limit=0` : seulement ce nombre).
 pub async fn lister(
     State(etat): State<Arc<Etat>>,
@@ -403,12 +404,13 @@ pub async fn lister(
         .collect();
     let derives = colonnes_derivees(e);
     // Fichier avec un ordre d'affichage (formes, rôles…) : dans cet ordre, sinon par étiquette.
-    let (tri_y, tri_t) = if e.champ("ordre").is_some() {
-        ("y.ordre, y._etiquette", "t.ordre, _etiquette")
+    // (L'expression de l'étiquette, pas son alias : le tri sert aussi au rang, où l'alias n'existe pas.)
+    let tri_t = if e.champ("ordre").is_some() {
+        format!("t.ordre, {}", e.etiquette)
     } else if matches!(e.table, "commande" | "reception" | "bon" | "mouvement") {
-        ("y.id desc", "t.id desc") // les plus récentes d'abord
+        "t.id desc".into() // les plus récentes d'abord
     } else {
-        ("y._etiquette", "_etiquette")
+        e.etiquette.to_string()
     };
     // Fiches proposées en tête, marquées `_d_abord` : `_d_abord=1,2,3` (ex. : fournisseurs des articles affichés) ;
     // `_d_abord_article=id` (magasins) : ceux où l'article a un seuil ou du stock.
@@ -425,11 +427,43 @@ pub async fn lister(
     } else {
         "t.id is null".into() // toujours faux (une constante ne se trie pas)
     };
+    // `tri=col` ou `tri=-col` : colonne choisie dans la liste, triée ici pour que les pages se suivent.
+    // Un lien se trie sur l'étiquette de la fiche liée, un choix sur son libellé ; les vides en dernier.
+    let mut lateral = String::new();
+    let tri_col = params.get("tri").and_then(|v| {
+        let (sens, col) = match v.strip_prefix('-') { Some(c) => ("desc", c), None => ("asc", v.as_str()) };
+        let c = e.champ(col)?;
+        let valeur = if c.derive.is_empty() { format!("t.{}", c.col) } else { format!("({})", c.derive) };
+        let expr = match c.genre {
+            Genre::Ref(cible) => {
+                let ce = schema::trouver(cible)?;
+                lateral = format!(" cross join lateral (select {valeur} as id) _tri_lien");
+                format!("(select {} from {} t where t.id = _tri_lien.id)", ce.etiquette, ce.table)
+            }
+            Genre::Choix(v) => format!(
+                "(case {valeur}::text {} else {valeur}::text end)",
+                v.iter().map(|(k, l)| format!("when '{}' then '{}'", k.replace('\'', "''"), l.replace('\'', "''"))).collect::<String>()
+            ),
+            _ => valeur,
+        };
+        Some(format!("{expr} {sens} nulls last"))
+    });
+    let tri_t = match &tri_col {
+        Some(t) => format!("{t}, {tri_t}"),
+        None => tri_t.to_string(),
+    };
+    // `_rang` : place de la ligne dans cet ordre, gardée jusqu'au JSON. `offset` : pages suivantes.
+    let decalage = params.get("offset").and_then(|s| s.parse::<i64>().ok()).unwrap_or(0).max(0);
+    // La page est d'abord choisie (identifiants seuls) ; les colonnes déduites, parfois coûteuses, ne sont
+    // calculées que pour ses lignes.
     let sql = format!(
-        "select coalesce(json_agg(y order by y._d_abord desc, {tri_y}), '[]')::text from (
+        "select coalesce(json_agg(y order by y._rang), '[]')::text from (
             select x.* {liens} from (
-                select t.*, {etiq} as _etiquette, {d_abord} as _d_abord {derives} from {table} t {filtre}
-                 order by {d_abord} desc, {tri_t} limit {limite}) x) y",
+                select t.*, {etiq} as _etiquette, {d_abord} as _d_abord {derives}, p._rang
+                  from (select t.id, row_number() over (order by {d_abord} desc, {tri_t}) as _rang
+                          from {table} t{lateral} {filtre}
+                         order by {d_abord} desc, {tri_t} limit {limite} offset {decalage}) p
+                  join {table} t on t.id = p.id) x) y",
         etiq = e.etiquette,
         table = e.table,
     );

@@ -750,18 +750,29 @@ async function pageListe() {
   await chargerListe();
 }
 
+/** Lignes chargées par page : la suite vient en descendant (ou par le bouton du bas). */
+const PAGE_LISTE = 200;
+
 async function chargerListe() {
   const e = etat.courant, m = memo(e);
   noterListe(e.nom);
   const p = parametresListe(m.filtres);
   if (m.q.trim()) p.set("q", m.q.trim());
+  if (m.tri) p.set("tri", (m.tri.sens < 0 ? "-" : "") + m.tri.col);
+  p.set("limit", PAGE_LISTE);
+  const jeton = (etat.jetonListe = {});
   let lignes, total;
   try { ({ lignes, total } = await apiListe(`/api/e/${e.nom}?${p}`)); }
   catch (err) { $("#liste").innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; return; }
+  if (etat.jetonListe !== jeton) return;  // une autre recherche est partie entre-temps
   const filtre = !!m.q.trim() || Object.keys(m.filtres).length > 0;
-  $("#compte").textContent = `${nf.format(total)} fiche${total > 1 ? "s" : ""}${total > lignes.length ? ` · ${nf.format(lignes.length)} affichées, affinez la recherche` : ""}`;
+  let charges = lignes.length;
+  const compter = () => {
+    $("#compte").textContent = `${nf.format(total)} fiche${total > 1 ? "s" : ""}${total > charges ? ` · ${nf.format(charges)} affichées` : ""}`;
+  };
+  compter();
   $("#liste").innerHTML = lignes.length
-    ? await tableau(e, lignes, null, m.tri, true)
+    ? await tableau(e, lignes, null, m.tri, true) + `<div class="liste-suite"><button type="button" hidden></button></div>`
     : `<p class="vide">Aucune fiche${filtre ? " pour ces critères" : ""}.</p>`;
   lierLignes($("#liste"), e.nom);
   for (const th of $$("#liste th[data-col]")) {
@@ -770,6 +781,39 @@ async function chargerListe() {
       chargerListe();
     });
   }
+  // Pages suivantes : quand le bas de la liste approche, ou au clic sur le bouton.
+  const bouton = $("#liste .liste-suite button");
+  if (!bouton) return;
+  let enCours = false;
+  const montrerBouton = () => {
+    const reste = total - charges;
+    bouton.hidden = reste <= 0;
+    bouton.textContent = `Afficher ${nf.format(Math.min(reste, PAGE_LISTE))} de plus (${nf.format(reste)} restantes)`;
+  };
+  const suite = async () => {
+    if (enCours || charges >= total || etat.jetonListe !== jeton) return;
+    enCours = true;
+    p.set("offset", charges);
+    try {
+      const r = await apiListe(`/api/e/${e.nom}?${p}`);
+      if (etat.jetonListe !== jeton) return;
+      const t = document.createElement("template");
+      t.innerHTML = await tableau(e, r.lignes, null, m.tri, true);
+      const nouvelles = $$("tbody tr", t.content);
+      $("#liste tbody").append(...nouvelles);
+      for (const tr of nouvelles) tr.addEventListener("click", () => { location.hash = `#${e.nom}/${tr.dataset.id}`; });
+      charges += r.lignes.length;
+      if (!r.lignes.length) charges = total;
+      compter();
+      montrerBouton();
+    } catch (err) {
+      bouton.textContent = err.message;
+    } finally { enCours = false; }
+  };
+  montrerBouton();
+  bouton.addEventListener("click", suite);
+  const guet = new IntersectionObserver((v) => { if (v.some((x) => x.isIntersecting)) suite(); }, { rootMargin: "600px" });
+  guet.observe(bouton.parentElement);
 }
 
 /** Tableau des colonnes « liste » d'une entité ; `sauf` : colonne à taire (rattachement connu) ;
@@ -839,7 +883,8 @@ async function tableau(e, lignes, sauf, tri = null, principal = false) {
   if (cols.some((c) => c.col === "code")) cols.sort((a, b) => place(a) - place(b));
   // Étiquette d'un lien : calculée par le serveur (_l_<col>).
   const lien = (l, c) => l[`_l_${c.col}`];
-  if (tri) {
+  // Liste de page : déjà triée par le serveur (elle arrive par pages).
+  if (tri && !principal) {
     const c = e.champs.find((x) => x.col === tri.col);
     const cle = (l) => {
       const v = l[tri.col];
@@ -942,7 +987,7 @@ async function dessinerNavigation() {
     $("#nav-puces", nav).innerHTML = await pucesFiltresHtml(e, m, (col, v) => rapides.some((f) => f.col === col && f.val === v));
     const p = parametresListe(m.filtres);
     if (m.q.trim()) p.set("q", m.q.trim());
-    p.set("limit", "2000");
+    p.set("limit", "500");
     let r;
     try { r = await apiListe(`/api/e/${e.nom}?${p}`); } catch { return; }
     if (etat.nav.cle !== cle) return;  // une autre recherche est partie entre-temps

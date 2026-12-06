@@ -1308,3 +1308,6 @@ body.nav-glisse { cursor: col-resize; user-select: none; }
 body.nav-repliee .nav-poignee { display: none; }
 .nav-lib.nav-sous { font-size: 12px; color: var(--fg-doux); }
 .nav-item.actif .nav-sous { color: var(--fg); }
+
+/* Liste chargée par pages : la suite en bas. */
+.liste-suite { display: flex; justify-content: center; padding: 10px 0 16px; }
