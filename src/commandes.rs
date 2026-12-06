@@ -259,6 +259,8 @@ const COMMANDE_JSON: &str = "json_build_object(
             'tarif', t.prix_unitaire_ht, 'tarif_id', t.id, 'tarif_commun', t.etablissement_id is null,
             'stupefiant', coalesce(a.liste in ('stupefiant', 'assimile_stupefiant'), false),
             'recu', commande_recu(l.id), 'reste', commande_reste(l), 'soldee', l.soldee,
+            'renvoye_sans', (select coalesce(sum(v.quantite), 0) from mouvement v join mouvement o on o.id = v.retour_de_id
+                              where o.commande_ligne_id = l.id and v.commande_ligne_id is null and v.type = 'retour_fournisseur'),
             'valeur_recue', (select sum(v.quantite * v.prix_unitaire) / sum(v.quantite) from mouvement v where v.commande_ligne_id = l.id and v.type = 'reception'),
             'lot', tracabilite_effective(a.id, c.etablissement_id, 'lot_entree'),
             'serie', tracabilite_effective(a.id, c.etablissement_id, 'serie_entree'),

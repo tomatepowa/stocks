@@ -495,7 +495,8 @@ async function dessinerCommande(id) {
       <td><a href="#article/${l.article_id}">${codeHtml(l.code)} ${esc(l.designation)}</a>${l.reference ? ` <span class="discret">réf. ${esc(l.reference)}</span>` : ""}</td>
       <td>${esc(l.conditionnement || l.unite)}</td>
       <td class="num">${prepa ? `<input type="text" inputmode="decimal" class="cd-qte" value="${unites(l, l.quantite)}" aria-label="Quantité">` : unites(l, l.quantite)}${soit(l, l.quantite)}</td>
-      ${prepa ? "" : `<td class="num">${Number(l.recu) ? `<a href="#commande_ligne/${l.id}" title="Voir les réceptions">${unites(l, l.recu)}</a>${soit(l, l.recu)}` : ""}</td>
+      ${prepa ? "" : `<td class="num">${Number(l.recu) ? `<a href="#commande_ligne/${l.id}" title="Voir les réceptions">${unites(l, l.recu)}</a>${soit(l, l.recu)}` : ""}${Number(l.renvoye_sans)
+          ? `<div class="ac-bas" title="Renvoyé au fournisseur sans attendre de remplacement (avoir) : la commande le compte comme reçu, mais il n'est plus en stock">dont avoir : ${esc(enUnites(l.renvoye_sans, l.unite))}</div>` : ""}</td>
         <td class="num">${l.soldee && Number(l.recu) < Number(l.quantite) ? `<span class="badge petit gris">n'arrivera pas</span><br><button type="button" class="petit" data-solder="non">Attendre de nouveau</button>`
           : Number(l.reste) ? `<b class="ac-bas">${unites(l, l.reste)}</b>${soit(l, l.reste)}${attendue ? `<button type="button" class="petit" data-solder="oui" title="Cet article n'arrivera pas">Ne plus attendre</button>` : ""}` : "✓"}</td>`}
       <td class="num">${prepa ? `<input type="text" inputmode="decimal" class="cd-prix" value="${prixSaisie(prixCond(l, l.prix_unitaire), l.contenance)}" aria-label="Prix HT"><div>${ecart(l, l.prix_unitaire, l.tarif)}</div>`
