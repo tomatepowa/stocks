@@ -1079,11 +1079,11 @@ async function pageFiche(id, valeursInitiales = {}) {
   const article = nouveau || !MOUVEMENT_RAPIDE.includes(e.nom) || e.nom === "magasin" ? null
     : e.nom === "article" ? ligne : await api(`/api/e/article/${ligne.article_id}`);
   // Chaque bouton porte la couleur du document qu'il crée : commande, réception, bon.
-  const teinte = (nom) => `style="--c:${IDENTITE[nom][0]}"`;
-  const gestes = article ? `<a class="bouton geste" ${teinte("commande")} href="#achats?vue=catalogue&q=${encodeURIComponent(article.code)}" title="Commander cet article">Commander</a>
-    <a class="bouton geste" ${teinte("reception")} href="#receptionner?article=${encodeURIComponent(article.code)}" title="Réceptionner cet article">Réceptionner</a>
-    <a class="bouton geste" ${teinte("bon")} href="#preparer?type=sortie&article=${encodeURIComponent(article.code)}" title="Délivrer à un service (UF)">Délivrer</a>` : "";
-  const mouvement = !nouveau && MOUVEMENT_RAPIDE.includes(e.nom) ? `${gestes}<details class="plus-actions mouvement-rapide geste" ${teinte("bon")}>
+  const couleurDoc = (nom) => `style="--c:${IDENTITE[nom][0]}"`;
+  const gestes = article ? `<a class="bouton geste" ${couleurDoc("commande")} href="#achats?vue=catalogue&q=${encodeURIComponent(article.code)}" title="Commander cet article">Commander</a>
+    <a class="bouton geste" ${couleurDoc("reception")} href="#receptionner?article=${encodeURIComponent(article.code)}" title="Réceptionner cet article">Réceptionner</a>
+    <a class="bouton geste" ${couleurDoc("bon")} href="#preparer?type=sortie&article=${encodeURIComponent(article.code)}" title="Délivrer à un service (UF)">Délivrer</a>` : "";
+  const mouvement = !nouveau && MOUVEMENT_RAPIDE.includes(e.nom) ? `${gestes}<details class="plus-actions mouvement-rapide geste" ${couleurDoc("bon")}>
       <summary title="Préparer un bon à partir de cette fiche">${article ? "Autre bon" : "Nouveau bon"} ▾</summary><div class="menu-actions">
       ${(article ? BONS_FICHE : ["sortie", ...BONS_FICHE]).map((t) => `<a class="bouton" href="${esc(lienBon(t, ligne, article))}">${esc((PREPARATIONS[t] || COMPTAGES[t]).titre)}</a>`).join("")}</div></details>` : "";
   const extra = mouvement + (nouveau ? "" : {
