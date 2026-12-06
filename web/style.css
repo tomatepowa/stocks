@@ -1306,3 +1306,5 @@ button.filtre-rapide.actif[class*="type-"] { background: var(--type); border-col
 .nav-poignee:hover, body.nav-glisse .nav-poignee { background: linear-gradient(90deg, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
 body.nav-glisse { cursor: col-resize; user-select: none; }
 body.nav-repliee .nav-poignee { display: none; }
+.nav-lib.nav-sous { font-size: 12px; color: var(--fg-doux); }
+.nav-item.actif .nav-sous { color: var(--fg); }

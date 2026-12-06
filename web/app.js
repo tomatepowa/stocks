@@ -949,8 +949,10 @@ async function dessinerNavigation() {
     Object.assign(etat.nav, { lignes: r.lignes, total: r.total });
     $(".nav-liste", nav).innerHTML = r.lignes.map((l) => {
       const [code, lib] = decouper(l._etiquette);
+      // Fiche nommée par ses seuls codes (prix fournisseur : « DMI000007 / FRN00037 ») : la désignation de l'article dessous.
+      const article = !code && l._l_article_id ? decouper(l._l_article_id)[1].replace(/ · [^·]*$/, "") : "";
       return `<a class="nav-item${l.actif === false ? " inactif" : ""}" href="#${e.nom}/${l.id}" data-id="${l.id}">
-        ${codeHtml(code, l.nature)}<span class="nav-lib" title="${esc(lib)}">${avecCodes(lib)}</span></a>`;
+        ${codeHtml(code, l.nature)}<span class="nav-lib" title="${esc(lib)}">${avecCodes(lib)}</span>${article ? `<span class="nav-lib nav-sous" title="${esc(article)}">${esc(article)}</span>` : ""}</a>`;
     }).join("") || `<p class="vide" style="padding: 8px">Aucune fiche${m.q.trim() || Object.keys(m.filtres).length ? " pour ces critères" : ""}.</p>`;
     const pied = $(".nav-pied", nav);
     pied.hidden = r.total <= r.lignes.length;
