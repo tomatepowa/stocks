@@ -3,6 +3,8 @@ serveur (BDPM, UCD, ATC, LPP). Rien n'est inventé : un produit introuvable est 
 
 - medicament(...) : une présentation réelle de la BDPM pour une DCI (ou ses marques) et une forme,
   avec son CIP 13 et 7, son UCD (lien établi à l'import), son titulaire et son code ATC.
+- equivalent(cip13, unite, titulaires) : une présentation commercialisée qu'un autre laboratoire vend et que la
+  BDPM dit équivalente (même groupe générique, ou mêmes substances, dosages et forme), dans la même unité.
 - dmi(familles) : des codes LPP pris en charge en sus, chez de vrais fabricants (les plus présents
   d'abord, pour que quelques fournisseurs couvrent plusieurs familles).
 - lpp_generique(designation) : le code LPP générique (sans fabricant) d'un DM courant, s'il existe.
@@ -105,6 +107,18 @@ def medicament(dci, dosage, forme, marques=None, labos=(), deja=None, libelle_at
     if r.get("ucd7"):
         out.update({"ucd7": r["ucd7"], "ucd13": cle_ucd13(r["ucd7"])})
     return out
+
+
+def equivalent(cip13, unite, titulaires=()):
+    """Présentation équivalente d'un autre titulaire, commercialisée, comptée dans la même unité (ou None)."""
+    with urllib.request.urlopen(f"{BASE}/officiel/equivalents?cip13={cip13}&limite=200") as r:
+        l = json.loads(r.read().decode())
+    u = norm(unite).rstrip("sx")
+    deja = {norm(t) for t in titulaires}
+    bons = [x for x in l if x.get("commercialise") and x.get("niveau") != "specialite" and x.get("titulaire")
+            and norm(x["titulaire"]) not in deja and norm(x.get("unite") or "").rstrip("sx") == u]
+    bons.sort(key=lambda x: (x["rang"], -float(x.get("quantite") or 0) > -30, x["titulaire"], x["cip13"]))
+    return bons[0] if bons else None
 
 
 # ------------------------------------------------------------------ Dispositifs (LPP)

@@ -46,6 +46,19 @@ def appeler(chemin, corps):
         raise SystemExit(f"{chemin} {corps} : {e.read().decode('utf-8')}")
 
 
+def essayer(entite, corps):
+    """Comme creer, mais rend None si la base refuse (au lieu d'arrêter le chargement)."""
+    req = urllib.request.Request(f"{BASE}/e/{entite}", data=json.dumps(corps).encode("utf-8"), method="POST",
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req) as r:
+            compte[entite] = compte.get(entite, 0) + 1
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        print(f"  refusé : {entite} {corps} : {json.loads(e.read().decode('utf-8')).get('erreur')}")
+        return None
+
+
 def creer(entite, corps):
     req = urllib.request.Request(f"{BASE}/e/{entite}", data=json.dumps(corps).encode("utf-8"), method="POST",
                                  headers={"Content-Type": "application/json"})
@@ -371,8 +384,11 @@ def modifier(entite, ident, corps):
 
 def catalogue_med():
     """Présentations réelles (BDPM) des DCI de la liste, une seule fois pour tout le groupe ; une DCI
-    introuvable dans les référentiels importés est écartée (rien d'inventé)."""
+    introuvable dans les référentiels importés est écartée (rien d'inventé). Un médicament sur deux reçoit
+    une deuxième référence : une présentation équivalente d'un autre laboratoire (hors médicaments en sus,
+    qui n'ont qu'une UCD par article)."""
     deja, labos, out, manquants = set(), set(), [], []
+    n = 0
     for dci, variantes, famille, liste, risque, options in MEDICAMENTS:
         opts = dict(options)
         marques, libelle_atc = opts.pop("_marques", None), opts.pop("_atc", None)
@@ -383,6 +399,12 @@ def catalogue_med():
                 continue
             if p["laboratoire_titulaire"]:
                 labos.add(p["laboratoire_titulaire"].upper())
+            n += 1
+            if n % 2 == 0 and not (p.get("ucd7") and ucd_en_sus(p["ucd7"])):
+                eq = produits_reels.equivalent(p["cip13"], unite, [p["laboratoire_titulaire"] or ""])
+                if eq:
+                    p["equivalent"] = eq
+                    labos.add(eq["titulaire"].upper())
             out.append((dci, forme, voie, unite, famille, liste, risque, opts, p))
     if manquants:
         print(f"  {len(manquants)} présentations sans équivalent dans la BDPM importée : {', '.join(manquants)}")
@@ -390,12 +412,14 @@ def catalogue_med():
 
 
 def article_med(ref, fam, catalogue):
-    """Médicaments d'un référentiel : les présentations réelles du catalogue."""
+    """Médicaments d'un référentiel : un article par DCI, dosage et forme (« Paracétamol 500 mg gélule »), avec
+    pour références les présentations réelles du catalogue."""
     out = []
     for dci, forme, voie, unite, famille, liste, risque, options, p in catalogue:
         if True:
             corps = {"referentiel_id": ref["id"], "nature": "medicament", "famille_id": fam["medicament"][famille]["id"],
-                     **{k: v for k, v in p.items() if v is not None}, "dci": dci, "forme": forme,
+                     "designation": f"{dci} {p['dosage']} {forme.lower()}", "dosage": p["dosage"], "code_atc": p["code_atc"],
+                     "dci": dci, "forme": forme,
                      "voie_administration": voie, "unite_stock": unite, "liste": liste,
                      "a_risque": risque, "lot_entree": "obligatoire", "peremption_entree": "obligatoire",
                      "lot_sortie": "obligatoire" if liste in ("stupefiant", "assimile_stupefiant") else "facultatif",
@@ -403,29 +427,46 @@ def article_med(ref, fam, catalogue):
             corps.update(options)
             if corps.get("derive_sang"):
                 corps["lot_sortie"] = "obligatoire"
-            out.append(creer("article", corps))
+            a = creer("article", {k: v for k, v in corps.items() if v is not None})
+            a["_refs"] = [creer("reference", {"article_id": a["id"], "designation": p["designation"],
+                                              **{k: p[k] for k in ("cip13", "cip7", "ucd7", "ucd13") if p.get(k)},
+                                              "laboratoire": p["laboratoire_titulaire"]})]
+            if p.get("equivalent"):
+                r2 = essayer("reference", {"article_id": a["id"], "cip13": p["equivalent"]["cip13"]})
+                if r2:
+                    a["_refs"].append(r2)
+            out.append(a)
     return out
 
 
 def article_dm(ref, fam, liste):
-    return [creer("article", {"referentiel_id": ref["id"], "nature": "dm", "famille_id": fam["dm"][f]["id"],
+    """DM : une référence portant le code LPP générique quand il existe (pas de fabricant ni de GTIN inventés)."""
+    out = []
+    for nom, f, sterile, unite in liste:
+        a = creer("article", {"referentiel_id": ref["id"], "nature": "dm", "famille_id": fam["dm"][f]["id"],
                               "designation": nom, "sterile": sterile, "usage_unique": True, "unite_stock": unite,
-                              **({"lpp": l["code"]} if (l := produits_reels.lpp_generique(nom)) else {}),
                               "classe_dm": "IIa" if f in ("INJ", "PERF", "SONDES") else ("Is" if sterile else "I"),
                               "lot_entree": "obligatoire" if sterile else "facultatif",
                               "peremption_entree": "obligatoire" if sterile else "sans_objet"})
-            for nom, f, sterile, unite in liste]
+        l = produits_reels.lpp_generique(nom)
+        a["_refs"] = [creer("reference", {"article_id": a["id"], "lpp": l["code"]})] if l else []
+        out.append(a)
+    return out
 
 
 def article_dmi(ref, fam, catalogue):
-    """DMI d'un référentiel : codes LPP réels en sus, désignés par leur libellé LPP."""
-    return [creer("article", {"referentiel_id": ref["id"], "nature": "dmi", "famille_id": fam["dmi"][f]["id"],
-                              "designation": r["libelle"], "lpp": r["code"], "laboratoire_titulaire": fab,
-                              "sterile": True, "usage_unique": True,
+    """DMI d'un référentiel : codes LPP réels en sus, désignés par leur libellé LPP, chez leur fabricant
+    (une seule référence par article : réglage du type DMI)."""
+    out = []
+    for f, r, fab in catalogue:
+        a = creer("article", {"referentiel_id": ref["id"], "nature": "dmi", "famille_id": fam["dmi"][f]["id"],
+                              "designation": r["libelle"], "sterile": True, "usage_unique": True,
                               "classe_dm": "III" if f in ("CARDIO", "HANCHE", "GENOU", "VASC") else "IIb",
                               "unite_stock": "unité", "lot_entree": "obligatoire", "lot_sortie": "obligatoire",
                               "serie_entree": "obligatoire", "serie_sortie": "obligatoire", "peremption_entree": "obligatoire"})
-            for f, r, fab in catalogue]
+        a["_refs"] = [creer("reference", {"article_id": a["id"], "lpp": r["code"], "laboratoire": fab})]
+        out.append(a)
+    return out
 
 
 def article_eco(ref, fam):
@@ -480,17 +521,25 @@ def conditionner(a, fournisseur_id, contenu):
 def prix(a, contenu, f, tarifs):
     """Prix fournisseurs d'essai d'un article, pour tout le groupe ; sous le tarif de responsabilité
     quand le produit est pris en charge en sus."""
-    plafond = tarifs.get(a.get("ucd7") or a.get("lpp"))
+    refs = a.get("_refs") or []
+    r1 = refs[0] if refs else {}
+    plafond = tarifs.get(r1.get("ucd7") or r1.get("lpp"))
     if contenu == "med":
-        labo = f["par_nom"].get((a.get("laboratoire_titulaire") or "").upper()) or hasard.choice(f["labos"])
+        labo = f["par_nom"].get((r1.get("laboratoire") or "").upper()) or hasard.choice(f["labos"])
         p1 = round(plafond * hasard.uniform(0.85, 0.99), 2) if plafond else round(hasard.uniform(0.05, 40), 4)
-        creer("article_fournisseur", {"article_id": a["id"], "fournisseur_id": labo["id"], "rang": 1,
+        creer("article_fournisseur", {"article_id": a["id"], "reference_id": r1["id"], "fournisseur_id": labo["id"], "rang": 1,
                                       "prix_unitaire_ht": p1, "taux_tva": 2.1})
         # Le grossiste revend un peu plus cher que le laboratoire.
-        creer("article_fournisseur", {"article_id": a["id"], "fournisseur_id": hasard.choice(f["grossistes"])["id"], "rang": 2,
-                                      "prix_unitaire_ht": round(p1 * hasard.uniform(1.0, 1.08), 4), "taux_tva": 2.1})
+        creer("article_fournisseur", {"article_id": a["id"], "reference_id": r1["id"], "fournisseur_id": hasard.choice(f["grossistes"])["id"],
+                                      "rang": 2, "prix_unitaire_ht": round(p1 * hasard.uniform(1.0, 1.08), 4), "taux_tva": 2.1})
+        # Deuxième référence : vendue par son laboratoire, un peu moins cher (le prochain marché ?).
+        for r in refs[1:]:
+            labo2 = f["par_nom"].get((r.get("laboratoire") or "").upper())
+            if labo2:
+                creer("article_fournisseur", {"article_id": a["id"], "reference_id": r["id"], "fournisseur_id": labo2["id"], "rang": 2,
+                                              "prix_unitaire_ht": round(p1 * hasard.uniform(0.85, 0.98), 4), "taux_tva": 2.1})
     elif contenu == "dmi":  # avant les DM : "dmi" commence aussi par "dm"
-        creer("article_fournisseur", {"article_id": a["id"], "fournisseur_id": f["par_nom"][a["laboratoire_titulaire"].upper()]["id"],
+        creer("article_fournisseur", {"article_id": a["id"], "fournisseur_id": f["par_nom"][r1["laboratoire"].upper()]["id"],
                                       "rang": 1, "prix_unitaire_ht": round((plafond or 500) * hasard.uniform(0.85, 0.99), 2),
                                       "taux_tva": 5.5})
     elif contenu.startswith("dm"):
@@ -543,7 +592,8 @@ def charger(config):
     # Fournisseurs : titulaires d'AMM et fabricants de ces produits ; fabricants de DM de la LPP (titre 1).
     # Grossistes, hygiène, centrales : pas de source officielle, noms d'essai.
     _, vrais_dm, _ = societes_officielles()
-    titulaires = sorted({p["laboratoire_titulaire"] for *_, p in cat_med if p["laboratoire_titulaire"]})
+    titulaires = sorted({p["laboratoire_titulaire"] for *_, p in cat_med if p["laboratoire_titulaire"]}
+                        | {p["equivalent"]["titulaire"] for *_, p in cat_med if p.get("equivalent")})
     fabricants = sorted({fab for *_, fab in cat_dmi})
     fourn = {
         "labos": [creer("fournisseur", {"raison_sociale": nom, "type": "laboratoire"}) for nom in titulaires],

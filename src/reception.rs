@@ -19,7 +19,7 @@ const EN_TETE: &[&str] = &["magasin_destination_id", "fournisseur_id", "document
 
 /// Champs propres à une ligne du colis.
 const LIGNE: &[&str] = &[
-    "article_id", "quantite", "conditionnement_id", "nombre", "lot", "gtin", "iud", "numero_serie", "peremption",
+    "article_id", "reference_id", "quantite", "conditionnement_id", "nombre", "lot", "gtin", "iud", "numero_serie", "peremption",
     "prix_unitaire", "prix_achat", "magasin_destination_id", "emplacement_destination_id", "proprietaire_destination_id",
     "commande_ligne_id",
 ];
@@ -142,7 +142,7 @@ const BON: &[&str] = &[
 const LIGNE_BON: &[&str] = &[
     "article_id", "quantite", "conditionnement_id", "nombre", "magasin_source_id", "emplacement_source_id", "proprietaire_id",
     "magasin_destination_id", "emplacement_destination_id", "proprietaire_destination_id",
-    "lot", "gtin", "numero_serie", "peremption", "iud", "retour_de_id", "commande_ligne_id",
+    "lot", "gtin", "reference_id", "numero_serie", "peremption", "iud", "retour_de_id", "commande_ligne_id",
 ];
 const TYPES_BON: &[&str] =
     &["sortie", "retour_service", "transfert", "deplacement", "retour_fournisseur", "destruction", "inventaire"];

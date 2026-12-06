@@ -61,6 +61,7 @@ pub struct Etat {
 const MIGRATIONS: &[(&str, &str)] = &[
     ("001_schema", include_str!("../migrations/001_schema.sql")),
     ("002_couleur_nature", include_str!("../migrations/002_couleur_nature.sql")),
+    ("003_references", include_str!("../migrations/003_references.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {
@@ -138,6 +139,8 @@ async fn main() -> Result<()> {
             post(officiel::importer).layer(DefaultBodyLimit::max(200 * 1024 * 1024)),
         )
         .route("/api/officiel/article/{id}", get(officiel::article))
+        .route("/api/officiel/reference/{id}", get(officiel::reference))
+        .route("/api/officiel/equivalents", get(officiel::equivalents))
         .route("/api/officiel/recherche", get(officiel::rechercher))
         .route("/api/officiel/societes", get(officiel::societes))
         .route("/api/codes/trouver", get(officiel::trouver))

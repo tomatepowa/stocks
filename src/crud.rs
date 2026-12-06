@@ -273,6 +273,13 @@ pub async fn lister(
             for (col, ce) in &liees {
                 ou.push(format!("t.{col} in (select t.id from {} t where ({}) ilike '%' || ${n} || '%')", ce.table, ce.etiquette));
             }
+            // Un article se trouve aussi par ses références (laboratoire, nom commercial, CIP, UCD, LPP, GTIN).
+            if e.table == "article" {
+                ou.push(format!(
+                    "t.id in (select r.article_id from reference r where concat_ws(' ', r.designation, r.laboratoire, r.reference_fabricant,
+                                r.cip13, r.cip7, r.ucd13, r.ucd7, r.lpp, r.gtin) ilike '%' || ${n} || '%')"
+                ));
+            }
             conds.push(format!("({})", ou.join(" or ")));
         }
     }
@@ -346,6 +353,14 @@ pub async fn lister(
                           and (s.peremption is null or s.peremption >= current_date)), 0) <= coalesce(t.point_commande, t.stock_mini))",
             ),
             ("_depuis", "mouvement") => Some("t.le >= $::text::date"),
+            // Articles dont une référence porte ce code (CIP, UCD, GTIN, code-barres) ou ce code LPP ; ou ce laboratoire.
+            ("_code", "article") => Some(
+                "(t.id in (select ac.article_id from article_code ac where ac.code like $::text || '%')
+                  or t.id in (select r.article_id from reference r where r.lpp like $::text || '%'))",
+            ),
+            ("_labo", "article") => Some(
+                "t.id in (select r.article_id from reference r where r.actif and r.laboratoire ilike '%' || $::text || '%')",
+            ),
             // Articles qu'un fournisseur propose (prix actif), retrouvé par son code ou sa raison sociale.
             ("_fournisseur", "article") => Some(
                 "exists (select 1 from article_fournisseur af join fournisseur f on f.id = af.fournisseur_id
@@ -615,13 +630,14 @@ fn nettoyer(e: &Entite, corps: Value) -> Result<Map<String, Value>, Erreur> {
     Ok(out)
 }
 
-async fn ecrire(etat: &Etat, sql: &str, corps: &Map<String, Value>, id: Option<i64>, prix_confirme: bool) -> Result<Option<String>, Erreur> {
+/// `confirme` : ce que la base demande de confirmer (prix très différent, référence non équivalente…) a été vérifié.
+async fn ecrire(etat: &Etat, sql: &str, corps: &Map<String, Value>, id: Option<i64>, confirme: bool) -> Result<Option<String>, Erreur> {
     let mut c = etat.pool.get().await?;
     let tx = c.transaction().await?;
     // Pas encore d'authentification : l'auteur du journal est le poste local.
     tx.execute("select set_config('stocks.utilisateur', $1, true)", &[&"poste local"]).await?;
-    if prix_confirme {
-        tx.execute("select set_config('stocks.prix_confirme', 'oui', true)", &[]).await?;
+    if confirme {
+        tx.execute("select set_config('stocks.prix_confirme', 'oui', true), set_config('stocks.confirme', 'oui', true)", &[]).await?;
     }
     let corps = Value::Object(corps.clone()).to_string();
     let ligne = match id {
@@ -642,6 +658,7 @@ pub async fn creer(
     if schema::mode(e.nom) == "lecture" {
         return Err(Erreur(StatusCode::METHOD_NOT_ALLOWED, "Ce fichier est calculé : il ne se saisit pas".into()));
     }
+    let confirme = corps.get("_confirme") == Some(&json!(true));
     // Un champ laissé vide à la création prend la valeur par défaut de la base.
     let mut corps = nettoyer(e, corps)?;
     corps.retain(|_, v| !v.is_null());
@@ -656,11 +673,12 @@ pub async fn creer(
         cols = cols.join(", "),
         rcols = cols.iter().map(|c| format!("r.{c}")).collect::<Vec<_>>().join(", "),
     );
-    let ligne = ecrire(&etat, &sql, &corps, None, false).await?.ok_or_else(introuvable)?;
+    let ligne = ecrire(&etat, &sql, &corps, None, confirme).await?.ok_or_else(introuvable)?;
     Ok(json_brut(ligne, StatusCode::CREATED))
 }
 
-/// `PUT /api/e/{entite}/{id}` : modifie les champs envoyés. `_prix_confirme` : tarif très différent de l'ancien, vérifié.
+/// `PUT /api/e/{entite}/{id}` : modifie les champs envoyés. `_prix_confirme` (tarif très différent de l'ancien) ou
+/// `_confirme` (ce que la base demande de confirmer) : vérifié.
 pub async fn modifier(
     State(etat): State<Arc<Etat>>,
     Path((nom, id)): Path<(String, i64)>,
@@ -670,7 +688,7 @@ pub async fn modifier(
     if schema::mode(e.nom) != "normal" {
         return Err(Erreur(StatusCode::METHOD_NOT_ALLOWED, "Ces fiches ne se modifient pas".into()));
     }
-    let prix_confirme = corps.get("_prix_confirme") == Some(&json!(true));
+    let prix_confirme = corps.get("_prix_confirme") == Some(&json!(true)) || corps.get("_confirme") == Some(&json!(true));
     let corps = nettoyer(e, corps)?;
     let cols: Vec<&str> = corps.keys().map(|k| k.as_str()).collect();
     let sql = format!(

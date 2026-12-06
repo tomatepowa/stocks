@@ -32,6 +32,22 @@ async function api(url, options = {}) {
   return d;
 }
 
+/** Écriture que la base peut demander de confirmer (« À confirmer : … », ex. une référence que la BDPM ne range
+ *  pas avec les autres de l'article) : la question est posée, et l'écriture renvoyée avec `_confirme` si l'on confirme.
+ *  Rend null si l'on renonce. */
+async function apiConfirme(url, methode, corps) {
+  try {
+    return await api(url, { method: methode, body: JSON.stringify(corps) });
+  } catch (err) {
+    const m = /^À confirmer : ([\s\S]*)$/.exec(err.message);
+    if (!m) throw err;
+    const [constat, question] = m[1].split(/\. (?=[^.]*\?$)/);
+    if (!(await demander(question ? `${question}
+${constat}.` : m[1], "Confirmer"))) return null;
+    return api(url, { method: methode, body: JSON.stringify({ ...corps, _confirme: true }) });
+  }
+}
+
 /** Liste complète d'un petit fichier (sources externes…) ; les gros fichiers passent par combo(). */
 async function refs(nom) {
   if (!etat.refs[nom]) {
@@ -277,7 +293,8 @@ function creerALaVolee(nom, initiales) {
         else if (el.value !== "") corps[c.col] = c.genre === "ref" || c.genre === "entier" ? Number(el.value) : el.value;
       }
       try {
-        const r = await api(`/api/e/${nom}`, { method: "POST", body: JSON.stringify(corps) });
+        const r = await apiConfirme(`/api/e/${nom}`, "POST", corps);
+        if (!r) return;
         oublierEtiquettes(nom);
         delete etat.refs[nom];
         fermer(await api(`/api/e/${nom}/${r.id}`));
@@ -836,7 +853,8 @@ const FUSIONS = {
   mouvement: { numero: ["le"], type: ["etablissement_id"], article_id: ["lot"], quantite: ["saisi_en"], magasin_source_id: ["proprietaire_id"], magasin_destination_id: ["proprietaire_destination_id"] },
   stock: { magasin_id: ["emplacement_id"], etablissement_id: ["proprietaire_id"], lot: ["numero_serie", "peremption"] },
   magasin: { etablissement_id: ["pui_id"], type: ["role"] },
-  article: { referentiel_id: ["famille_id"], code: ["ucd13"], designation: ["dci"], nature: ["liste"] },
+  article: { referentiel_id: ["famille_id"], designation: ["dci", "references"], nature: ["liste"] },
+  reference: { designation: ["laboratoire", "reference_fabricant"], cip13: ["ucd13"], lpp: ["gtin"] },
   article_fournisseur: { fournisseur_id: ["reference_fournisseur", "etablissement_id"] },
   article_magasin: { magasin_id: ["etablissement_id", "emplacement_principal_id"] },
   commande: { fournisseur_id: ["montant"], magasin_id: ["etablissement_id"], validee_le: ["livraison_prevue"] },
@@ -1335,7 +1353,7 @@ async function pageFiche(id, valeursInitiales = {}) {
     $("#sources").addEventListener("click", () => ouvrirSources(null));
     await decorerChampsExternes();
   }
-  if (e.nom === "article") decorerArticleOfficiel(form, ligne);
+  if (e.nom === "article" || e.nom === "reference") decorerArticleOfficiel(form, ligne, e.nom);
   if (e.champs.some((c) => c.herite)) await decorerHeritage(form);
   if (!nouveau) {
     passerEnLecture();
@@ -1538,7 +1556,8 @@ async function ouvrirSources(seul) {
   });
 
   // Recherche dans le catalogue des sources non liées, d'abord par les codes connus de l'article.
-  const codeConnu = ["ucd13", "cip13", "gtin", "lpp", "ucd7"].map((k) => fiche[k]).find((v) => v);
+  const refs = await api(`/api/e/reference?article_id=${fiche.id}&actif=true`).catch(() => []);
+  const codeConnu = refs.flatMap((r) => ["ucd13", "cip13", "gtin", "lpp", "ucd7"].map((k) => r[k])).find((v) => v);
   for (const bloc of $$(".lier", voile)) {
     const champ = $("input", bloc);
     if (!champ) continue;
@@ -1918,10 +1937,10 @@ async function enregistrer(ev) {
       if (!(await confirmerPrix([{ nom: "Prix unitaire", prix: Number(saisie.prix_unitaire_ht), connu: Number(etat.fiche.prix_unitaire_ht) }], "Ce tarif servira à toutes les prochaines commandes. Est-ce bien le bon prix ?", "Garder ce prix"))) return;
       saisie._prix_confirme = true;
     }
-    const corps = JSON.stringify(saisie);
     const ligne = etat.fiche
-      ? await api(`/api/e/${e.nom}/${etat.fiche.id}`, { method: "PUT", body: corps })
-      : await api(`/api/e/${e.nom}`, { method: "POST", body: corps });
+      ? await apiConfirme(`/api/e/${e.nom}/${etat.fiche.id}`, "PUT", saisie)
+      : await apiConfirme(`/api/e/${e.nom}`, "POST", saisie);
+    if (!ligne) return;
     delete etat.refs[e.nom];
     oublierEtiquettes(e.nom);
     if (!etat.fiche || ["compteur", "referentiel"].includes(e.nom)) await chargerCodes();
@@ -2101,7 +2120,8 @@ const IDENTITE = {
   referentiel: ["#546e7a", "RÉF", "Catalogue d'articles, partagé par plusieurs établissements ou propre à un seul."],
   etablissement_referentiel: ["#607d8b", "UTIL", "Établissement qui utilise ce référentiel, pour un type de produit."],
   famille: ["#689f38", "FAM", "Famille d'articles, commune au groupe ou propre à un référentiel."],
-  article: ["#2e7d32", "ART", "Fiche produit : ce qu'est l'article, pour tous les établissements qui partagent son référentiel."],
+  article: ["#2e7d32", "ART", "Ce que l'on gère : stock, seuils, PUMP, livret, pour tous les établissements qui partagent son référentiel. Ses références sont les produits précis qui le composent."],
+  reference: ["#3e7b8c", "PROD", "Produit précis d'un laboratoire ou d'un fabricant (CIP, UCD, LPP, GTIN), rangé sous un article : plusieurs références interchangeables partagent son stock."],
   article_site: ["#00897b", "SITE", "Un article référencé dans un établissement, avec ses réglages locaux."],
   article_magasin: ["#00695c", "SEU", "Stock mini, stock maxi et point de commande d'un article dans un magasin, avec son emplacement habituel."],
   risque_service: ["#c62828", "RISQ", "Médicament à risque dans un service, en plus de la liste de la PUI."],

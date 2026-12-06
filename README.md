@@ -61,6 +61,7 @@ ATC, LPP, UCD et CIP sont importés des sources publiques, jamais saisis :
 | UCD 7 et 13, liste en sus | ATIH, nomenclature UCD de l'Assurance Maladie | `ref_ucd_AAAA.xlsx`, `Historique liste UCD en sus MMAAAA.xls`, `ucd-dbf-*.zip` |
 | LPP, tarifs, liste en sus | Assurance Maladie (data.gouv.fr), ATIH | `lpp-dbf-*.zip`, `arborescencecodelpp.xlsx`, `Historique liste LPP en sus MMAAAA.xls` |
 | Classification ATC | Open Medic, Assurance Maladie | `NB_AAAA_atc1.CSV.gz` à `NB_AAAA_atc5.CSV.gz` |
+| Répertoire des génériques, composition des spécialités | BDPM de l'ANSM | `CIS_GENER_bdpm.txt`, `CIS_COMPO_bdpm.txt` |
 
 Mise à jour : déposer les fichiers téléchargés dans un dossier, puis
 

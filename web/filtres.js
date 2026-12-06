@@ -11,9 +11,9 @@ const plier = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").to
 /** Raccourcis propres à un fichier : clé → filtre (`%col` contient, `^col` commence par, `_x` filtre spécial). */
 const RACCOURCIS_RECHERCHE = {
   article: {
-    labo: "%laboratoire_titulaire", fabricant: "%laboratoire_titulaire", fou: "_fournisseur", fournisseur: "_fournisseur",
+    labo: "_labo", fabricant: "_labo", fou: "_fournisseur", fournisseur: "_fournisseur",
     fam: "famille_id", ref: "referentiel_id", type: "nature", atc: "^code_atc", dci: "%dci", forme: "%forme",
-    cip: "^cip13", ucd: "^ucd13", lpp: "^lpp", gtin: "^gtin", classe: "classe_dm", livret: "au_livret",
+    cip: "_code", ucd: "_code", lpp: "_code", gtin: "_code", code: "_code", classe: "classe_dm", livret: "au_livret",
   },
 };
 /** Clés montrées en exemple sous un champ vide. */
@@ -26,6 +26,8 @@ function clesRecherche(e) {
   const ajouter = (cle, param) => {
     if (cles.has(cle)) return;
     if (param === "_fournisseur") { cles.set(cle, { param, genre: "fournisseur", libelle: "Fournisseur" }); return; }
+    if (param === "_labo") { cles.set(cle, { param, genre: "texte", libelle: "Laboratoire ou fabricant" }); return; }
+    if (param === "_code") { cles.set(cle, { param, genre: "texte", libelle: "Code (CIP, UCD, LPP, GTIN)" }); return; }
     const champ = e.champs.find((c) => c.col === param.replace(/^[%^]/, ""));
     if (champ) cles.set(cle, { param, champ, genre: champ.genre, libelle: champ.libelle });
   };
@@ -78,8 +80,10 @@ async function valeursCle(e, def, saisie) {
     const lignes = await api(`/api/e/${cible}?${new URLSearchParams({ q: saisie, limit: "10" })}`).catch(() => []);
     return lignes.map((l) => ({ valeur: def.genre === "ref" ? String(l.id) : l.code, html: avecCodes(l._etiquette), code: decouper(l._etiquette)[0] }));
   }
-  const col = def.param.replace(/^[%^]/, "");
-  const lignes = await api(`/api/e/${e.nom}/valeurs/${col}?${new URLSearchParams({ q: saisie })}`).catch(() => []);
+  if (def.param === "_code") return [];
+  // Laboratoires : ceux des références des articles.
+  const [nom, col] = def.param === "_labo" ? ["reference", "laboratoire"] : [e.nom, def.param.replace(/^[%^]/, "")];
+  const lignes = await api(`/api/e/${nom}/valeurs/${col}?${new URLSearchParams({ q: saisie })}`).catch(() => []);
   return lignes.map((l) => ({ valeur: l.valeur, html: `${esc(l.valeur)} <small>${nf.format(l.nombre)}</small>` }));
 }
 
@@ -110,6 +114,8 @@ async function libelleFiltre(e, col, v) {
     const f = (await api(`/api/e/fournisseur?${new URLSearchParams({ code: v, limit: "1" })}`).catch(() => []))[0];
     return `<span>Fournisseur${f ? "" : " contient"} :</span> ${f ? avecCodes(f._etiquette) : esc(v)}`;
   }
+  if (col === "_labo") return `<span>Laboratoire ou fabricant contient :</span> ${esc(v)}`;
+  if (col === "_code") return `<span>Code commence par :</span> ${esc(v)}`;
   if (col === "_en_stock_lieu") return `<span>En stock :</span> ${esc((lieuDuMagasin(v) || {}).nom || v)}`;
   const op = /^[%^!~]/.test(col) ? col[0] : "", c = e.champs.find((x) => x.col === col.slice(op.length));
   if (!c) return null;

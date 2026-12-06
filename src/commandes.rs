@@ -83,7 +83,8 @@ pub async fn a_commander(
                  where a.actif and article_utilisable(a.id, $2)
                    and ($3::bigint is null or exists (select 1 from offre o where o.article_id = a.id and o.fournisseur_id = $3)
                         or (a.id = any($7) and $4::text is null))
-                   and ($4::text is null or concat_ws(' ', a.code, a.designation, a.dci, a.cip13, a.gtin,
+                   and ($4::text is null or concat_ws(' ', a.code, a.designation, a.dci,
+                        (select string_agg(concat_ws(' ', r.laboratoire, r.cip13, r.gtin), ' ') from reference r where r.article_id = a.id and r.actif),
                         (select string_agg(o.reference_fournisseur, ' ') from offre o where o.article_id = a.id)) ilike '%' || $4 || '%')),
             -- Liste trop longue : ce qui est à commander passe d'abord.
             choisies as (select * from lignes where $5 or besoin > 0 or id = any($7)
@@ -253,7 +254,8 @@ const COMMANDE_JSON: &str = "json_build_object(
     'etablissement', (select row_to_json(e) from etablissement e where e.id = c.etablissement_id),
     'lignes', (select coalesce(json_agg(json_build_object(
             'id', l.id, 'article_id', l.article_id, 'code', a.code, 'designation', a.designation, 'unite', a.unite_stock,
-            'reference', l.reference_fournisseur, 'cip13', a.cip13,
+            'reference', l.reference_fournisseur, 'cip13', (select r.cip13 from reference r where r.id = l.reference_id),
+            'reference_id', l.reference_id, 'produit', (select coalesce(r.designation, '') || coalesce(' · ' || r.laboratoire, '') from reference r where r.id = l.reference_id),
             'conditionnement_id', l.conditionnement_id, 'conditionnement', k.libelle, 'contenance', l.contenance,
             'nombre', l.nombre, 'quantite', l.quantite, 'prix_unitaire', l.prix_unitaire,
             'tarif', t.prix_unitaire_ht, 'tarif_id', t.id, 'tarif_commun', t.etablissement_id is null,

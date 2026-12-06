@@ -14,7 +14,7 @@ use crate::crud::{json_brut, Erreur};
 use crate::Etat;
 
 /// Tables des référentiels officiels : seules celles-ci s'importent.
-const TABLES: &[&str] = &["ref_atc", "ref_lpp_arbo", "ref_lpp", "ref_ucd", "ref_cip"];
+const TABLES: &[&str] = &["ref_atc", "ref_lpp_arbo", "ref_lpp", "ref_ucd", "ref_cip", "ref_generique", "ref_composition"];
 
 fn texte(params: &HashMap<String, String>, cle: &str) -> Option<String> {
     params.get(cle).map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
@@ -82,8 +82,7 @@ pub async fn imports(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> 
     Ok(json_brut(t, StatusCode::OK))
 }
 
-/// `GET /api/officiel/article/{id}` : ce que disent les référentiels officiels des codes de l'article
-/// (classe ATC et ses niveaux, ligne LPP et son chapitre, UCD, présentation CIP).
+/// `GET /api/officiel/article/{id}` : la classe ATC de l'article et ses niveaux.
 pub async fn article(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let t: String = c
@@ -91,15 +90,34 @@ pub async fn article(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Resu
             "select json_build_object(
                 'atc', (select json_agg(r order by r.niveau) from ref_atc r
                          where a.code_atc is not null and a.code_atc like r.code || '%'),
+                'imports', (select json_object_agg(source, json_build_object('version', version, 'le', importe_le)) from ref_import)
+             )::text
+             from article a where a.id = $1",
+            &[&id],
+        )
+        .await?
+        .get(0);
+    Ok(json_brut(t, StatusCode::OK))
+}
+
+/// `GET /api/officiel/reference/{id}` : ce que disent les référentiels officiels des codes d'une référence
+/// (ligne LPP et son chapitre, UCD, présentation CIP, groupe générique).
+pub async fn reference(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
+    let c = etat.pool.get().await?;
+    let t: String = c
+        .query_one(
+            "select json_build_object(
                 'lpp', (select json_build_object('ligne', to_json(l),
                             'arbo', (select json_agg(x order by x.niveau) from ref_lpp_arbo x
                                       where l.chemin = x.chemin or l.chemin like x.chemin || '.%'))
                           from ref_lpp l where l.code = a.lpp),
                 'ucd', (select to_json(u) from ref_ucd u where u.ucd7 = a.ucd7 or u.ucd13 = a.ucd13 limit 1),
                 'cip', (select to_json(p) from ref_cip p where p.cip13 = a.cip13 or p.cip7 = a.cip7 limit 1),
+                'generique', (select json_build_object('groupe', g.groupe, 'libelle', g.libelle, 'type', g.type)
+                                from ref_generique g where g.cis = a.cis order by g.type limit 1),
                 'imports', (select json_object_agg(source, json_build_object('version', version, 'le', importe_le)) from ref_import)
              )::text
-             from article a where a.id = $1",
+             from reference a where a.id = $1",
             &[&id],
         )
         .await?
@@ -174,6 +192,8 @@ pub async fn trouver(
                     'quantite', coalesce((select k.quantite from code_barre b join conditionnement k on k.id = b.conditionnement_id
                                           where b.article_id = a.id and k.actif and b.actif
                                             and cle_code(b.type, b.valeur) in (cle_code('gtin', $1), cle_code('autre', $1)) limit 1), 1),
+                    'reference_id', ac.reference_id,
+                    'reference', (select r.code || coalesce(' – ' || r.laboratoire, '') from reference r where r.id = ac.reference_id),
                     'etiquette', a.code || ' – ' || a.designation)), '[]')::text
                from article_code ac join article a on a.id = ac.article_id
               where ac.cle in (cle_code('gtin', $1), cle_code('ucd7', $1), cle_code('ucd13', $1), cle_code('cip7', $1),
@@ -279,6 +299,72 @@ pub async fn societes(
                  limit $2
             ) x",
             &[&q, &limite],
+        )
+        .await?
+        .get(0);
+    Ok(json_brut(t, StatusCode::OK))
+}
+
+/// `GET /api/officiel/equivalents?article_id=…` ou `?cip13=…` : présentations de la BDPM interchangeables avec les
+/// références de l'article (ou avec ce CIP) : même spécialité (autre boîte), même groupe du répertoire des génériques,
+/// ou mêmes substances, dosages et forme. Les présentations déjà références d'un article du même référentiel sont
+/// signalées ; l'unité de la boîte est comparée à l'unité de stock de l'article.
+pub async fn equivalents(
+    State(etat): State<Arc<Etat>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Response, Erreur> {
+    let article: Option<i64> = params.get("article_id").and_then(|v| v.parse().ok());
+    let cip = texte(&params, "cip13");
+    if article.is_none() && cip.is_none() {
+        return Err(Erreur(StatusCode::BAD_REQUEST, "article_id ou cip13 attendu".into()));
+    }
+    let limite: i64 = params.get("limite").and_then(|v| v.parse().ok()).unwrap_or(60).clamp(1, 300);
+    let c = etat.pool.get().await?;
+    let t: String = c
+        .query_one(
+            "with base as (
+                select distinct p.cis from ref_cip p
+                 where p.cis is not null
+                   and (p.cip13 = $2 or p.cip13 in (select r.cip13 from reference r where r.article_id = $1 and r.actif))
+            ),
+            proches as (
+                select x.cis, min(case e.niveau when 'specialite' then 1 when 'groupe' then 2 else 3 end) as rang,
+                       (array_agg(e.niveau order by case e.niveau when 'specialite' then 1 when 'groupe' then 2 else 3 end))[1] as niveau
+                  from (select distinct g2.cis from ref_generique g1 join ref_generique g2 on g2.groupe = g1.groupe
+                         where g1.cis in (select cis from base)
+                        union
+                        select b.cis from base b
+                        union
+                        select c2.cis from ref_composition c1 join ref_composition c2 on c2.code_substance = c1.code_substance
+                         where c1.cis in (select cis from base)) x
+                 cross join base b
+                 cross join lateral (select equivalence_cis(b.cis, x.cis) as niveau) e
+                 where e.niveau is not null
+                 group by x.cis
+            )
+            select coalesce(json_agg(j order by (j ->> 'rang')::int, j ->> 'commercialise' desc, j ->> 'specialite', j ->> 'cip13'), '[]')::text from (
+                select json_build_object(
+                    'cip13', p.cip13, 'cip7', p.cip7, 'cis', p.cis, 'ucd7', p.ucd7, 'specialite', p.specialite,
+                    'presentation', p.presentation, 'titulaire', p.titulaire, 'forme', p.forme,
+                    'commercialise', p.commercialise ilike 'D_claration de commercialisation%', 'etat', p.commercialise,
+                    'niveau', q.niveau, 'rang', q.rang,
+                    'groupe', (select g.libelle from ref_generique g where g.cis = p.cis order by g.type limit 1),
+                    'princeps', exists (select 1 from ref_generique g where g.cis = p.cis and g.type = 0),
+                    'unite', (presentation_unites(p.presentation)).unite,
+                    'quantite', (presentation_unites(p.presentation)).quantite,
+                    'meme_unite', $1::bigint is null or (select unite_normalisee((presentation_unites(p.presentation)).unite)
+                                                              = unite_normalisee(a.unite_stock) from article a where a.id = $1),
+                    'reference', (select json_build_object('id', r.id, 'code', r.code, 'article_id', r.article_id, 'article', a.code,
+                                                           'ici', r.article_id = $1)
+                                    from reference r join article a on a.id = r.article_id
+                                   where r.cip13 = p.cip13
+                                     and ($1::bigint is null or a.referentiel_id = (select referentiel_id from article where id = $1))
+                                   order by r.article_id = $1 desc limit 1)) as j
+                  from proches q join ref_cip p on p.cis = q.cis
+                 where p.cip13 is not null and p.cip13 is distinct from $2
+                 order by q.rang, p.commercialise ilike 'D_claration de commercialisation%' desc, p.specialite
+                 limit $3) x",
+            &[&article, &cip, &limite],
         )
         .await?
         .get(0);

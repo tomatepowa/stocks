@@ -173,7 +173,9 @@ pub async fn importer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
         if let Some(d) = l.get("donnees").and_then(Value::as_object) {
             for (k, v) in d {
                 let vide = v.is_null() || v.as_str().is_some_and(|s| s.trim().is_empty());
-                if externes.contains(&k.as_str()) && !vide {
+                // Les codes produits restent pour retrouver la fiche (ils se reprennent sur une référence, pas sur l'article).
+                let code = matches!(k.as_str(), "cip13" | "cip7" | "ucd13" | "ucd7" | "lpp" | "gtin");
+                if (externes.contains(&k.as_str()) || code) && !vide {
                     donnees.insert(k.clone(), v.clone());
                 }
             }

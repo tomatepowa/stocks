@@ -67,7 +67,7 @@ référentiels officiels dans [README.md](README.md).
 | `src/registre.rs` | Registre des stupéfiants, déduit des mouvements |
 | `src/evolution.rs` | Évolution du stock (quantités et valeur), déduite des mouvements |
 | `src/rapports.rs` | Rappel de lot, cessions, vue du stock |
-| `src/officiel.rs` | Référentiels officiels (ATC, LPP, UCD, CIP), recherche, vue unifiée des codes, sociétés |
+| `src/officiel.rs` | Référentiels officiels (ATC, LPP, UCD, CIP, génériques, composition), recherche, équivalents BDPM, vue unifiée des codes, sociétés |
 | `src/referentiels.rs` | Catalogues des centrales, comparaison et reprise champ par champ |
 | `web/app.js` | Cœur du front : menu, listes, fiches, combos, mouvements, onglets, impacts |
 | `web/bons.js` | Fiches des réceptions et des bons numérotés, détail de leurs lignes |
@@ -132,6 +132,13 @@ référentiels officiels dans [README.md](README.md).
   Réceptions et bons ne se modifient pas.
   À l'écran, seul le numéro du document existe : un mouvement est une ligne de sa réception ou de son bon (pas de fiche, pas de numéro MVT
   affiché), et toute saisie passe par « Réceptionner un colis » ou la préparation d'un bon.
+- **Références** : l'article est ce qu'on gère (stock, seuils, PUMP, livret : « Paracétamol 500 mg gélule ») ; une
+  référence (`reference`, PRD…) est le produit précis d'un fabricant (CIP, UCD, LPP, GTIN, laboratoire). Plusieurs références
+  interchangeables partagent un article ; une référence n'appartient qu'à un article (codes uniques dans le référentiel).
+  Conditionnements, codes-barres, prix, lignes de commande, lots et mouvements désignent leur référence (déduite du code lu,
+  du lot, de la commande ou du prix). Une seule si `references_multiples` (article, sinon type : non pour les DMI) l'exige,
+  une seule UCD pour un médicament en sus ; une unité différente ou un produit que la BDPM ne dit pas équivalent (répertoire
+  des génériques, composition et forme : `equivalence_cis`) se confirment (« À confirmer : », `_confirme`).
 - **Lots** : une seule péremption par lot ; en sortie, on choisit parmi les lots disponibles et la
   péremption se remplit. Traçabilité (lot, série, péremption) obligatoire ou non selon le type de produit,
   en entrée et en sortie ; obligatoire pour les DMI.

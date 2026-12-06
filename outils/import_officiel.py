@@ -1,9 +1,11 @@
-"""Import des référentiels officiels dans le serveur : ATC, LPP (et son arborescence), UCD, CIP.
+"""Import des référentiels officiels dans le serveur : ATC, LPP (et son arborescence), UCD, CIP, répertoire des
+génériques et composition des spécialités.
 
 Usage : python -I outils/import_officiel.py DOSSIER [--api http://127.0.0.1:8090/api]
 
 Le DOSSIER contient les fichiers tels que téléchargés (noms d'origine, une version de chaque) :
-  ANSM (BDPM)            CIS_bdpm.txt, CIS_CIP_bdpm.txt
+  ANSM (BDPM)            CIS_bdpm.txt, CIS_CIP_bdpm.txt, CIS_GENER_bdpm.txt (répertoire des génériques),
+                         CIS_COMPO_bdpm.txt (composition : substances et dosages)
   Assurance Maladie      ucd-dbf-*.zip (nomenclature UCD), lpp-dbf-*.zip (nomenclature LPP),
                          NB_*_atc1..5.CSV.gz (Open Medic : libellés ATC)
   data.gouv (CNAM)       arborescencecodelpp.xlsx (arborescence de la LPP)
@@ -291,6 +293,44 @@ def cip(d):
         envoyer("ref_cip", "Présentations CIP (ATIH, BDPM de l'ANSM)", [fr, fp], list(base.values()))
 
 
+def texte_bdpm(f):
+    b = open(f, "rb").read()
+    return b.decode("utf-8") if est_utf8(b) else b.decode("cp1252")
+
+
+def generiques(d):
+    """Répertoire des génériques : groupe, libellé du groupe, CIS, type (0 princeps, 1 générique,
+    2 complémentarité posologique, 4 substituable), ordre."""
+    f = un(d, "CIS_GENER_bdpm.txt")
+    if not f:
+        return
+    lignes = {}
+    for l in texte_bdpm(f).splitlines():
+        c = [x.strip() for x in l.split("	")]
+        if len(c) >= 4 and c[0].isdigit() and c[2].isdigit() and c[3].isdigit():
+            lignes[(int(c[0]), c[2])] = {"groupe": int(c[0]), "libelle": c[1], "cis": c[2], "type": int(c[3]),
+                                         "ordre": int(c[4]) if len(c) > 4 and c[4].isdigit() else None}
+    if lignes:
+        envoyer("ref_generique", "Répertoire des génériques (BDPM de l'ANSM)", [f], list(lignes.values()))
+
+
+def compositions(d):
+    """Composition des spécialités : élément, code et nom de la substance, dosage et sa référence, nature
+    (SA substance active, FT fraction thérapeutique), n° de liaison SA-FT."""
+    f = un(d, "CIS_COMPO_bdpm.txt")
+    if not f:
+        return
+    lignes = []
+    for l in texte_bdpm(f).splitlines():
+        c = [x.strip() for x in l.split("	")]
+        if len(c) >= 7 and c[0].isdigit() and c[2] and c[6] in ("SA", "FT"):
+            lignes.append({"cis": c[0], "element": c[1] or None, "code_substance": c[2], "substance": c[3],
+                           "dosage": c[4] or None, "reference_dosage": c[5] or None, "nature": c[6],
+                           "liaison": int(c[7]) if len(c) > 7 and c[7].isdigit() else None})
+    if lignes:
+        envoyer("ref_composition", "Composition des spécialités (BDPM de l'ANSM)", [f], lignes)
+
+
 def est_utf8(b):
     try:
         b.decode("utf-8")
@@ -308,5 +348,5 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     dossier = args[0]
     print("Import des référentiels officiels depuis", dossier)
-    for etape in (atc, lpp, ucd, cip):
+    for etape in (atc, lpp, ucd, cip, generiques, compositions):
         etape(dossier)

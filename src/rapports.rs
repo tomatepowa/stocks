@@ -37,7 +37,10 @@ pub async fn rappel(
                   from lot l join article a on a.id = l.article_id
                  where upper(l.lot) = upper($1)
                    and ($3::bigint is null or l.article_id = $3)
-                   and ($2::text is null or $2 in (l.gtin, a.gtin, a.cip13, a.ucd13, a.ucd7))
+                   and ($2::text is null or $2 = l.gtin
+                        or exists (select 1 from article_code ac where ac.article_id = l.article_id
+                                    and (l.reference_id is null or ac.reference_id is null or ac.reference_id = l.reference_id)
+                                    and ac.cle in (cle_code('gtin', $2), cle_code('ucd7', $2), cle_code('ucd13', $2), cle_code('cip7', $2))))
             ),
             stock_lot as (
                 select s.*, l.id as lot_ref from stock s
@@ -54,6 +57,7 @@ pub async fn rappel(
                 'lots', (select coalesce(json_agg(json_build_object(
                         'id', l.id, 'article_id', l.article_id, 'article', l.article_code || ' – ' || l.designation,
                         'unite', l.unite_stock, 'lot', l.lot, 'gtin', l.gtin, 'peremption', l.peremption,
+                        'reference', (select r.code || coalesce(' – ' || r.laboratoire, '') from reference r where r.id = l.reference_id),
                         'en_stock', (select coalesce(sum(quantite), 0) from stock_lot s where s.lot_ref = l.id),
                         'delivre', (select coalesce(sum(case when type = 'sortie' then quantite else -quantite end), 0)
                                       from mvt where article_id = l.article_id and type in ('sortie', 'retour_service')))

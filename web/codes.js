@@ -27,24 +27,37 @@ function bulle(contenu, titre, niveaux) {
     ${niveaux.map(([code, lib], i) => `<span class="bulle-niveau" style="--decalage: ${i}"><b>${esc(code)}</b> ${esc(lib)}</span>`).join("")}</span></span>`;
 }
 
-/** Carte « Référentiels officiels » en tête de la carte des codes de l'article. */
-async function decorerArticleOfficiel(form, article) {
-  const carte = $('.champ[data-col="gtin"]', form)?.closest(".carte");
+/** Carte « Référentiels officiels » : sur l'article, sa classe ATC ; sur une référence, ses codes (CIP, UCD, LPP)
+ *  et son groupe générique. `nom` : « article » ou « reference ». */
+async function decorerArticleOfficiel(form, article, nom = "article") {
+  const ref = nom === "reference";
+  const carte = $(`.champ[data-col="${ref ? "gtin" : "code_atc"}"]`, form)?.closest(".carte");
   if (!carte) return;
   $(".officiel", carte)?.remove();
   const titreBloc = $("legend", carte);
   (titreBloc || carte).insertAdjacentHTML(titreBloc ? "afterend" : "afterbegin", `<div class="officiel"><div class="officiel-tete"><strong>Référentiels officiels</strong>
     <button type="button" class="petit" id="chercher-officiel">Chercher un code…</button></div><div class="officiel-corps">…</div></div>`);
-  $("#chercher-officiel", carte).addEventListener("click", () => { passerEnSaisie(); ouvrirRechercheOfficielle(form); });
-  if (!article) { $(".officiel-corps", carte).innerHTML = `<p class="discret">Choisissez les codes dans les référentiels officiels (ATC, LPP, UCD, CIP).</p>`; return; }
-  const d = await api(`/api/officiel/article/${article.id}`);
+  $("#chercher-officiel", carte).addEventListener("click", () => { passerEnSaisie(); ouvrirRechercheOfficielle(form, nom); });
+  // La carte n'est plus vide : elle reste visible en lecture.
+  carte.classList.remove("vide-lecture");
+  carte.closest(".theme")?.classList.remove("vide-lecture");
+  if (ref) {
+    // Les champs d'une référence se montrent selon le type de produit de son article.
+    const id = form.elements.article_id && form.elements.article_id.value;
+    const a = id ? await api(`/api/e/article/${id}`).catch(() => null) : null;
+    form.dataset.nature = a ? a.nature : "";
+    form.dataset.article = a ? JSON.stringify({ designation: a.designation, code_atc: a.code_atc }) : "";
+    appliquerConditions();
+  }
+  if (!article) { $(".officiel-corps", carte).innerHTML = `<p class="discret">${ref ? "Choisissez le CIP, l'UCD ou la LPP dans les référentiels officiels : la désignation et le laboratoire suivent." : "Choisissez la classe ATC dans la classification officielle."}</p>`; return; }
+  const d = await api(`/api/officiel/${nom}/${article.id}`);
   const date = (v) => (v ? afficher({ genre: "date" }, v) : "");
   const eur = (v) => (v === null || v === undefined ? "" : `${Number(v).toLocaleString("fr-FR", { minimumFractionDigits: 2 })} €`);
   const lignes = [];
   const alerte = (t) => `<span class="badge petit alerte">${esc(t)}</span>`;
   const info = (t) => `<span class="badge petit">${esc(t)}</span>`;
   const sansImport = (src) => !(d.imports || {})[src];
-  if (article.code_atc) {
+  if (!ref && article.code_atc) {
     // Le niveau le plus fin ; les niveaux supérieurs dans une bulle au survol du code.
     const n = d.atc && d.atc[d.atc.length - 1];
     lignes.push(n
@@ -64,7 +77,7 @@ async function decorerArticleOfficiel(form, article) {
     const u = d.ucd;
     lignes.push(u ? `<div><b>UCD</b> ${esc(u.ucd7)} · ${esc(u.libelle)}${u.laboratoire ? ` · ${esc(u.laboratoire)}` : ""}${u.prix_ht ? ` · ${eur(u.prix_ht)} HT` : ""}
         ${u.en_sus ? info("en sus") : ""}${u.dci ? ` · <span class="discret">${esc(u.dci)}</span>` : ""}${u.radie_le ? alerte(`radiée le ${date(u.radie_le)}`) : ""}
-        ${u.code_atc && u.code_atc !== article.code_atc ? `<span class="discret"> · ATC officiel ${esc(u.code_atc)}</span>` : ""}</div>`
+        ${u.code_atc ? `<span class="discret"> · ATC officiel ${esc(u.code_atc)}</span>` : ""}</div>`
       : `<div><b>UCD</b> ${esc(article.ucd7 || article.ucd13)} ${sansImport("ref_ucd") ? info("référentiel non importé") : alerte("UCD inconnue")}</div>`);
   }
   if (article.cip13 || article.cip7) {
@@ -74,22 +87,30 @@ async function decorerArticleOfficiel(form, article) {
         ${c.commercialise && /arr[eê]t/i.test(c.commercialise) ? alerte(c.commercialise) : ""}${c.etat && /abrog|retir/i.test(c.etat) ? alerte(c.etat) : ""}</div>`
       : `<div><b>CIP</b> ${esc(article.cip13 || article.cip7)} ${sansImport("ref_cip") ? info("référentiel non importé") : alerte("présentation inconnue")}</div>`);
   }
-  $(".officiel-corps", carte).innerHTML = lignes.join("") || `<p class="discret">Aucun code officiel sur cet article : « Chercher un code… » pour en choisir un.</p>`;
+  if (ref && d.generique) {
+    const types = { 0: "princeps", 1: "générique", 2: "complémentarité posologique", 4: "substituable" };
+    lignes.push(`<div><b>Groupe</b> ${esc(libelleCourt(d.generique.libelle))} ${info(types[d.generique.type] || "")}</div>`);
+  }
+  $(".officiel-corps", carte).innerHTML = lignes.join("") || `<p class="discret">${ref ? "Aucun code officiel sur cette référence" : "Aucune classe ATC sur cet article"} : « Chercher un code… » pour en choisir un.</p>`;
 }
 
-/** Recherche dans les référentiels officiels ; un clic remplit les codes de l'article en cours de saisie. */
-function ouvrirRechercheOfficielle(form) {
-  const champsMed = natureCorrespond(["@medicament"], form.elements.nature.value);
-  const types = champsMed ? [["cip", "CIP (présentations)"], ["ucd", "UCD"], ["atc", "Classe ATC"], ["lpp", "LPP"]]
-    : [["lpp", "LPP"], ["cip", "CIP (présentations)"], ["ucd", "UCD"], ["atc", "Classe ATC"]];
+/** Recherche dans les référentiels officiels ; un clic remplit les codes de la fiche en cours de saisie (classe ATC
+ *  d'un article ; CIP, UCD ou LPP d'une référence, avec sa désignation et son laboratoire). */
+function ouvrirRechercheOfficielle(form, nom = "article") {
+  const nature = form.elements.nature ? form.elements.nature.value : form.dataset.nature;
+  const champsMed = natureCorrespond(["@medicament"], nature);
+  const types = nom === "article" ? [["atc", "Classe ATC"]]
+    : champsMed ? [["cip", "CIP (présentations)"], ["ucd", "UCD"], ["lpp", "LPP"]] : [["lpp", "LPP"], ["cip", "CIP (présentations)"], ["ucd", "UCD"]];
+  const article = form.dataset.article ? JSON.parse(form.dataset.article) : {};
+  const nomCherche = (form.elements.designation && form.elements.designation.value) || article.designation || "";
   const voile = document.createElement("div");
   voile.className = "voile";
   voile.innerHTML = `<div class="fenetre moyenne" role="dialog" aria-modal="true">
     <div class="fenetre-tete"><h2>Référentiels officiels</h2><span class="espace"></span><button type="button" class="discret icone fermer" title="Fermer">✕</button></div>
     <div class="ligne-champs"><select id="ro-type">${types.map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select>
-      <input type="search" id="ro-q" placeholder="Code ou libellé…" value="${esc((form.elements.designation.value || "").split(" ")[0])}" autocomplete="off"></div>
+      <input type="search" id="ro-q" placeholder="Code ou libellé…" value="${esc(nomCherche.split(" ")[0])}" autocomplete="off"></div>
     <div id="ro-resultats" class="ro-resultats"></div>
-    <p class="texte-aide">Un clic reprend les codes dans la fiche (à enregistrer ensuite). Les codes doivent être uniques dans le référentiel de l'article.</p></div>`;
+    <p class="texte-aide">Un clic reprend les codes dans la fiche (à enregistrer ensuite). Une référence n'appartient qu'à un article : ses codes sont uniques dans le référentiel.</p></div>`;
   document.body.appendChild(voile);
   const fermer = () => voile.remove();
   $(".fermer", voile).addEventListener("click", fermer);
@@ -113,8 +134,12 @@ function ouvrirRechercheOfficielle(form) {
       b.addEventListener("click", () => {
         const r = lignes[Number(b.dataset.i)];
         const poser = (col, v) => { if (form.elements[col] && v) { form.elements[col].value = v; } };
-        if (type === "cip") { poser("cip13", r.cip13); poser("cip7", r.cip7); }
-        if (type === "ucd") { poser("ucd7", r.ucd7); poser("ucd13", r.ucd13); poser("code_atc", r.code_atc); }
+        // Nom et laboratoire : repris seulement s'ils sont vides (la base les complète aussi à l'enregistrement).
+        const completer = (col, v) => { if (form.elements[col] && !form.elements[col].value && v) form.elements[col].value = v; };
+        // L'UCD 13 d'une autre UCD est effacée : la base la recalcule d'après l'UCD 7.
+        if (r.ucd7 && form.elements.ucd13 && !form.elements.ucd13.value.includes(r.ucd7)) form.elements.ucd13.value = "";
+        if (type === "cip") { poser("cip13", r.cip13); poser("cip7", r.cip7); poser("ucd7", r.ucd7); completer("designation", r.specialite); completer("laboratoire", r.titulaire); }
+        if (type === "ucd") { poser("ucd7", r.ucd7); poser("ucd13", r.ucd13); completer("designation", r.libelle); completer("laboratoire", r.laboratoire); }
         if (type === "atc") poser("code_atc", r.code);
         if (type === "lpp") poser("lpp", r.code);
         form.dispatchEvent(new Event("input"));
