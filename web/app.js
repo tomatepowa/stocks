@@ -677,21 +677,11 @@ async function filtresHtml(e, m) {
 /** Filtres actifs en pastilles supprimables, et nombre sur le bouton « Filtres ». */
 async function dessinerPucesFiltres() {
   const e = etat.courant, m = memo(e);
-  let html = "";
-  for (const [col, v] of Object.entries(m.filtres)) {
-    const c = e.champs.find((x) => x.col === col);
-    if (FILTRES_SPECIAUX[col]) {
-      html += `<span class="puce-filtre">${esc(FILTRES_SPECIAUX[col](v))}<button type="button" data-retirer="${col}" title="Retirer ce filtre">✕</button></span>`;
-    }
-    if (!c || col === "circuit") continue;  // le circuit a ses onglets
-    const lib = c.genre === "ref" ? await etiquette(c.extra, v) : afficher(c, c.genre === "booleen" ? v === "true" : v) || (v === "false" ? "Non" : v);
-    html += `<span class="puce-filtre"><span>${esc(c.libelle)} :</span> ${avecCodes(lib)}<button type="button" data-retirer="${col}" title="Retirer ce filtre">✕</button></span>`;
-  }
-  $("#puces-filtres").innerHTML = html;
+  $("#puces-filtres").innerHTML = await pucesFiltresHtml(e, m);
   const n = Object.keys(m.filtres).filter((k) => k !== "circuit").length;
   $("#bouton-filtres").textContent = n ? `Filtres (${n})` : "Filtres";
   $("#bouton-filtres").classList.toggle("actif", n > 0);
-  for (const b of $$("[data-retirer]")) {
+  for (const b of $$("#puces-filtres [data-retirer]")) {
     b.addEventListener("click", () => { delete m.filtres[b.dataset.retirer]; pageListe(); });
   }
 }
@@ -715,7 +705,7 @@ async function pageListe() {
       <span>${esc(description(e))}</span></div></div>
     <div class="tete-liste">
       <h1 class="sr">${esc(e.pluriel)}</h1>
-      <input type="search" id="recherche" placeholder="Rechercher : code, libellé…" value="${esc(m.q)}">
+      <input type="search" id="recherche" placeholder="Rechercher : code, libellé… ou clé:valeur" value="${esc(m.q)}">
       <button type="button" id="bouton-filtres" class="filtres-bouton">Filtres</button>
       <span class="compte" id="compte"></span>
       <span class="espace"></span>
@@ -736,11 +726,7 @@ async function pageListe() {
     });
   }
 
-  let minuterie;
-  $("#recherche").addEventListener("input", (ev) => {
-    clearTimeout(minuterie);
-    minuterie = setTimeout(() => { m.q = ev.target.value; chargerListe(); }, 250);
-  });
+  activerRecherche($("#recherche"), e, m, { surTexte: chargerListe, surFiltres: () => { dessinerPucesFiltres(); chargerListe(); } });
   $("#bouton-filtres").addEventListener("click", () => { m.panneau = !m.panneau; $("#panneau-filtres").hidden = !m.panneau; });
   const appliquerFiltre = (col, valeur, el) => {
     if (valeur) m.filtres[col] = valeur; else delete m.filtres[col];
@@ -754,7 +740,7 @@ async function pageListe() {
     activerCombo(div, () => ({}), (valeur) => appliquerFiltre(col, valeur, div));
   }
   if ($("#nouveau")) $("#nouveau").addEventListener("click", () => {
-    const f = Object.fromEntries(Object.entries(m.filtres).filter(([k]) => !k.startsWith("_")));
+    const f = Object.fromEntries(Object.entries(m.filtres).filter(([k]) => !/^[_%^!~]/.test(k)));
     const p = new URLSearchParams(f).toString();
     location.hash = `#${e.nom}/nouveau${p ? "?" + p : ""}`;
   });
@@ -907,42 +893,63 @@ function lierLignes(conteneur, nom) {
  *  l'autre. Rechargée seulement quand le fichier, la recherche ou les filtres changent. */
 async function dessinerNavigation() {
   const e = etat.courant, m = memo(e);
-  const cle = JSON.stringify([e.nom, m.filtres, m.q]);
   const nav = $("#navigation");
+  // En-tête (recherche, filtres) dessiné une fois par fichier : le champ garde la main pendant la saisie.
+  if (etat.nav.tete !== e.nom || !$("#nav-recherche", nav)) {
+    nav.innerHTML = `
+      <div class="nav-tete">
+        <div class="nav-titre">${pastille(e, "petite")}<a href="#${e.nom}" title="Revenir à la liste">${esc(e.pluriel)}</a>
+          <span class="pagination nav-pagination">
+            <button type="button" class="discret icone precedent" title="Fiche précédente (Alt+↑)">‹</button>
+            <span class="position"></span>
+            <button type="button" class="discret icone suivant" title="Fiche suivante (Alt+↓)">›</button></span>
+          <button type="button" class="discret icone" id="replier-nav" title="Masquer cette liste">«</button></div>
+        <input type="search" id="nav-recherche" placeholder="Filtrer… ou clé:valeur" value="${esc(m.q)}">
+        <div class="filtres-rapides" id="nav-rapides"></div>
+        <div class="puces-filtres nav-puces" id="nav-puces"></div>
+      </div>
+      <div class="nav-liste"></div>
+      <div class="nav-pied" hidden></div>`;
+    etat.nav = { tete: e.nom, cle: null };
+    activerRecherche($("#nav-recherche", nav), e, m, { surTexte: dessinerNavigation, surFiltres: dessinerNavigation });
+    $("#nav-rapides", nav).addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-rapide]");
+      if (b) { basculerFiltreRapide(e, m, Number(b.dataset.rapide)); dessinerNavigation(); }
+    });
+    $("#nav-puces", nav).addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-retirer]");
+      if (b) { delete m.filtres[b.dataset.retirer]; dessinerNavigation(); }
+    });
+    $(".precedent", nav).addEventListener("click", () => allerVoisin(-1));
+    $(".suivant", nav).addEventListener("click", () => allerVoisin(1));
+    $("#replier-nav", nav).addEventListener("click", () => {
+      document.body.classList.add("nav-repliee");
+      prefs.ecrire("navRepliee", true);
+    });
+  }
+  const champ = $("#nav-recherche", nav);
+  if (document.activeElement !== champ && texteLibre(e, champ.value) !== m.q.trim()) champ.value = m.q;
+  const cle = JSON.stringify([e.nom, m.filtres, m.q.trim()]);
   if (etat.nav.cle !== cle) {
+    etat.nav.cle = cle;
+    const rapides = filtresRapides(e);
+    $("#nav-rapides", nav).innerHTML = filtresRapidesHtml(e, m);
+    $("#nav-puces", nav).innerHTML = await pucesFiltresHtml(e, m, (col, v) => rapides.some((f) => f.col === col && f.val === v));
     const p = parametresListe(m.filtres);
     if (m.q.trim()) p.set("q", m.q.trim());
     p.set("limit", "2000");
     let r;
     try { r = await apiListe(`/api/e/${e.nom}?${p}`); } catch { return; }
-    etat.nav = { cle, lignes: r.lignes, total: r.total };
-    const nbFiltres = Object.keys(m.filtres).length;
-    const enRecherche = document.activeElement && document.activeElement.id === "nav-recherche";
-    nav.innerHTML = `
-      <div class="nav-tete">
-        <div class="nav-titre">${pastille(e, "petite")}<a href="#${e.nom}" title="Revenir à la liste">${esc(e.pluriel)}</a>
-          <span class="compte">${nf.format(r.total)}</span>
-          <button type="button" class="discret icone" id="replier-nav" title="Masquer cette liste">«</button></div>
-        <input type="search" id="nav-recherche" placeholder="Filtrer…" value="${esc(m.q)}">
-        ${nbFiltres ? `<a class="nav-filtres" href="#${e.nom}">${nbFiltres} filtre${nbFiltres > 1 ? "s" : ""} actif${nbFiltres > 1 ? "s" : ""}</a>` : ""}
-      </div>
-      <div class="nav-liste">${r.lignes.map((l) => {
-        const [code, lib] = decouper(l._etiquette);
-        return `<a class="nav-item${l.actif === false ? " inactif" : ""}" href="#${e.nom}/${l.id}" data-id="${l.id}">
-          ${codeHtml(code, l.nature)}<span class="nav-lib" title="${esc(lib)}">${avecCodes(lib)}</span></a>`;
-      }).join("") || `<p class="vide" style="padding: 8px">Aucune fiche.</p>`}</div>
-      ${r.total > r.lignes.length ? `<div class="nav-pied">${nf.format(r.lignes.length)} premières sur ${nf.format(r.total)} : affinez</div>` : ""}`;
-    let minuterie;
-    const champ = $("#nav-recherche", nav);
-    champ.addEventListener("input", () => {
-      clearTimeout(minuterie);
-      minuterie = setTimeout(() => { m.q = champ.value; dessinerNavigation(); }, 250);
-    });
-    if (enRecherche) { champ.focus(); champ.setSelectionRange(champ.value.length, champ.value.length); }
-    $("#replier-nav", nav).addEventListener("click", () => {
-      document.body.classList.add("nav-repliee");
-      prefs.ecrire("navRepliee", true);
-    });
+    if (etat.nav.cle !== cle) return;  // une autre recherche est partie entre-temps
+    Object.assign(etat.nav, { lignes: r.lignes, total: r.total });
+    $(".nav-liste", nav).innerHTML = r.lignes.map((l) => {
+      const [code, lib] = decouper(l._etiquette);
+      return `<a class="nav-item${l.actif === false ? " inactif" : ""}" href="#${e.nom}/${l.id}" data-id="${l.id}">
+        ${codeHtml(code, l.nature)}<span class="nav-lib" title="${esc(lib)}">${avecCodes(lib)}</span></a>`;
+    }).join("") || `<p class="vide" style="padding: 8px">Aucune fiche${m.q.trim() || Object.keys(m.filtres).length ? " pour ces critères" : ""}.</p>`;
+    const pied = $(".nav-pied", nav);
+    pied.hidden = r.total <= r.lignes.length;
+    pied.textContent = `${nf.format(r.lignes.length)} premières sur ${nf.format(r.total)} : affinez`;
   }
   const courant = etat.fiche ? String(etat.fiche.id) : "";
   // Fiche ouverte hors de la liste chargée (au-delà de la limite, ou écartée par les filtres) : en tête.
@@ -962,12 +969,11 @@ async function dessinerNavigation() {
 }
 
 function majPosition() {
-  const pos = $("#position");
-  if (!pos || !etat.fiche || !etat.nav.lignes) return;
+  if (!etat.fiche || !etat.nav.lignes) return;
   const i = etat.nav.lignes.findIndex((l) => l.id === etat.fiche.id);
-  pos.textContent = i < 0 ? `— / ${nf.format(etat.nav.total)}` : `${nf.format(i + 1)} / ${nf.format(etat.nav.total)}`;
-  $("#precedent").disabled = i <= 0;
-  $("#suivant").disabled = i < 0 || i >= etat.nav.lignes.length - 1;
+  for (const pos of $$(".position")) pos.textContent = i < 0 ? `— / ${nf.format(etat.nav.total)}` : `${nf.format(i + 1)} / ${nf.format(etat.nav.total)}`;
+  for (const b of $$(".precedent")) b.disabled = i <= 0;
+  for (const b of $$(".suivant")) b.disabled = i < 0 || i >= etat.nav.lignes.length - 1;
 }
 
 function allerVoisin(sens) {
@@ -1149,15 +1155,15 @@ async function pageFiche(id, valeursInitiales = {}) {
           <div class="titre-texte">
             <div class="fil" id="fil"><a href="#${e.nom}">${esc(e.pluriel)}</a></div>
             <div class="titre-ligne"><h1>${code ? titreCodeHtml(code, ligne && ligne.nature) : ""}<span id="titre-texte">${avecCodes(titre)}</span></h1>
-              <div class="badges" id="badges"></div></div>
+              <div class="badges" id="badges"></div><div class="puces" id="puces"></div></div>
             <div class="sous-titre-fiche" id="sous-titre" hidden></div></div></div>
         <div class="actions-tete">
         <span class="etat-saisie" id="etat-saisie" hidden>● Non enregistré</span>
-        ${nouveau ? "" : `<div class="pagination">
+        ${nouveau ? "" : `<div class="pagination tete-pagination">
           <button type="button" class="discret icone" id="montrer-nav" title="Afficher la liste">»</button>
-          <button type="button" class="discret icone" id="precedent" title="Fiche précédente (Alt+↑)">‹</button>
-          <span id="position"></span>
-          <button type="button" class="discret icone" id="suivant" title="Fiche suivante (Alt+↓)">›</button></div>`}
+          <button type="button" class="discret icone precedent" title="Fiche précédente (Alt+↑)">‹</button>
+          <span class="position"></span>
+          <button type="button" class="discret icone suivant" title="Fiche suivante (Alt+↓)">›</button></div>`}
         ${extra}
         ${boutonDupliquer(e, ligne)}
         ${etat.lectureSeule ? `<span class="compte">${e.mode === "lecture" && !["reception", "bon"].includes(e.nom) ? "Calculé par la base" : "Enregistré : ne se modifie pas"}</span>`
@@ -1168,7 +1174,7 @@ async function pageFiche(id, valeursInitiales = {}) {
           <div class="menu-actions"><button type="button" class="danger" id="supprimer">Supprimer la fiche…</button></div></details>`}
         </div>
       </div>
-      <div class="tete-infos"><div class="puces" id="puces"></div><div class="resume-stock" id="resume-stock" hidden></div></div>
+      <div class="tete-infos"><div class="resume-stock" id="resume-stock" hidden></div></div>
       <nav class="sommaire" id="sommaire" aria-label="Sections de la fiche"></nav>
       <div id="message"></div>
     </div>
@@ -1207,13 +1213,14 @@ async function pageFiche(id, valeursInitiales = {}) {
   }
   if (!nouveau && $("#supprimer")) $("#supprimer").addEventListener("click", supprimer);
   if (!nouveau) {
-    $("#precedent").addEventListener("click", () => allerVoisin(-1));
-    $("#suivant").addEventListener("click", () => allerVoisin(1));
+    $(".tete .precedent").addEventListener("click", () => allerVoisin(-1));
+    $(".tete .suivant").addEventListener("click", () => allerVoisin(1));
     $("#montrer-nav").addEventListener("click", () => { document.body.classList.remove("nav-repliee"); prefs.ecrire("navRepliee", false); });
     majPosition();
   }
   if (!nouveau && e.nom === "etablissement") $("#referencer").addEventListener("click", ouvrirReferencement);
-  if (!nouveau && MOUVEMENT_RAPIDE.includes(e.nom)) {
+  // L'article a ses cartes (acheter, en commande, en stock, distribué) : le résumé ne sert que si elles manquent.
+  if (!nouveau && MOUVEMENT_RAPIDE.includes(e.nom) && e.nom !== "article") {
     dessinerResumeStock();
   }
   // Copie d'un article : ses propres réglages, pas ceux proposés par son type.
@@ -1229,7 +1236,9 @@ async function pageFiche(id, valeursInitiales = {}) {
       if (t.sous) { $("#sous-titre").innerHTML = avecCodes(t.sous); $("#sous-titre").hidden = false; }
     });
   }
-  if (e.nom === "article" && ligne) dessinerParcoursArticle(ligne);
+  if (e.nom === "article" && ligne) {
+    dessinerParcoursArticle(ligne).then(() => { if (etat.fiche === ligne && $("#parcours-article") && $("#parcours-article").hidden) dessinerResumeStock(); });
+  }
   if (e.nom === "commande") dessinerCommande(ligne.id);
   if (e.nom === "reception") dessinerReception(ligne);
   if (e.nom === "bon") dessinerBon(ligne);
@@ -1657,6 +1666,7 @@ async function dessinerRattachement() {
   for (const c of e.champs) {
     // Lien vers le même fichier (ex. : magasin d'approvisionnement) : toujours montré.
     if (c.genre !== "ref" || c.col === premier || valeurs[c.col] === undefined || (vus.has(c.extra) && c.extra !== e.nom)) continue;
+    if (e.nom === "article" && c.extra === "conditionnement") continue;  // dans les cartes et la section Logistique
     const lib = await etiquette(c.extra, valeurs[c.col]);
     puces += `<a class="puce" href="#${c.extra}/${valeurs[c.col]}"><span>${esc(c.libelle)}</span> ${avecCodes(lib)}</a>`;
   }

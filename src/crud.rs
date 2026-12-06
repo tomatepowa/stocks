@@ -191,6 +191,31 @@ pub async fn modifier_parametres(
     parametres(State(etat)).await
 }
 
+/// `GET /api/e/{entite}/valeurs/{col}?q=texte` : valeurs déjà saisies d'un champ texte (laboratoire,
+/// forme…), les plus fréquentes d'abord, pour les proposer dans la recherche (`labo:zim` → ZIMMER…).
+pub async fn valeurs(
+    State(etat): State<Arc<Etat>>,
+    Path((nom, col)): Path<(String, String)>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Response, Erreur> {
+    let e = entite(&nom)?;
+    let c = e
+        .champ(&col)
+        .filter(|c| matches!(c.genre, Genre::Texte) && c.derive.is_empty())
+        .ok_or_else(introuvable)?;
+    let q = params.get("q").map(|s| s.trim().to_string()).unwrap_or_default();
+    let sql = format!(
+        "select coalesce(json_agg(json_build_object('valeur', v, 'nombre', n) order by n desc, v), '[]')::text
+           from (select t.{0} as v, count(*) as n from {1} t
+                  where t.{0} is not null and t.{0} <> '' and t.{0} ilike '%' || $1 || '%'
+                  group by t.{0} order by count(*) desc, t.{0} limit 12) x",
+        c.col, e.table
+    );
+    let c = etat.pool.get().await?;
+    let texte: String = c.query_one(&sql, &[&q]).await?.get(0);
+    Ok(json_brut(texte, StatusCode::OK))
+}
+
 /// Liens déduits (ex. établissement d'un emplacement) : colonnes calculées à la lecture.
 fn colonnes_derivees(e: &Entite) -> String {
     e.champs
@@ -226,15 +251,31 @@ pub async fn lister(
             .filter(|c| matches!(c.genre, Genre::Texte) && c.derive.is_empty())
             .map(|c| format!("t.{}", c.col))
             .collect();
-        vals.push(q.trim().to_string());
-        conds.push(format!(
-            "concat_ws(' ', {}, {}) ilike '%' || ${} || '%'",
-            e.etiquette,
-            textes.join(", "),
-            vals.len()
-        ));
+        // Chaque mot doit se trouver quelque part, dans n'importe quel ordre : « paracet 500 ».
+        for mot in q.split_whitespace().take(8) {
+            vals.push(mot.to_string());
+            conds.push(format!(
+                "concat_ws(' ', {}, {}) ilike '%' || ${} || '%'",
+                e.etiquette,
+                textes.join(", "),
+                vals.len()
+            ));
+        }
     }
     for (k, v) in &params {
+        // `%col` : le texte contient ; `^col` : commence par ; `!col` : tout sauf cette valeur.
+        if let Some(op) = k.chars().next().filter(|c| matches!(c, '%' | '^' | '!')) {
+            if let Some(c) = e.champ(&k[1..]).filter(|c| c.derive.is_empty()) {
+                vals.push(v.clone());
+                let n = vals.len();
+                conds.push(match op {
+                    '%' => format!("t.{}::text ilike '%' || ${n} || '%'", c.col),
+                    '^' => format!("t.{}::text ilike ${n} || '%'", c.col),
+                    _ => format!("t.{}::text is distinct from ${n}", c.col),
+                });
+            }
+            continue;
+        }
         let filtre_special = match (k.as_str(), e.table) {
             ("_reception", "magasin") => Some("magasin_peut_recevoir(t.id, $::text::bigint)"),
             // Magasins qui reçoivent des fournisseurs (livraison d'une commande).
@@ -291,6 +332,12 @@ pub async fn lister(
                           and (s.peremption is null or s.peremption >= current_date)), 0) <= coalesce(t.point_commande, t.stock_mini))",
             ),
             ("_depuis", "mouvement") => Some("t.le >= $::text::date"),
+            // Articles qu'un fournisseur propose (prix actif), retrouvé par son code ou sa raison sociale.
+            ("_fournisseur", "article") => Some(
+                "exists (select 1 from article_fournisseur af join fournisseur f on f.id = af.fournisseur_id
+                          where af.article_id = t.id and af.actif
+                            and (f.code = $::text or f.raison_sociale ilike '%' || $::text || '%'))",
+            ),
             _ => None,
         };
         if let Some(modele) = filtre_special {

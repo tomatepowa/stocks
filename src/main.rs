@@ -109,6 +109,7 @@ async fn main() -> Result<()> {
         .route("/api/parametres", get(crud::parametres).put(crud::modifier_parametres))
         .route("/api/e/{entite}", get(crud::lister).post(crud::creer))
         .route("/api/e/{entite}/{id}", get(crud::lire).put(crud::modifier).delete(crud::supprimer))
+        .route("/api/e/{entite}/valeurs/{col}", get(crud::valeurs))
         .route("/api/journal/{entite}/{id}", get(crud::journal))
         .route("/api/etablissement/{id}/referencer", post(crud::referencer))
         .route("/api/article/{id}/sources", get(referentiels::sources))

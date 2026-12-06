@@ -1234,3 +1234,68 @@ button.principal.rouge { background: var(--alerte); border-color: var(--alerte);
 }
 .copie-lies label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
 .copie-lies label:has(input:disabled) { color: var(--fg-pale); cursor: default; }
+
+/* ================================================================== En-tête de fiche compact (écran de 577 px de haut) :
+   fil d'Ariane et actions sur la première ligne ; titre, badges et rattachements dessous, sur toute la largeur.
+   La pagination est dans la liste latérale, et revient ici quand celle-ci est masquée. */
+.tete-ligne { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 10px; row-gap: 1px; align-items: center; margin-top: 0; }
+.tete-ligne > .titre, .tete-ligne .titre-texte { display: contents; }
+.tete-ligne .titre > .pastille-fichier { grid-column: 1; grid-row: 1 / span 2; align-self: center; }
+.tete-ligne .fil { grid-column: 2; grid-row: 1; }
+.tete-ligne .actions-tete { grid-column: 3; grid-row: 1; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.tete-ligne .titre-ligne { grid-column: 2 / 4; grid-row: 2; }
+.tete-ligne .sous-titre-fiche { grid-column: 2 / 4; grid-row: 3; }
+.actions-tete button, .actions-tete a.bouton, .actions-tete summary { height: 30px; padding: 0 11px; }
+.actions-tete button.icone { width: 28px; padding: 0; }
+.titre-ligne .puces { margin: 0; gap: 4px; }
+.titre-ligne .puce { padding: 1px 7px; }
+.tete .tete-pagination { display: none; }
+body.nav-repliee .tete .tete-pagination { display: inline-flex; }
+.tete-infos:has(.resume-stock[hidden]) { display: none; }
+/* Replié au défilement : titre et actions sur une seule ligne. */
+body.defile .tete-ligne .titre > .pastille-fichier { grid-row: 1; }
+body.defile .tete-ligne .titre-ligne { grid-column: 2; grid-row: 1; flex-wrap: nowrap; min-width: 0; }
+body.defile .titre-ligne h1 { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+body.defile .titre-ligne .puces { display: none; }
+
+/* Cartes de l'article (acheter, en commande, en stock, distribué) : basses, la valeur et son détail sur une ligne. */
+.parcours-article { gap: 8px; margin-bottom: 10px; }
+.parcours-article a { grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; align-items: baseline; padding: 4px 10px 5px; }
+.parcours-article a > span { grid-column: 1 / -1; font-size: 11.5px; }
+.parcours-article b { font-size: 15px; white-space: nowrap; }
+
+/* Liste latérale : pagination, recherche à raccourcis, filtres d'un clic, filtres posés. */
+#navigation { z-index: 6; }
+.nav-tete { gap: 5px; padding: 8px 8px 6px; }
+.nav-titre { gap: 4px; }
+.nav-titre a { flex: 0 1 auto; }
+.nav-pagination { margin-left: auto; gap: 0; }
+.nav-pagination .position { min-width: 0; padding: 0 1px; font-size: 11px; white-space: nowrap; }
+.nav-titre button.icone { width: 20px; height: 24px; }
+.nav-titre a { flex-shrink: 0; }
+.filtres-rapides { display: flex; flex-wrap: wrap; gap: 3px 2px; }
+.filtres-rapides:empty, .nav-puces:empty { display: none; }
+button.filtre-rapide { height: 20px; padding: 0 6px; gap: 0; font-size: 11px; border-radius: 11px; background: #fff; color: var(--fg-doux); border-color: #e0dbd2; }
+button.filtre-rapide[class*="type-"] { border-left: 3px solid var(--type); }
+button.filtre-rapide:hover { color: var(--fg); border-color: var(--trait-fort); }
+button.filtre-rapide.actif { background: var(--fg); border-color: var(--fg); color: #fff; }
+button.filtre-rapide.actif[class*="type-"] { background: var(--type); border-color: var(--type); }
+.nav-puces { margin: 0; gap: 3px; }
+.nav-puces .puce-filtre { height: auto; min-height: 22px; padding: 1px 2px 1px 8px; font-size: 11.5px; max-width: 100%; flex-wrap: wrap; }
+.nav-puces .puce-filtre button { height: 18px; width: 18px; }
+
+.recherche-avancee { position: relative; }
+.recherche-avancee input { width: 100%; }
+.tete-liste .recherche-avancee { width: 340px; max-width: 100%; }
+.propositions-recherche {
+  position: absolute; top: calc(100% + 3px); left: 0; z-index: 30; display: grid; min-width: 100%; width: max-content; max-width: 440px;
+  padding: 4px; background: #fff; border: 1px solid var(--trait-fort); border-radius: 8px; box-shadow: 0 6px 18px rgba(31, 30, 28, .16);
+}
+.propositions-recherche[hidden] { display: none; }
+.propositions-recherche button {
+  height: auto; min-height: 28px; padding: 3px 8px; justify-content: flex-start; text-align: left; white-space: normal;
+  border: 0; background: transparent; font-size: 13px;
+}
+.propositions-recherche button.vif, .propositions-recherche button:hover { background: var(--accent-fond); }
+.propositions-recherche .note { padding: 3px 8px; font-size: 12px; color: var(--fg-doux); }
+.propositions-recherche small { color: var(--fg-pale); margin-left: 4px; }
