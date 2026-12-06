@@ -64,12 +64,14 @@ async function pageAchats() {
     <div class="ac-panier" id="ac-panier" hidden></div>`;
   const recharger = () => chargerAchats();
   if (!fixe) {
-    activerCombo($(".combo[data-col=ac-magasin]"), () => ({ actif: "true", _livrable: "oui" }), async (id) => {
+    // Magasins du lieu de travail en tête.
+    activerCombo($(".combo[data-col=ac-magasin]"), () => ({ actif: "true", _livrable: "oui",
+      ...(etat.lieu ? { _d_abord: [...etat.lieu.magasins].join(",") } : {}) }), async (id) => {
       if (!id) return;
       a.magasin = id; a.etab = ""; viderPanier();
       await choisirEtablissementAchats();
       recharger();
-    });
+    }, { enTete: etat.lieu ? `Magasins de ${etat.lieu.nom}` : "" });
     // Fournisseurs ayant un prix pour les articles affichés : en tête de la liste.
     activerCombo($(".combo[data-col=ac-fournisseur]"), () => ({ actif: "true",
       _d_abord: [...new Set((a.lignes || []).flatMap((l) => l.offres.map((o) => o.fournisseur_id)))].join(",") }),
@@ -113,6 +115,8 @@ async function chargerAchats(proposer = false) {
   const p = new URLSearchParams({ magasin_id: a.magasin, etablissement_id: a.etab });
   if (a.fournisseur) p.set("fournisseur_id", a.fournisseur);
   if (a.q) p.set("q", a.q);
+  // Ce qui est déjà au panier reste affiché, même hors besoin ou chez un autre fournisseur.
+  if (a.panier.size) p.set("panier", [...a.panier.keys()].join(","));
   // Une recherche porte sur tout le catalogue : on cherche un article précis.
   if (a.vue === "catalogue" || a.q) p.set("catalogue", "oui");
   const demande = (a.demande = p.toString());

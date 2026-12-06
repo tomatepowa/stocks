@@ -50,7 +50,9 @@ async function pageReception() {
     dessinerAttendues(form);
   });
   for (const div of $$(".rc-tete .combo:not([data-col=commande_id])", form)) {
-    activerCombo(div, () => ({ actif: "true" }), (id) => {
+    // Magasin du colis : ceux du lieu de travail en tête.
+    const tete = () => (div.dataset.col === "magasin_destination_id" && etat.lieu ? { _d_abord: [...etat.lieu.magasins].join(",") } : {});
+    activerCombo(div, () => ({ actif: "true", ...tete() }), (id) => {
       if (div.dataset.col === "magasin_destination_id") r.magasin = id;
       else form._fournisseurAuto = false;
       // Les lignes dont le magasin n'a pas été choisi à part suivent le magasin par défaut.
@@ -65,7 +67,7 @@ async function pageReception() {
         totalReception(form);
         dessinerAttendues(form);
       }
-    });
+    }, { enTete: etat.lieu ? `Magasins de ${etat.lieu.nom}` : "" });
   }
   form.addEventListener("input", () => { totalReception(form); etat.modifie = lignesReception(form).length + aSolder(form).length > 0; });
   form.addEventListener("change", () => totalReception(form));
@@ -351,13 +353,13 @@ async function ajouterLigneReception(form, init = {}) {
   } else if (!f) $(".rc-lier", tr).addEventListener("click", (ev) => { ev.currentTarget.disabled = true; rattacherLigne(form, tr); });
   if (!l && !f) activerCombo($(".rc-article .combo", tr), () => (magasin() ? { actif: "true", _utilisable_magasin: magasin() } : { actif: "true" }),
     () => { tr.dataset.gtin = ""; tr.dataset.iud = ""; preparerLigneReception(form, tr); });
-  // Magasin de la ligne : seuls ceux qui peuvent recevoir l'article sont proposés.
-  activerCombo($(".rc-magasin .combo", tr), () => (article() ? { actif: "true", _reception: article() } : { actif: "true" }), async (id) => {
+  // Magasin de la ligne : seuls ceux qui peuvent recevoir l'article sont proposés, ceux où il a un seuil ou du stock d'abord.
+  activerCombo($(".rc-magasin .combo", tr), () => (article() ? { actif: "true", _reception: article(), _d_abord_article: article() } : { actif: "true" }), async (id) => {
     if (!id) await placerLigneReception(form, tr);
     tr.dataset.magasinChoisi = $("input[name=ligne_magasin_id]", tr).value !== magasin() ? "1" : "";
     remplirCombo("emplacement_destination_id", "", "", tr);
     preparerLigneReception(form, tr, $("[name=unite]", tr).value, true);
-  });
+  }, { enTete: "Magasins de cet article" });
   activerCombo($(".rc-emplacement > .combo", tr), () => (magasinLigne(form, tr) ? { magasin_id: magasinLigne(form, tr), actif: "true" } : { actif: "true" }));
   $("button", tr.lastElementChild).addEventListener("click", () => {
     tr.remove();

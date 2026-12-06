@@ -25,6 +25,7 @@ fn entier(params: &HashMap<String, String>, cle: &str) -> Option<i64> {
 /// commander pour ce magasin et ceux qu'il remplit avec lui (frigo, coffre…). Sans `catalogue`, seulement ceux
 /// sous leur seuil. Chaque article vient avec son stock, ce qui est déjà en commande, ses sorties des 30
 /// derniers jours et les prix en vigueur de ses fournisseurs. Quantités en unités de stock. `compte` : seulement leur nombre.
+/// `panier=1,2,3` : articles déjà dans le panier, toujours montrés (sauf recherche), quels que soient le fournisseur et le besoin.
 pub async fn a_commander(
     State(etat): State<Arc<Etat>>,
     Query(params): Query<HashMap<String, String>>,
@@ -35,6 +36,10 @@ pub async fn a_commander(
     let q = params.get("q").map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
     let catalogue = params.get("catalogue").is_some_and(|v| v == "oui");
     let limite: i64 = if params.get("compte").is_some_and(|v| v == "oui") { 0 } else { 500 };
+    let panier: Vec<i64> = params
+        .get("panier")
+        .map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect())
+        .unwrap_or_default();
     let c = etat.pool.get().await?;
     let t: String = c
         .query_one(
@@ -76,13 +81,15 @@ pub async fn a_commander(
                   left join cde on cde.article_id = a.id
                   left join conso on conso.article_id = a.id
                  where a.actif and article_utilisable(a.id, $2)
-                   and ($3::bigint is null or exists (select 1 from offre o where o.article_id = a.id and o.fournisseur_id = $3))
+                   and ($3::bigint is null or exists (select 1 from offre o where o.article_id = a.id and o.fournisseur_id = $3)
+                        or (a.id = any($7) and $4::text is null))
                    and ($4::text is null or concat_ws(' ', a.code, a.designation, a.dci, a.cip13, a.gtin,
                         (select string_agg(o.reference_fournisseur, ' ') from offre o where o.article_id = a.id)) ilike '%' || $4 || '%')),
             -- Liste trop longue : ce qui est à commander passe d'abord.
-            choisies as (select * from lignes where $5 or besoin > 0 order by besoin > 0 desc, designation, id limit $6)
+            choisies as (select * from lignes where $5 or besoin > 0 or id = any($7)
+                          order by id = any($7) or besoin > 0 desc, designation, id limit $6)
             select json_build_object(
-                'total', (select count(*) from lignes where $5 or besoin > 0),
+                'total', (select count(*) from lignes where $5 or besoin > 0 or id = any($7)),
                 'lignes', (select coalesce(json_agg(json_build_object(
                     'id', l.id, 'code', l.code, 'designation', l.designation, 'unite', l.unite,
                     'stupefiant', l.liste in ('stupefiant', 'assimile_stupefiant'),
@@ -102,7 +109,7 @@ pub async fn a_commander(
                               and k.id = coalesce(o.conditionnement_id, conditionnement_defaut(o.article_id, $2, o.fournisseur_id, false))
                         where o.article_id = l.id))
                     order by l.designation, l.id), '[]') from choisies l))::text",
-            &[&magasin, &etab, &fournisseur, &q, &catalogue, &limite],
+            &[&magasin, &etab, &fournisseur, &q, &catalogue, &limite, &panier],
         )
         .await?
         .get(0);

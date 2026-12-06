@@ -350,12 +350,21 @@ pub async fn lister(
     } else {
         ("y._etiquette", "_etiquette")
     };
-    // `_d_abord=1,2,3` : ces fiches en tête (ex. : fournisseurs des articles affichés), marquées `_d_abord`.
-    let d_abord = params
-        .get("_d_abord")
-        .filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == ','))
-        .map(|v| format!("t.id = any('{{{}}}'::bigint[])", v.trim_matches(',')))
-        .unwrap_or_else(|| "t.id is null".into()); // toujours faux (une constante ne se trie pas)
+    // Fiches proposées en tête, marquées `_d_abord` : `_d_abord=1,2,3` (ex. : fournisseurs des articles affichés) ;
+    // `_d_abord_article=id` (magasins) : ceux où l'article a un seuil ou du stock.
+    let nombres = |k: &str| {
+        params.get(k).map(|v| v.trim_matches(',')).filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == ','))
+    };
+    let d_abord = if let Some(v) = nombres("_d_abord") {
+        format!("t.id = any('{{{v}}}'::bigint[])")
+    } else if let Some(v) = nombres("_d_abord_article").filter(|_| e.table == "magasin") {
+        format!(
+            "(exists (select 1 from article_magasin am where am.magasin_id = t.id and am.article_id = {v} and am.actif)
+              or exists (select 1 from stock s where s.magasin_id = t.id and s.article_id = {v} and s.quantite > 0))"
+        )
+    } else {
+        "t.id is null".into() // toujours faux (une constante ne se trie pas)
+    };
     let sql = format!(
         "select coalesce(json_agg(y order by y._d_abord desc, {tri_y}), '[]')::text from (
             select x.* {liens} from (
