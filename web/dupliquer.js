@@ -9,6 +9,10 @@
 
 /** Champs propres à la fiche d'origine, jamais recopiés : identifiants officiels d'une présentation précise. */
 const NON_COPIES = { article: ["cip13", "cip7", "ucd13", "ucd7", "gtin"] };
+/** Fiches de lien : on les duplique pour changer une seule chose, qui reste à choisir (sinon : doublon). */
+const CHAMP_A_CHANGER = { article_fournisseur: ["fournisseur_id", "l'autre fournisseur"], article_site: ["etablissement_id", "l'autre établissement"],
+  article_magasin: ["magasin_id", "l'autre magasin"], risque_service: ["service_id", "l'autre service"], magasin_partage: ["etablissement_id", "l'autre établissement"],
+  etablissement_referentiel: ["etablissement_id", "l'autre établissement"], code_barre: ["valeur", "l'autre code-barres"], article_code_externe: ["code_externe", "l'autre code"] };
 /** Fiches liées qui ne se recopient pas : identifiants d'un produit précis, documents, historique, calculs. */
 const LIES_NON_COPIES = new Set(["code_barre", "article_code_externe", "article_provenance", "catalogue_produit", "commande", "commande_ligne",
   "reception", "bon", "mouvement", "journal", "import_catalogue", "compteur"]);
@@ -41,14 +45,17 @@ async function pageCopie(e, initiales) {
   const valeurs = { _copie: true };
   // Lien vers une fiche liée de l'original (conditionnement d'achat d'un article…) : reposé une fois les liées recopiées.
   for (const c of e.champs) if (copiable(e, c) && !(c.genre === "ref" && enfants.has(c.extra))) valeurs[c.col] = source[c.col];
+  const [aChanger, quoi] = CHAMP_A_CHANGER[e.nom] || [];
+  if (aChanger) delete valeurs[aChanger];
   for (const [k, v] of Object.entries(initiales)) if (k !== "copie") valeurs[k] = v;
   await pageFiche(null, valeurs);
   if (etat.hash !== adresse || etat.fiche) return;
   $("#titre-texte").innerHTML = `Copie de ${avecCodes(source._etiquette || "")}`;
-  $("#sous-titre").innerHTML = "Relisez et modifiez, puis enregistrez : rien n'est créé avant.";
+  $("#sous-titre").innerHTML = aChanger ? `Choisissez ${quoi}, puis enregistrez : rien n'est créé avant.` : "Relisez et modifiez, puis enregistrez : rien n'est créé avant.";
   $("#sous-titre").hidden = false;
-  // Ce qui change le plus souvent d'une copie à l'autre : son nom.
-  const nom = $$("#formulaire input[type=text][name]").find((x) => !x.closest(".champ").hidden);
+  // Ce qui change d'une copie à l'autre : le champ à choisir d'une fiche de lien, sinon le nom.
+  const nom = aChanger ? $(`#formulaire .champ[data-col="${aChanger}"] input:not([type=hidden])`)
+    : $$("#formulaire input[type=text][name]").find((x) => !x.closest(".champ").hidden);
   if (nom) { document.activeElement.blur(); nom.focus(); nom.select(); }
   await proposerLies(e, source);
 }
