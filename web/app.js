@@ -91,8 +91,9 @@ async function comboHtml(col, cible, valeur, { id = "", placeholder = "Recherche
 }
 
 /** Active un champ de lien : recherche côté serveur (30 propositions), filtres de contexte, clavier.
- *  `contexte()` : paramètres de filtre ; `surChoix(id)` : appelé après un choix ou un effacement. */
-function activerCombo(div, contexte = () => ({}), surChoix = null) {
+ *  `contexte()` : paramètres de filtre ; `surChoix(id)` : appelé après un choix ou un effacement.
+ *  `enTete` : titre des fiches proposées en premier (contexte `_d_abord`), séparées des autres. */
+function activerCombo(div, contexte = () => ({}), surChoix = null, { enTete = "" } = {}) {
   const texte = $(".combo-texte", div), cache = $("input[type=hidden]", div), liste = $(".combo-liste", div);
   let options = [], courant = -1, minuterie, libelle = texte.value;
   const fermer = () => { liste.hidden = true; courant = -1; };
@@ -118,7 +119,9 @@ function activerCombo(div, contexte = () => ({}), surChoix = null) {
   };
   const dessiner = (total) => {
     liste.innerHTML = (options.length
-      ? options.map((o, i) => `<div class="combo-option${i === courant ? " active" : ""}" data-i="${i}">${avecCodes(o._etiquette)}</div>`).join("")
+      ? options.map((o, i) => (o._d_abord && i === 0 ? `<div class="combo-groupe">${esc(enTete || "Proposés en premier")}</div>`
+          : !o._d_abord && i > 0 && options[i - 1]._d_abord ? `<div class="combo-groupe">Autres</div>` : "")
+        + `<div class="combo-option${i === courant ? " active" : ""}" data-i="${i}">${avecCodes(o._etiquette)}</div>`).join("")
         + (total > options.length ? `<div class="combo-pied">${options.length} sur ${nf.format(total)} : précisez la recherche</div>` : "")
       : `<div class="combo-pied">Aucune fiche</div>`)
       + (creable() ? `<div class="combo-option combo-creer${courant === options.length ? " active" : ""}" data-creer="1">＋ Nouveau ${esc(etat.entites[div.dataset.cible].libelle.toLowerCase())}…</div>` : "");

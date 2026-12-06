@@ -350,10 +350,17 @@ pub async fn lister(
     } else {
         ("y._etiquette", "_etiquette")
     };
+    // `_d_abord=1,2,3` : ces fiches en tête (ex. : fournisseurs des articles affichés), marquées `_d_abord`.
+    let d_abord = params
+        .get("_d_abord")
+        .filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == ','))
+        .map(|v| format!("t.id = any('{{{}}}'::bigint[])", v.trim_matches(',')))
+        .unwrap_or_else(|| "t.id is null".into()); // toujours faux (une constante ne se trie pas)
     let sql = format!(
-        "select coalesce(json_agg(y order by {tri_y}), '[]')::text from (
+        "select coalesce(json_agg(y order by y._d_abord desc, {tri_y}), '[]')::text from (
             select x.* {liens} from (
-                select t.*, {etiq} as _etiquette {derives} from {table} t {filtre} order by {tri_t} limit {limite}) x) y",
+                select t.*, {etiq} as _etiquette, {d_abord} as _d_abord {derives} from {table} t {filtre}
+                 order by {d_abord} desc, {tri_t} limit {limite}) x) y",
         etiq = e.etiquette,
         table = e.table,
     );

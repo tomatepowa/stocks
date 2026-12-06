@@ -70,7 +70,10 @@ async function pageAchats() {
       await choisirEtablissementAchats();
       recharger();
     });
-    activerCombo($(".combo[data-col=ac-fournisseur]"), () => ({ actif: "true" }), (id) => { a.fournisseur = id; recharger(); });
+    // Fournisseurs ayant un prix pour les articles affichés : en tête de la liste.
+    activerCombo($(".combo[data-col=ac-fournisseur]"), () => ({ actif: "true",
+      _d_abord: [...new Set((a.lignes || []).flatMap((l) => l.offres.map((o) => o.fournisseur_id)))].join(",") }),
+      (id) => { a.fournisseur = id; recharger(); }, { enTete: "Fournisseurs des articles affichés" });
     $("#ac-etab").addEventListener("change", (ev) => { a.etab = ev.target.value; viderPanier(); recharger(); });
     await choisirEtablissementAchats();
   }
