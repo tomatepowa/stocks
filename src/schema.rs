@@ -113,6 +113,8 @@ use Genre::*;
 const CODE_AUTO: &str = "Attribué par le compteur à la création (Paramètres › Compteurs de codes) ; ne se modifie jamais.";
 const NATURES: &[(&str, &str)] =
     &[("medicament", "Médicament"), ("dm", "Dispositif médical"), ("dmi", "DMI"), ("economat", "Économat")];
+const COULEURS: &[(&str, &str)] = &[("bleu", "Bleu"), ("cyan", "Bleu-vert"), ("vert", "Vert"), ("violet", "Violet"),
+    ("rose", "Framboise"), ("ocre", "Ocre"), ("brun", "Brun"), ("ardoise", "Ardoise")];
 const TRAC: &[(&str, &str)] =
     &[("obligatoire", "Obligatoire"), ("facultatif", "Facultatif"), ("sans_objet", "Sans objet")];
 const OUI_NON: &[(&str, &str)] = &[("true", "Oui"), ("false", "Non")];
@@ -135,7 +137,10 @@ pub static ENTITES: &[Entite] = &[
         champs: &[
             c("code", "Code", Texte).l().aide(CODE_AUTO),
             c("libelle", "Libellé", Texte).req().l(),
-            c("abrege", "Abrégé", Texte).l().aide("Libellé court affiché à côté des articles et des familles (ex. : DMI-PIN)."),
+            c("abrege", "Abrégé", Texte).l().aide("Libellé court affiché à côté des articles et des familles (ex. : DMI-PIN), et à côté du code du référentiel."),
+            c("nature_principale", "Type de produit", Choix(NATURES)).l().aide("Type le plus fréquent de ses articles (à défaut, de son utilisation par les établissements) : donne sa couleur au référentiel.")
+                .derive("coalesce((select a.nature from article a where a.referentiel_id = t.id group by 1 order by count(*) desc, 1 limit 1), \
+                    (select er.nature from etablissement_referentiel er where er.referentiel_id = t.id group by 1 order by count(*) desc, 1 limit 1))"),
             c("pui_gestionnaire_id", "PUI gestionnaire", Ref("pui")).l().aide("PUI qui valide les mises à jour (listes officielles, centrales). Vide pour l'économat."),
             c("actif", "Actif", Booleen).l(),
             c("utilise_par", "Utilisé par", Texte).l().aide("Établissements qui utilisent ce référentiel, et pour quels types de produits. Se règle dans la section « Utilisation par les établissements », plus bas.")
@@ -785,6 +790,7 @@ pub static ENTITES: &[Entite] = &[
             c("code", "Code", Texte).l().aide("Clé technique du type (variante des compteurs d'articles) ; attribuée à la création, ne change jamais."),
             c("libelle", "Libellé", Texte).req().l(),
             c("sigle", "Sigle", Texte).l().aide("Abréviation affichée dans les plans et les listes."),
+            c("couleur", "Couleur", Choix(COULEURS)).l().aide("Filet de couleur sur les codes des articles et des référentiels de ce type. Vide : gris neutre."),
             c("circuit", "Circuit", Choix(&[("pharmacie", "Pharmacie (reçu en PUI)"), ("economat", "Économat (reçu à l'économat)")])).req().l().badge("*").aide("Où ce type se reçoit d'un fournisseur ; ne change plus quand il a du stock."),
             c("champs_medicament", "Champs médicament", Booleen).l().s("Champs et règles").badge("Médicament").aide("DCI, dosage, forme, ATC, livret, listes I/II/stupéfiants, à risque, dérivé du sang…"),
             c("champs_dm", "Champs dispositif médical", Booleen).l().s("Champs et règles").badge("DM").aide("Classe du DM, stérile, usage unique, code LPP."),

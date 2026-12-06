@@ -64,13 +64,53 @@ const oublierEtiquettes = (nom) => { for (const k of [...cacheEtiquettes.keys()]
 
 // ------------------------------------------------------------------ Codes des objets
 
-/** Code d'un objet, en étiquette : le même dessin sur tous les écrans. */
-const codeHtml = (code) => (code ? `<b class="cell-code">${esc(code)}</b>` : "");
+/** Couleur d'un type de produit (réglée au back-office), ou "" : gris neutre. */
+const couleurNature = (code) => ((code && (etat.natures || []).find((n) => n.code === code)) || {}).couleur || "";
+
+/** Type de produit que désigne un code : celui de son référentiel (REF…), ou celui de son compteur d'articles
+ *  (MED…, DMI…). Un article numéroté par le compteur commun (ART…) prend le type donné par sa ligne. */
+function natureDuCode(code, nature) {
+  const r = etat.referentiels && etat.referentiels.get(code);
+  if (r) return r.nature_principale;
+  for (const [prefixe, variante] of etat.prefixes_articles || []) {
+    if (code.startsWith(prefixe) && /^\d+$/.test(code.slice(prefixe.length))) return variante || nature;
+  }
+  return null;
+}
+
+/** Code d'un objet, en étiquette : le même dessin sur tous les écrans. Un article ou un référentiel porte en plus
+ *  le filet de couleur de son type de produit, et un référentiel son abrégé (DMI-CHE), pour les distinguer. */
+function codeHtml(code, nature) {
+  if (!code) return "";
+  const couleur = couleurNature(natureDuCode(code, nature));
+  const r = etat.referentiels && etat.referentiels.get(code);
+  return `<b class="cell-code${couleur ? ` type-${couleur}` : ""}">${esc(code)}</b>`
+    + (r && r.abrege ? `<span class="abrege-ref" title="${esc(r.libelle)}">${esc(r.abrege)}</span>` : "");
+}
+
+/** Code en tête de fiche : sur la couleur du fichier, avec le filet du type de produit et l'abrégé du référentiel. */
+function titreCodeHtml(code, nature) {
+  const couleur = couleurNature(natureDuCode(code, nature));
+  const r = etat.referentiels && etat.referentiels.get(code);
+  return `<span class="titre-code${couleur ? ` type-${couleur}` : ""}">${esc(code)}</span>`
+    + (r && r.abrege ? `<span class="abrege-ref">${esc(r.abrege)}</span>` : "");
+}
+
+/** Type de produit en pastille, à la couleur du type. */
+function typeProduitHtml(code) {
+  const n = (etat.natures || []).find((x) => x.code === code);
+  if (!n) return esc(code || "");
+  return `<span class="type-produit${n.couleur ? ` type-${n.couleur}` : ""}">${esc(n.libelle)}</span>`;
+}
 
 /** Reconnaît les codes dans un texte, d'après les préfixes des compteurs (relus à chaque création). */
 async function chargerCodes() {
   const propre = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
-  const compteurs = (await api("/api/e/compteur?limit=2000")).filter((c) => c.prefixe);
+  const [tous, referentiels] = await Promise.all([api("/api/e/compteur?limit=2000"), api("/api/e/referentiel?limit=500")]);
+  const compteurs = tous.filter((c) => c.prefixe);
+  etat.referentiels = new Map(referentiels.map((r) => [r.code, r]));
+  etat.prefixes_articles = compteurs.filter((c) => c.entite === "article")
+    .sort((a, b) => b.prefixe.length - a.prefixe.length).map((c) => [c.prefixe, c.variante || ""]);
   const formes = compteurs.sort((a, b) => b.prefixe.length - a.prefixe.length).map((c) => `${propre(c.prefixe)}\\d{${Number(c.longueur)},}`);
   etat.codes_connus = new RegExp(`(?<![\\w-])(${[...new Set(formes), "^[A-Z][A-Z0-9-]*\\d(?= – )"].join("|")})(?![\\w-])(?: – )?`, "g");
 }
@@ -789,7 +829,8 @@ function celluleHtml(c, l) {
   if (EN_UNITES.includes(c.col) && l.unite_stock && l[c.col] !== null) return esc(enUnites(l[c.col], l.unite_stock));
   if (c.col === "statut" && "validee_le" in l) return avancementCommande(l);
   const v = afficher(c, l[c.col], l[`_l_${c.col}`]);
-  if (c.col === "code") return codeHtml(v);
+  if (c.col === "code") return codeHtml(v, l.nature);
+  if ((c.col === "nature" || c.col === "nature_principale") && l[c.col]) return typeProduitHtml(l[c.col]);
   return c.genre === "ref" && v ? `<span class="cell-ref" title="${esc(v)}">${avecCodes(v)}</span>` : avecCodes(v);
 }
 
@@ -888,7 +929,7 @@ async function dessinerNavigation() {
       <div class="nav-liste">${r.lignes.map((l) => {
         const [code, lib] = decouper(l._etiquette);
         return `<a class="nav-item${l.actif === false ? " inactif" : ""}" href="#${e.nom}/${l.id}" data-id="${l.id}">
-          ${codeHtml(code)}<span class="nav-lib" title="${esc(lib)}">${avecCodes(lib)}</span></a>`;
+          ${codeHtml(code, l.nature)}<span class="nav-lib" title="${esc(lib)}">${avecCodes(lib)}</span></a>`;
       }).join("") || `<p class="vide" style="padding: 8px">Aucune fiche.</p>`}</div>
       ${r.total > r.lignes.length ? `<div class="nav-pied">${nf.format(r.lignes.length)} premières sur ${nf.format(r.total)} : affinez</div>` : ""}`;
     let minuterie;
@@ -1107,7 +1148,7 @@ async function pageFiche(id, valeursInitiales = {}) {
         <div class="titre">${pastille(e)}
           <div class="titre-texte">
             <div class="fil" id="fil"><a href="#${e.nom}">${esc(e.pluriel)}</a></div>
-            <div class="titre-ligne"><h1>${code ? `<span class="titre-code">${esc(code)}</span>` : ""}<span id="titre-texte">${avecCodes(titre)}</span></h1>
+            <div class="titre-ligne"><h1>${code ? titreCodeHtml(code, ligne && ligne.nature) : ""}<span id="titre-texte">${avecCodes(titre)}</span></h1>
               <div class="badges" id="badges"></div></div>
             <div class="sous-titre-fiche" id="sous-titre" hidden></div></div></div>
         <div class="actions-tete">
@@ -1184,7 +1225,7 @@ async function pageFiche(id, valeursInitiales = {}) {
     titreLisible(e, ligne).then((t) => {
       if (!t || etat.fiche !== ligne) return;
       $("#titre-texte").innerHTML = avecCodes(t.titre);
-      if ($(".titre-code")) $(".titre-code").remove();  // déjà dans le titre
+      if ($(".titre-code")) { $(".titre-code").remove(); $(".titre-ligne h1 > .abrege-ref")?.remove(); }  // déjà dans le titre
       if (t.sous) { $("#sous-titre").innerHTML = avecCodes(t.sous); $("#sous-titre").hidden = false; }
     });
   }
@@ -1785,7 +1826,7 @@ async function enregistrer(ev) {
       : await api(`/api/e/${e.nom}`, { method: "POST", body: corps });
     delete etat.refs[e.nom];
     oublierEtiquettes(e.nom);
-    if (!etat.fiche || e.nom === "compteur") await chargerCodes();
+    if (!etat.fiche || ["compteur", "referentiel"].includes(e.nom)) await chargerCodes();
     etat.nav.cle = null;  // le libellé ou les filtres de la liste latérale ont pu changer
     etat.modifie = false;
     if (!etat.fiche) {

@@ -103,7 +103,7 @@ const REGLAGES_TYPE = [
   ["Circuit et champs", ["circuit", "champs_medicament", "champs_dm", "tracabilite_minimale", "sortie_nominative"]],
   ["Traçabilité proposée aux nouveaux articles", ["lot_entree", "lot_sortie", "serie_entree", "serie_sortie", "peremption_entree", "peremption_sortie"]],
   ["Valeurs proposées aux nouveaux articles", ["conservation", "unite_stock", "compte_comptable"]],
-  ["Affichage", ["sigle", "ordre", "actif"]],
+  ["Affichage", ["sigle", "couleur", "ordre", "actif"]],
 ];
 
 async function pageParametres() {
@@ -131,6 +131,7 @@ async function pageParametres() {
     const c = champ(col);
     const attr = `data-nature="${n.id}" data-col="${col}"`;
     if (c.genre === "booleen") return `<label class="interrupteur"><input type="checkbox" ${attr} ${n[col] ? "checked" : ""}><span>${n[col] ? "Oui" : "Non"}</span></label>`;
+    if (col === "couleur") return `<select ${attr} class="choix-couleur${n.couleur ? ` type-${n.couleur}` : ""}"><option value="">Gris neutre</option>${c.extra.map(([k, l]) => `<option value="${k}" ${n[col] === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
     if (c.genre === "choix") return `<select ${attr}>${c.extra.map(([k, l]) => `<option value="${k}" ${n[col] === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
     return `<input ${attr} type="${c.genre === "entier" ? "number" : "text"}" value="${esc(n[col] ?? "")}">`;
   };
@@ -211,7 +212,8 @@ async function pageParametres() {
   for (const el of $$("[data-nature]")) {
     el.addEventListener("change", async () => {
       const n = natures.find((x) => String(x.id) === el.dataset.nature);
-      const v = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value;
+      const v = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.dataset.col === "couleur" ? el.value || null : el.value;
+      if (el.dataset.col === "couleur") el.className = `choix-couleur${v ? ` type-${v}` : ""}`;
       try {
         await api(`/api/e/nature/${n.id}`, { method: "PUT", body: JSON.stringify({ [el.dataset.col]: v }) });
         n[el.dataset.col] = v;
