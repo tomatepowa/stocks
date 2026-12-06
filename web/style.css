@@ -679,7 +679,11 @@ table.registre td.ecart { color: var(--alerte); font-weight: 700; }
 .rc-lignes td { vertical-align: middle; padding: 4px 6px; }
 .rc-lignes input:not([type=hidden]), .rc-lignes select { width: 100%; min-width: 0; }
 .rc-lignes .rc-article { min-width: 200px; width: 28%; }
-.rc-lignes .rc-emplacement { min-width: 150px; }
+.rc-lignes .rc-emplacement { min-width: 170px; }
+/* Les listes de choix des lignes débordent du tableau (sinon coupées en hauteur) et s'élargissent vers la gauche. */
+.tableau:has(> .rc-lignes) { overflow: visible; }
+.rc-lignes .combo-liste { min-width: 320px; }
+.rc-lignes .rc-emplacement .combo-liste { left: auto; right: 0; }
 .rc-lignes .rc-magasin { margin-bottom: 3px; }
 .rc-lignes .rc-magasin.rc-autre .combo-texte { border-color: var(--accent); background: var(--accent-fond); font-weight: 600; }
 .rc-lignes .rc-qte { min-width: 110px; }
