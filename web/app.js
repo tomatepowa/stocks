@@ -428,8 +428,11 @@ function dessinerMenu() {
     + [...etat.groupes.keys()].map((g) => `<button type="button" data-groupe="${esc(g)}" class="${ETAPES[g] ? "pas" : "hors-parcours"}">${esc(g)}</button>`).join("");
   for (const b of $$("#espaces button")) {
     b.addEventListener("click", () => (etat.panneau === b.dataset.groupe ? fermerPanneau() : ouvrirPanneau(b.dataset.groupe)));
-    // Panneau déjà ouvert : survoler un autre espace l'affiche (comme une barre de menus).
-    b.addEventListener("mouseenter", () => { if (etat.panneau && etat.panneau !== b.dataset.groupe) ouvrirPanneau(b.dataset.groupe); });
+    // Panneau déjà ouvert : survoler un autre espace l'affiche (comme une barre de menus), mais seulement
+    // quand la souris s'y arrête : la traverser en descendant vers le panneau ne le change pas.
+    const basculer = () => { if (etat.panneau && etat.panneau !== b.dataset.groupe) ouvrirPanneau(b.dataset.groupe); };
+    b.addEventListener("mousemove", () => { clearTimeout(etat.survolMenu); etat.survolMenu = setTimeout(basculer, 180); });
+    b.addEventListener("mouseleave", () => clearTimeout(etat.survolMenu));
   }
 }
 
