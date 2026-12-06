@@ -173,7 +173,7 @@ async function pageCodes() {
           <span class="espace"></span>${arts.length > 1 ? `<span class="badge petit">${arts.length} articles</span>` : ""}
           ${natures ? `<span class="badge petit alerte">types de produit différents</span>` : desig ? `<span class="badge petit attention">désignations différentes</span>` : ""}</div>
         <table class="vs-lignes"><tbody>${arts.map((a) => `<tr><td class="court">${esc(a.referentiel)}</td>
-          <td><a href="#article/${a.article_id}"><b class="cell-code">${esc(a.article)}</b> ${esc(a.designation)}</a>${a.actif ? "" : ` <span class="badge petit">inactif</span>`}</td>
+          <td><a href="#article/${a.article_id}">${codeHtml(a.article)} ${esc(a.designation)}</a>${a.actif ? "" : ` <span class="badge petit">inactif</span>`}</td>
           <td class="court">${esc(nature(a.nature))}</td><td class="num">${nf.format(Number(a.stock))} en stock</td></tr>`).join("")}</tbody></table></section>`;
     }).join("") : `<p class="vide">${v.q.trim() ? "Aucun article ne porte ce code." : "Aucun code n'est encore partagé entre référentiels : renseignez les GTIN, CIP ou UCD des articles (« Chercher un code… » sur la fiche article)."}</p>`;
   };

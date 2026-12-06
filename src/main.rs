@@ -124,6 +124,7 @@ async fn main() -> Result<()> {
         .route("/api/commandes/attendues", get(commandes::attendues))
         .route("/api/commandes/{id}", get(commandes::detail))
         .route("/api/commandes/{id}/{action}", post(commandes::agir))
+        .route("/api/chaine/{document}/{id}", get(commandes::chaine))
         .route("/api/registre", get(registre::registre))
         .route("/api/rappel", get(rapports::rappel))
         .route("/api/cessions", get(rapports::cessions))

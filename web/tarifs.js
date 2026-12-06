@@ -131,7 +131,7 @@ function ligneTarif(l) {
   const autre = l.autre && l.prix !== null && Number(l.autre.prix) < Number(l.prix) ? `moins cher chez ${esc(l.autre.fournisseur)} : ${prixVendu(prixPaquet(l, l.autre.prix), l.contenance)}` : "";
   return `<tr data-cle="${cleTarif(l)}">
     <td><a href="#article/${l.article_id}" target="_blank" title="Ouvrir la fiche dans un autre onglet">${esc(l.designation)}</a><br>
-      <span class="discret"><b class="cell-code">${esc(l.code)}</b>${l.reference ? ` · réf. ${esc(l.reference)}` : ""}${t.fournisseur ? "" : ` · ${avecCodes(l.fournisseur)}`}</span></td>
+      <span class="discret">${codeHtml(l.code)}${l.reference ? ` · réf. ${esc(l.reference)}` : ""}${t.fournisseur ? "" : ` · ${avecCodes(l.fournisseur)}`}</span></td>
     <td>${esc(l.conditionnement || l.unite)}<div class="discret">${l.pour ? `pour ${esc(l.pour)}` : "tout le groupe"}</div></td>
     <td class="num">${l.id ? `<a href="#article_fournisseur/${l.id}" target="_blank" title="Référence, TVA, dates de validité…">${l.prix === null ? "à saisir" : prixVendu(prixPaquet(l, l.prix), l.contenance)}</a>` : `<span class="badge petit">ajouté</span>`}
       ${l.prix !== null && Number(l.contenance) > 1 ? `<div class="discret">${prixFin(l.prix)} / ${esc(l.unite)}</div>` : ""}${expire ? `<div><span class="badge petit alerte">expiré le ${dateFr(l.date_fin)}</span></div>` : ""}</td>

@@ -92,7 +92,7 @@ function dessinerVueStock(toutes) {
   const lignesHtml = (ls) => `<table class="vs-lignes"><tbody>${ls.map((l, i) => {
     const p = etatPeremption(l.peremption);
     const autre = l.proprietaire_id !== l.etablissement_id;
-    return `<tr><td><a href="#article/${l.article_id}"><b class="cell-code">${esc(l.article)}</b> ${esc(l.designation)}</a>
+    return `<tr><td><a href="#article/${l.article_id}">${codeHtml(l.article)} ${esc(l.designation)}</a>
         ${["stupefiant", "assimile_stupefiant"].includes(l.liste) ? `<span class="badge petit alerte">stup.</span>` : ""}
         ${autre ? `<span class="badge petit" title="Gardé ici pour ${esc(l.proprietaire_nom)}">à ${codeHtml(l.proprietaire)}</span>` : ""}</td>
       <td class="court">${l.lot ? `lot ${esc(l.lot)}` : ""}${l.numero_serie ? ` n° ${esc(l.numero_serie)}` : ""}</td>

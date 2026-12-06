@@ -111,6 +111,7 @@ async function chargerCodes() {
   etat.referentiels = new Map(referentiels.map((r) => [r.code, r]));
   etat.prefixes_articles = compteurs.filter((c) => c.entite === "article")
     .sort((a, b) => b.prefixe.length - a.prefixe.length).map((c) => [c.prefixe, c.variante || ""]);
+  etat.prefixes_entites = compteurs.slice().sort((a, b) => b.prefixe.length - a.prefixe.length).map((c) => [c.prefixe, c.entite]);
   const formes = compteurs.sort((a, b) => b.prefixe.length - a.prefixe.length).map((c) => `${propre(c.prefixe)}\\d{${Number(c.longueur)},}`);
   etat.codes_connus = new RegExp(`(?<![\\w-])(${[...new Set(formes), "^[A-Z][A-Z0-9-]*\\d(?= – )"].join("|")})(?![\\w-])(?: – )?`, "g");
 }
@@ -118,6 +119,14 @@ async function chargerCodes() {
 /** Texte échappé, codes en étiquettes : « MED000005 – Tramadol @ ETB001 » montre ses deux codes. */
 const avecCodes = (texte) => (etat.codes_connus
   ? esc(texte).replace(etat.codes_connus, (tout, code) => codeHtml(code) + (tout === code ? "" : " ")) : esc(texte));
+
+/** Le même, chaque code menant à sa fiche quand on sait de quel fichier il est (CDE… → commande). */
+const codesCliquables = (texte) => (etat.codes_connus
+  ? esc(texte).replace(etat.codes_connus, (tout, code) => {
+    const p = (etat.prefixes_entites || []).find(([pr]) => code.startsWith(pr) && /^\d+$/.test(code.slice(pr.length)));
+    const html = codeHtml(code);
+    return (p && etat.entites[p[1]] ? `<a href="#${p[1]}/${code}">${html}</a>` : html) + (tout === code ? "" : " ");
+  }) : esc(texte));
 
 // ------------------------------------------------------------------ Champ de lien avec recherche
 
@@ -2186,7 +2195,7 @@ function dessinerLecture() {
     if (v === null) continue;
     let zone = $(".valeur-lecture", div);
     if (!zone) { div.insertAdjacentHTML("beforeend", `<div class="valeur-lecture"></div>`); zone = $(".valeur-lecture", div); }
-    zone.innerHTML = typeof v === "object" ? `<a href="${v.lien}">${avecCodes(v.texte)}</a>` : div.dataset.col === "code" ? codeHtml(v) : avecCodes(v);
+    zone.innerHTML = typeof v === "object" ? `<a href="${v.lien}">${avecCodes(v.texte)}</a>` : div.dataset.col === "code" ? codeHtml(v) : $("input.fige", div) ? codesCliquables(v) : avecCodes(v);
     div.classList.toggle("vide", !v);
     const herite = form._herite && form._herite[div.dataset.col];
     if (herite !== undefined) {

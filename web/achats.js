@@ -243,7 +243,7 @@ function ligneAchat(l) {
   const offres = a.commande ? l.offres.filter((o) => o.fournisseur_id === a.commande.fournisseur_id) : l.offres;
   return `<tr data-id="${l.id}">
     <td><a href="#article/${l.id}" target="_blank" title="Ouvrir la fiche dans un autre onglet">${esc(l.designation)}</a>
-      ${l.stupefiant ? `<span class="badge petit alerte">stup.</span>` : ""}<br><span class="discret"><b class="cell-code">${esc(l.code)}</b>${deja ? ` · déjà ${nf.format(Number(deja.nombre))} dans la commande` : ""}</span></td>
+      ${l.stupefiant ? `<span class="badge petit alerte">stup.</span>` : ""}<br><span class="discret">${codeHtml(l.code)}${deja ? ` · déjà ${nf.format(Number(deja.nombre))} dans la commande` : ""}</span></td>
     <td><b class="${Number(l.besoin) > 0 ? "ac-bas" : ""}">${nf.format(Number(l.stock))}</b> ${esc(l.unite)}${Number(l.en_commande) ? ` <span class="badge petit">+ ${nf.format(Number(l.en_commande))} en commande</span>` : ""}
       ${seuils ? `<br><span class="discret">${seuils}</span>` : ""}</td>
     <td>${minigraphe({ article_id: l.id, lieu_id: a.magasin }, l.designation, l.unite)}</td>
@@ -417,7 +417,7 @@ function historiqueCommande(c) {
     const rang = `<tr class="${memeDoc ? "hc-suite" : ""}">
       <td class="hc-quand">${memeDoc ? "" : `${jour === jourPrecedent ? "" : `<b>${jour}</b> `}${heure}`}</td>
       <td>${memeDoc ? "" : `${operation} ${doc}`}</td>
-      <td><b class="cell-code">${esc(l.code)}</b> ${esc(l.designation)}${h.lot ? ` <span class="discret">lot ${esc(h.lot)}</span>` : ""}</td>
+      <td>${codeHtml(l.code)} ${esc(l.designation)}${h.lot ? ` <span class="discret">lot ${esc(h.lot)}</span>` : ""}</td>
       <td class="num">${quantite}</td><td>${effet}</td><td>${etatLigne}</td></tr>`;
     jourPrecedent = jour;
     docPrecedent = h.document;
@@ -435,7 +435,7 @@ function marquerClos(zone, clos) {
 /** Lignes et actions de la commande, en tête de sa fiche. */
 async function dessinerCommande(id) {
   const zone = $("#bloc-commande");
-  const c = await api(`/api/commandes/${id}`);
+  const [c, fil] = await Promise.all([api(`/api/commandes/${id}`), filDocuments("commande", Number(id))]);
   if (!zone || !zone.isConnected) return;
   const prepa = c.statut === "brouillon", attendue = commandeAttendue(c);
   const bouton = (a, classe = "") => `<button type="button" class="${classe}" data-action="${a}">${ACTIONS_COMMANDE[a][0]}</button>`;
@@ -447,7 +447,7 @@ async function dessinerCommande(id) {
   const ecart = (l, p, connu, quoi) => ecartPrix(prixCond(l, p), prixCond(l, connu), l.contenance, quoi);
   const ecartRecu = (l) => ecart(l, l.valeur_recue, l.prix_unitaire, "Commandé à");
   marquerClos(zone, ["terminee", "annulee"].includes(c.statut));
-  zone.innerHTML = `${friseCommande(c)}<div class="prix-connus-tete cd-tete">
+  zone.innerHTML = `${friseCommande(c)}${fil}<div class="prix-connus-tete cd-tete">
       <strong>${pluriel(c.lignes.length, "article")} · ${euros(total)} HT</strong><span class="espace"></span>
       ${prepa ? `<a class="bouton${c.lignes.length ? "" : " principal"}" href="#achats?commande=${c.id}">＋ Ajouter des articles</a>${c.lignes.length ? bouton("valider", "principal") : ""}` : ""}
       ${attendue && !recu ? bouton("annuler", "discret") + bouton("reprendre", "discret") : ""}
@@ -458,7 +458,7 @@ async function dessinerCommande(id) {
       ${attendue ? `<a class="bouton principal" href="#receptionner/${c.code}">${recu ? "Réceptionner le reste" : "Réceptionner"}</a>` : ""}</div>
     ${c.lignes.length ? `<table class="cd-lignes"><thead><tr><th>Article</th><th>Conditionnement</th><th class="num">Commandé</th>${prepa ? "" : `<th class="num">Reçu</th><th class="num">Reste</th>`}
       <th class="num">Prix HT</th><th class="num">Montant HT</th>${prepa ? "<th></th>" : ""}</tr></thead><tbody>${c.lignes.map((l) => `<tr data-ligne="${l.id}">
-      <td><a href="#article/${l.article_id}"><b class="cell-code">${esc(l.code)}</b> ${esc(l.designation)}</a>${l.reference ? ` <span class="discret">réf. ${esc(l.reference)}</span>` : ""}</td>
+      <td><a href="#article/${l.article_id}">${codeHtml(l.code)} ${esc(l.designation)}</a>${l.reference ? ` <span class="discret">réf. ${esc(l.reference)}</span>` : ""}</td>
       <td>${esc(l.conditionnement || l.unite)}</td>
       <td class="num">${prepa ? `<input type="text" inputmode="decimal" class="cd-qte" value="${unites(l, l.quantite)}" aria-label="Quantité">` : unites(l, l.quantite)}${soit(l, l.quantite)}</td>
       ${prepa ? "" : `<td class="num">${Number(l.recu) ? `<a href="#commande_ligne/${l.id}" title="Voir les réceptions">${unites(l, l.recu)}</a>${soit(l, l.recu)}` : ""}</td>
@@ -521,7 +521,7 @@ async function dessinerCommande(id) {
 async function pageBonCommande() {
   const { id, code } = await api(`/api/e/commande/${encodeURIComponent(codeAdresse())}`);
   poserAdresse(`#bon_commande/${encodeURIComponent(code)}`);
-  const c = await api(`/api/commandes/${id}`);
+  const [c, fil] = await Promise.all([api(`/api/commandes/${id}`), filDocuments("commande", Number(id))]);
   const adresse = (x) => [x.adresse, [x.code_postal, x.commune].filter(Boolean).join(" ")].filter(Boolean).map(esc).join("<br>");
   const f = c.fournisseur, e = c.etablissement;
   const total = c.lignes.reduce((n, l) => n + l.quantite * l.prix_unitaire, 0);

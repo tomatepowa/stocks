@@ -296,6 +296,57 @@ pub async fn attendues(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur
     Ok(json_brut(t, StatusCode::OK))
 }
 
+/// `GET /api/chaine/{document}/{id}` (`commande`, `reception` ou `bon`) : les documents liés entre eux, de la
+/// commande à ses réceptions, aux retours au fournisseur et aux réceptions qui les remplacent.
+pub async fn chaine(
+    State(etat): State<Arc<Etat>>,
+    Path((document, id)): Path<(String, i64)>,
+) -> Result<Response, Erreur> {
+    if !["commande", "reception", "bon"].contains(&document.as_str()) {
+        return Err(Erreur(StatusCode::NOT_FOUND, "Document inconnu".into()));
+    }
+    let c = etat.pool.get().await?;
+    let t: String = c
+        .query_one(
+            r"with r0 as (
+                select $2::bigint as id where $1::text = 'reception'
+                union select o.reception_id from mouvement v join mouvement o on o.id = v.retour_de_id
+                 where $1::text = 'bon' and v.bon_id = $2 and o.reception_id is not null),
+            c as (
+                select $2::bigint as id where $1::text = 'commande'
+                union select l.commande_id from mouvement v join commande_ligne l on l.id = v.commande_ligne_id
+                 where v.reception_id in (select id from r0) or ($1::text = 'bon' and v.bon_id = $2)),
+            cl as (select id from commande_ligne where commande_id in (select id from c)),
+            r as (select id from r0
+                  union select v.reception_id from mouvement v where v.commande_ligne_id in (select id from cl) and v.reception_id is not null),
+            b as (select $2::bigint as id where $1::text = 'bon'
+                  union select v.bon_id from mouvement v left join mouvement o on o.id = v.retour_de_id
+                   where v.type = 'retour_fournisseur' and v.bon_id is not null
+                     and (v.commande_ligne_id in (select id from cl) or o.reception_id in (select id from r)))
+            select json_build_object(
+                'commandes', (select coalesce(json_agg(json_build_object('id', k.id, 'code', k.code, 'statut', k.statut,
+                        'le', coalesce(k.validee_le, k.cree_le)) order by k.id), '[]')
+                    from commande k where k.id in (select id from c)),
+                'receptions', (select coalesce(json_agg(json_build_object('id', x.id, 'code', x.code, 'le', x.le, 'document', x.document,
+                        'articles', (select count(distinct v.article_id) from mouvement v where v.reception_id = x.id),
+                        'remplacement', exists (select 1 from mouvement v join mouvement t on t.commande_ligne_id = v.commande_ligne_id
+                                                 and t.type = 'retour_fournisseur' and t.le < x.le where v.reception_id = x.id))
+                        order by x.le, x.id), '[]')
+                    from reception x where x.id in (select id from r)),
+                'retours', (select coalesce(json_agg(json_build_object('id', bb.id, 'code', bb.code, 'le', bb.le, 'type', bb.type,
+                        'articles', (select count(distinct v.article_id) from mouvement v where v.bon_id = bb.id),
+                        'renvoie', (select coalesce(json_agg(distinct x.code), '[]') from mouvement v join mouvement o on o.id = v.retour_de_id
+                                     join reception x on x.id = o.reception_id where v.bon_id = bb.id),
+                        'attend', exists (select 1 from mouvement v where v.bon_id = bb.id and v.commande_ligne_id is not null))
+                        order by bb.le, bb.id), '[]')
+                    from bon bb where bb.id in (select id from b) and bb.type = 'retour_fournisseur'))::text",
+            &[&document, &id],
+        )
+        .await?
+        .get(0);
+    Ok(json_brut(t, StatusCode::OK))
+}
+
 /// `POST /api/commandes/{id}/{action}` : `valider`, `reprendre` (remettre en préparation), `annuler`, `solder`
 /// (ne plus attendre ce qui reste à livrer).
 pub async fn agir(

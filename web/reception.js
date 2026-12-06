@@ -338,11 +338,11 @@ async function ajouterLigneReception(form, init = {}) {
   }
   if (f) tr._charge = f;
   tr.innerHTML = `
-    <td class="rc-article">${l ? `<input type="hidden" name="article_id" value="${l.article_id}"><b class="cell-code">${esc(l.code)}</b> ${esc(l.designation)}
+    <td class="rc-article">${l ? `<input type="hidden" name="article_id" value="${l.article_id}">${codeHtml(l.code)} ${esc(l.designation)}
       <div class="rc-attendu"><span class="rc-etat"></span><button type="button" class="petit rc-recu" title="Reprendre la quantité attendue">✓ Tout reçu</button>
         <button type="button" class="petit discret rc-lot" title="Le reste est d'un autre lot">+ autre lot</button>
         <button type="button" class="petit rc-solder" title="Ce qui manque ne sera plus attendu sur la commande, une fois le colis enregistré"></button></div>`
-      : f ? `<input type="hidden" name="article_id" value="${f.id}"><b class="cell-code">${esc(f.code)}</b> ${esc(f.designation)}
+      : f ? `<input type="hidden" name="article_id" value="${f.id}">${codeHtml(f.code)} ${esc(f.designation)}
       <div class="discret">${[`stock ${nf.format(Number(f.stock))}`, f.mini !== null ? `mini ${nf.format(Number(f.mini))}` : "", f.maxi !== null ? `maxi ${nf.format(Number(f.maxi))}` : ""].filter(Boolean).join(" · ")} ${esc(f.unite)}</div>`
       : `${await comboHtml("article_id", "article", init.article, { placeholder: "Article…" })}<button type="button" class="petit rc-lier" title="Sinon la commande restera à livrer" hidden></button>`}</td>
     <td class="rc-qte"><input type="number" name="quantite" placeholder="Qté" min="0" step="any" value="${esc(init.quantite ?? "")}">

@@ -307,7 +307,7 @@ async function poserArticleBon(form, tr, { article, quantite = "", lots = null, 
   const conds = await api(`/api/e/conditionnement?article_id=${article.id}&actif=true`);
   const recues = form._origine ? form._origine.lignes.filter((m) => m.article_id === article.id) : [];
   tr._p = { article, lots, note, stock: [], recues: recues.length ? recues : null };
-  $(".rc-article", tr).innerHTML = `<a href="#article/${article.id}" target="_blank"><b class="cell-code">${esc(article.code)}</b> ${esc(article.designation)}</a>${
+  $(".rc-article", tr).innerHTML = `<a href="#article/${article.id}" target="_blank">${codeHtml(article.code)} ${esc(article.designation)}</a>${
     ["stupefiant", "assimile_stupefiant"].includes(article.liste) ? ` <span class="badge petit alerte">stup.</span>` : ""}`;
   $(".pb-unite", tr).innerHTML = `<option value="" data-q="1">${esc(article.unite_stock)}</option>${conds.filter((k) => !k.fournisseur_id && Number(k.quantite) > 1).map((k) => `<option value="${k.id}" data-q="${k.quantite}">${esc(k.libelle)}</option>`).join("")}`;
   $(".pb-qte", tr).value = String(quantite).replace(".", ",");

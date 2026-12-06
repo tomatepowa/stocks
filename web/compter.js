@@ -82,7 +82,7 @@ async function chargerAttendus(form, g) {
     }
     attendus = [...parLot.values()].filter((x) => x.quantite > 0).slice(0, 5);  // les derniers délivrés
   }
-  g.innerHTML = `<tr class="ct-article"><td colspan="5"><a href="#article/${a.id}" target="_blank"><b class="cell-code">${esc(a.code)}</b> ${esc(a.designation)}</a> <span class="pb-manque ct-froid"></span></td>
+  g.innerHTML = `<tr class="ct-article"><td colspan="5"><a href="#article/${a.id}" target="_blank">${codeHtml(a.code)} ${esc(a.designation)}</a> <span class="pb-manque ct-froid"></span></td>
     <td><select class="ct-unite" title="Unité des quantités saisies"><option value="" data-q="1">${esc(a.unite_stock)}</option>${g._conds.map((k) => `<option value="${k.id}" data-q="${k.quantite}">${esc(k.libelle)}</option>`).join("")}</select></td>
     <td><button type="button" class="discret icone" title="Retirer cet article">✕</button></td></tr>
     <tr class="ct-autre"><td></td><td colspan="6"><button type="button" class="petit discret">+ Autre lot</button></td></tr>`;
