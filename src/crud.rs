@@ -251,15 +251,28 @@ pub async fn lister(
             .filter(|c| matches!(c.genre, Genre::Texte) && c.derive.is_empty())
             .map(|c| format!("t.{}", c.col))
             .collect();
+        // Fiches liées montrées en colonne (prix : article et fournisseur) : un mot peut aussi se trouver dans leur
+        // libellé (« zopiclone » trouve les prix de l'article). Les fiches liées qui conviennent sont cherchées une
+        // fois (`t` y désigne la fiche liée), puis les lignes qui pointent vers elles.
+        let liees: Vec<(&str, &Entite)> = e
+            .champs
+            .iter()
+            .filter(|c| c.liste && c.derive.is_empty())
+            .filter_map(|c| match c.genre {
+                Genre::Ref(cible) => schema::trouver(cible).filter(|ce| ce.table != e.table).map(|ce| (c.col, ce)),
+                _ => None,
+            })
+            .collect();
         // Chaque mot doit se trouver quelque part, dans n'importe quel ordre : « paracet 500 ».
         for mot in q.split_whitespace().take(8) {
             vals.push(mot.to_string());
-            conds.push(format!(
-                "concat_ws(' ', {}, {}) ilike '%' || ${} || '%'",
-                e.etiquette,
-                textes.join(", "),
-                vals.len()
-            ));
+            let n = vals.len();
+            let champs: Vec<&str> = std::iter::once(e.etiquette).chain(textes.iter().map(String::as_str)).collect();
+            let mut ou = vec![format!("concat_ws(' ', {}) ilike '%' || ${n} || '%'", champs.join(", "))];
+            for (col, ce) in &liees {
+                ou.push(format!("t.{col} in (select t.id from {} t where ({}) ilike '%' || ${n} || '%')", ce.table, ce.etiquette));
+            }
+            conds.push(format!("({})", ou.join(" or ")));
         }
     }
     for (k, v) in &params {
