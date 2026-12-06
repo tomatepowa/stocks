@@ -527,6 +527,38 @@ function totalReception(form) {
   $("#rc-enregistrer").textContent = n > 1 ? `Réceptionner les ${n} lignes` : !n && soldes ? `Ne plus attendre ${pluriel(soldes, "article")}` : "Réceptionner le colis";
 }
 
+/** Récapitulatif du colis avant enregistrement ; les prix qui s'écartent du connu y sont signalés sur leur ligne. */
+function recapReception(form, solder) {
+  let total = 0;
+  const lignes = lignesReception(form).map((tr) => {
+    const v = (n) => { const el = $(`[name=${n}]`, tr); return el ? el.value.trim() : ""; };
+    const code = tr._ligne ? tr._ligne.code : tr._charge ? tr._charge.code : "", nom = tr._ligne ? tr._ligne.designation : tr._charge ? tr._charge.designation : "";
+    const article = code ? `${codeHtml(code)} ${esc(nom)}` : avecCodes(texteCombo("article_id", tr));
+    const unite = $("[name=unite]", tr), q = Number(v("quantite") || 0), p = v("prix") === "" ? null : Number(v("prix"));
+    const soit = $(".soit", tr).textContent.replace(/^= /, "");
+    const libUnite = unite.value === "stock" ? "" : unite.selectedOptions[0].textContent;
+    total += q * (p || 0);
+    const connu = tr._prix ? +(tr._prix.valeur * uniteLigne(tr)).toFixed(4) : null;
+    return {
+      article,
+      lot: [v("numero_serie") && `n° ${esc(v("numero_serie"))}`, v("lot") ? esc(v("lot")) : "", v("peremption") && `<span class="${classePeremption(v("peremption"))}">${dateFr(v("peremption"))}</span>`].filter(Boolean).join(" · "),
+      lieu: avecCodes(texteCombo("ligne_magasin_id", tr) || texteCombo("magasin_destination_id", form)) + (texteCombo("emplacement_destination_id", tr) ? ` <span class="discret">· ${esc(texteCombo("emplacement_destination_id", tr))}</span>` : ""),
+      quantite: libUnite ? `${nf.format(q)} × ${esc(libUnite)}${soit ? `<div class="discret">${esc(soit)}</div>` : ""}` : esc(soit || nf.format(q)),
+      montant: q && p !== null ? `${nf.format(+(q * p).toFixed(2))} €` : p === null ? `<span class="recap-motif">sans prix</span>` : "",
+      alerte: connu !== null && prixSuspect(p, connu) ? `${esc(tr._prix.quoi)} : ${prixFin(connu)}, saisi ${prixFin(p)} (${enPct(ecartPct(p, connu))})` : "",
+    };
+  });
+  const cdes = [...commandesChargees(form)].map((id) => (form._attendues.find((c) => c.id === id) || {}).code).filter(Boolean);
+  return recapituler({
+    titre: "Réceptionner ce colis ?",
+    entete: [["Fournisseur", avecCodes(texteCombo("fournisseur_id", form))], ["BL", esc(form.elements.document.value.trim())], ["Commande", cdes.map(codeHtml).join(" ")]],
+    lignes, total: `${nf.format(+total.toFixed(2))} € HT`,
+    notes: [solder.length ? `${pluriel(solder.length, "article")} ne ser${solder.length > 1 ? "ont" : "a"} plus attendu${solder.length > 1 ? "s" : ""}` : "",
+      "Le stock et le PUMP changent à l'enregistrement ; la réception ne se modifie plus."].filter(Boolean),
+    oui: lignes.length > 1 ? `Réceptionner les ${lignes.length} lignes` : "Réceptionner",
+  });
+}
+
 async function enregistrerReception(form) {
   const zone = $("#rc-message");
   if ($(".scan-choix")) { zone.innerHTML = `<span class="message erreur">Choisissez d'abord l'article scanné, en haut du colis.</span>`; return; }
@@ -566,10 +598,8 @@ async function enregistrerReception(form) {
     document: form.elements.document.value,
     lignes, solder,
   };
-  // Le prix reçu entre dans le PUMP et ne se corrige plus : une faute de frappe se voit avant.
-  const prix = lignesReception(form).filter((tr) => tr._prix).map((tr) => ({ nom: tr._ligne ? tr._ligne.designation : tr._charge ? tr._charge.designation : $(".combo-texte", tr).value,
-    prix: $("[name=prix]", tr).value === "" ? null : Number($("[name=prix]", tr).value), connu: +(tr._prix.valeur * uniteLigne(tr)).toFixed(4) }));
-  if (!(await confirmerPrix(prix, "Réceptionner à ces prix ?", "Réceptionner"))) { zone.innerHTML = ""; return; }
+  // Relecture avant d'entrer en stock : une réception ne se modifie plus, et le prix reçu entre dans le PUMP.
+  if (!(await recapReception(form, solder))) { zone.innerHTML = ""; return; }
   zone.innerHTML = `<span class="discret">Enregistrement…</span>`;
   try {
     const faits = await api("/api/reception", { method: "POST", body: JSON.stringify(corps) });

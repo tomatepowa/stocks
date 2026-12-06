@@ -55,20 +55,24 @@ function etatPeremption(date) {
 }
 const classePeremption = (date) => (etatPeremption(date) ? `per-${etatPeremption(date)}` : "");
 
-/** Champ « Péremptions au » de la barre du haut : aujourd'hui par défaut ; une autre date est signalée. */
+/** Date à laquelle les péremptions sont jugées : aujourd'hui, sauf choix d'un autre jour dans la vue du stock ou la liste
+ *  des lots (champ « Périmé au »). Une autre date reste signalée dans la barre du haut, d'où l'on revient à aujourd'hui. */
+const champDateReference = () => `<label class="filtre date-ref${dateReference() !== aujourdhuiIso() ? " autre-jour" : ""}"
+  title="Date à laquelle les péremptions sont jugées : périmé en rouge, bientôt périmé en orange"><span>Périmé au</span>
+  <input type="date" class="date-ref-champ" value="${dateReference()}"></label>`;
+
+function changerDateReference(date) {
+  etat.dateRef = date && date !== aujourdhuiIso() ? date : null;
+  const badge = $("#date-ref-badge");
+  badge.hidden = !etat.dateRef;
+  badge.innerHTML = etat.dateRef ? `Péremptions jugées au <b>${dateFr(etat.dateRef)}</b> <span aria-hidden="true">✕</span>` : "";
+  // Une fiche en cours de saisie n'est pas redessinée (rien ne se perd).
+  if (!etat.modifie) router();
+}
+
 function activerDateReference() {
-  const el = $("#date-ref");
-  if (!el) return;
-  el.value = dateReference();
-  const marquer = () => el.closest(".date-ref").classList.toggle("autre-jour", el.value !== aujourdhuiIso());
-  marquer();
-  el.addEventListener("change", () => {
-    etat.dateRef = el.value || aujourdhuiIso();
-    el.value = etat.dateRef;
-    marquer();
-    // Une fiche en cours de saisie n'est pas redessinée (rien ne se perd).
-    if (!etat.modifie) router();
-  });
+  $("#date-ref-badge").addEventListener("click", () => changerDateReference(null));
+  document.addEventListener("change", (ev) => { if (ev.target.matches(".date-ref-champ")) changerDateReference(ev.target.value); });
 }
 
 /** Recharge le schéma (types de produits, paramètres) après un réglage. */

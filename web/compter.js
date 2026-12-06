@@ -137,7 +137,7 @@ function scanCompte(form) {
 }
 
 async function enregistrerCompte(form) {
-  const t = COMPTAGES[form._type], zone = $("#pb-message"), inventaire = form._type === "inventaire", lignes = [], de = [];
+  const t = COMPTAGES[form._type], zone = $("#pb-message"), inventaire = form._type === "inventaire", lignes = [], de = [], recap = [];
   const dire = (m) => { zone.innerHTML = `<span class="message erreur">${esc(m)}</span>`; };
   if ($(".scan-choix", form)) return dire("Choisissez d'abord l'article scanné");
   for (const tr of $$(".rc-erreur", form)) tr.classList.remove("rc-erreur");
@@ -165,6 +165,10 @@ async function enregistrerCompte(form) {
       else l.quantite = Math.abs(ecart);
       lignes.push(l);
       de.push(tr);
+      const u = g._article.unite_stock;
+      recap.push({ article: `${codeHtml(g._article.code)} ${esc(g._article.designation)}`, lot: lotRecap(l), lieu: avecCodes(texteCombo("magasin_destination_id", form)),
+        quantite: !inventaire ? esc(enUnites(q, u))
+          : `<span class="${ecart > 0 ? "recap-plus" : "recap-moins"}">${ecart > 0 ? "+" : "−"}${esc(enUnites(Math.abs(ecart), u))}</span>${x ? `<div class="discret">compté ${esc(enUnites(q, u))} au lieu de ${esc(enUnites(x.quantite, u))}</div>` : ""}` });
     }
   }
   if (!saisies) return dire("Indiquez au moins une quantité.");
@@ -174,5 +178,5 @@ async function enregistrerCompte(form) {
     zone.innerHTML = `<span class="message ok">Aucun écart : le stock est juste, rien à enregistrer.</span>`;
     return undefined;
   }
-  return envoyerBon(form, t, lignes, de, () => { for (const g of groupesComptes(form)) g.remove(); });
+  return envoyerBon(form, t, lignes, de, recap, () => { for (const g of groupesComptes(form)) g.remove(); });
 }
