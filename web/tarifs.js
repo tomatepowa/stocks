@@ -210,8 +210,9 @@ function dessinerPanierTarifs() {
   zone.innerHTML = `<div class="ta-relire"><table><thead><tr><th>Article</th><th>Conditionnement</th><th class="num">Ancien</th><th class="num">Nouveau</th><th class="num">Écart</th><th></th></tr></thead><tbody>
       ${changes.map(({ l, prix, connu, suspect }) => `<tr class="${suspect ? "suspect" : ""}"><td>${codeHtml(l.code)} ${esc(l.designation)}</td><td>${esc(l.conditionnement || l.unite)}${l.pour ? ` · ${esc(l.pour)}` : ""}</td>
         <td class="num">${l.prix === null ? "nouveau" : prixVendu(connu, l.contenance)}</td><td class="num"><b>${prixVendu(prix, l.contenance)}</b></td><td class="num">${connu === null ? "" : ecartPrix(prix, connu, l.contenance, l.prix === null ? "Chez un autre fournisseur" : "Tarif")}</td>
-        <td>${suspect ? `<label class="case"><input type="checkbox" class="ta-verifie"> Prix vérifié</label>` : ""}</td></tr>`).join("")}</tbody></table></div>
-    <div class="ac-valider"><button type="button" id="ta-revenir">Revenir à la saisie</button>
+        <td class="ta-coche">${suspect ? `<label><input type="checkbox" class="ta-verifie"> Prix vérifié</label>` : ""}</td></tr>`).join("")}</tbody></table></div>
+    <div class="ac-valider">${suspects ? `<span class="ta-consigne">Écart de plus de ${seuilPrix()} % : cocher « Prix vérifié » sur ${suspects > 1 ? `les ${suspects} lignes surlignées` : "la ligne surlignée"} pour appliquer.</span>` : ""}
+      <button type="button" id="ta-revenir">Revenir à la saisie</button>
       <button type="button" class="principal" id="ta-appliquer">Appliquer ${n > 1 ? `les ${n} tarifs` : "le tarif"}</button></div>`;
   const pret = () => { $("#ta-appliquer").disabled = $$(".ta-verifie", zone).some((x) => !x.checked); };
   for (const x of $$(".ta-verifie", zone)) x.addEventListener("change", pret);

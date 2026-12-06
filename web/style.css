@@ -1109,8 +1109,15 @@ body.defile .sommaire { padding: 5px 0 6px; }
 .ta-choix { display: flex; gap: 4px; margin-top: 2px; }
 .ac-tete .ta-hausse { flex: 0 0 auto; }
 .ta-hausse input { width: 52px; text-align: right; }
-.ta-relire { flex: 1 1 600px; max-height: 45vh; overflow-y: auto; }
+.ta-relire { flex: 1 1 100%; max-height: 45vh; overflow-y: auto; }
+.ta-relire table { width: 100%; }
 .ta-relire th, .ta-relire td { padding: 4px 8px; font-size: 13px; }
+.ta-relire td.num, .ta-relire td.ta-coche { white-space: nowrap; }
+.ta-relire .ta-coche label { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border: 1px solid #d08a2e;
+  border-radius: var(--rayon); background: #fff; font-weight: 600; color: #8a3d05; cursor: pointer; }
+.ta-relire .ta-coche label:has(input:checked) { border-color: var(--ok); color: var(--ok); }
+.ta-relecture .ac-valider { flex: 1 1 100%; justify-content: flex-end; }
+.ta-consigne { margin-right: auto; font-size: 12.5px; color: #8a3d05; }
 .ta-relire tr { cursor: default; }
 .ta-relire tr.suspect td { background: var(--attention-fond); }
 
