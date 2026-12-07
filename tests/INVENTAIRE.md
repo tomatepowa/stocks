@@ -60,20 +60,20 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ ART01 Article créé vierge, puis remplacé par le premier produit précis (prix et boîtes suivent).
 - ✅ ART02 DMI : un seul produit précis par article.
 - ✅ ART03 Article commun hors livret dans un seul établissement.
-- ☐ ART04 Même désignation dans deux référentiels (DM des MCO, DM du SMR) : deux articles distincts, chacun chez ses établissements.
-- ☐ ART05 Deux produits interchangeables (BIOGARAN, DOLIPRANE) : un seul stock à l'article, et chaque lot dit son produit.
-- ☐ ART06 Ce qui se confirme :
+- ✅ ART04 Même désignation dans deux référentiels (DM des MCO, DM du SMR) : deux articles distincts, chacun chez ses établissements.
+- ✅ ART05 Deux produits interchangeables (BIOGARAN, DOLIPRANE) : un seul stock à l'article, et chaque lot dit son produit.
+- ✅ ART06 Ce qui se confirme :
   - un produit que la BDPM ne dit pas équivalent ;
   - une autre unité (sachet / gélule).
-- ☐ ART07 En sus :
+- ✅ ART07 En sus :
   - deux UCD sur un même article sont refusées (MVASI + ZIRABEV) ;
   - un princeps non en sus (AVASTIN) est refusé sur l'article ZIRABEV.
-- ☐ ART08 Une référence ne change pas d'article ; un code déjà porté dans le référentiel est refusé.
-- ☐ ART09 Unité de stock, nature et référentiel figés après le premier mouvement ou la première commande.
-- ☐ ART10 Listes I, II et stupéfiants réservées aux médicaments ; famille d'une autre nature ou d'un autre référentiel refusée.
-- ☐ ART11 Médicament à risque : liste de la PUI, et par service (chlorure de potassium en médecine et au SMR).
-- ☐ ART12 Compte comptable : celui de l'article, sinon celui de la famille, transcodé par entité juridique.
-- ☐ ART13 Centrale d'achat :
+- ✅ ART08 Une référence ne change pas d'article ; un code déjà porté dans le référentiel est refusé.
+- ✅ ART09 Unité de stock, nature et référentiel figés après le premier mouvement ou la première commande.
+- ✅ ART10 Listes I, II et stupéfiants réservées aux médicaments ; famille d'une autre nature ou d'un autre référentiel refusée.
+- ✅ ART11 Médicament à risque : liste de la PUI, et par service (chlorure de potassium en médecine et au SMR).
+- ✅ ART12 Compte comptable : celui de l'article, sinon celui de la famille, transcodé par entité juridique.
+- ✅ ART13 Centrale d'achat :
   - import d'un catalogue CSV ;
   - lien par le code externe ;
   - reprise champ par champ, avec la provenance gardée.

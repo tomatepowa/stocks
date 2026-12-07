@@ -22,6 +22,15 @@ def relire(entite, fiche):
 PEREMPTION = "2029-06-30"
 
 
+def sql(requete):
+    """Valeur rendue par une requête lue directement dans la base (conteneur `db`), pour ce que l'API n'expose pas."""
+    import pathlib
+    import subprocess
+    r = subprocess.run(["docker", "compose", "exec", "-T", "db", "psql", "-U", "stocks", "-d", "stocks", "-At", "-v", "ON_ERROR_STOP=1",
+                        "-c", requete], cwd=pathlib.Path(__file__).resolve().parents[2], capture_output=True, check=True)
+    return r.stdout.decode("utf-8").strip()
+
+
 def recevoir(S, mag, article, quantite, fournisseur, prix, document, **ligne):
     """Réception d'une ligne dans un magasin (clé de S["mag"]) ; rend le mouvement créé."""
     from api import ok
