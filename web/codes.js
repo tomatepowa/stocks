@@ -87,12 +87,13 @@ async function decorerArticleOfficiel(form, article, nom = "article") {
         ${c.commercialise && /arr[eê]t/i.test(c.commercialise) ? alerte(c.commercialise) : ""}${c.etat && /abrog|retir/i.test(c.etat) ? alerte(c.etat) : ""}</div>`
       : `<div><b>CIP</b> ${esc(article.cip13 || article.cip7)} ${sansImport("ref_cip") ? info("référentiel non importé") : alerte("présentation inconnue")}</div>`);
   }
-  if (ref && d.eudamed) lignes.push(`<div><b>EUDAMED</b> ${ligneEudamed(d.eudamed)}</div>`);
+  if (ref && d.eudamed) lignes.push(`<div><b>EUDAMED</b> ${ligneEudamed(d.eudamed)}${boutonMajEudamed(article.id)}</div>`);
   if (ref && d.generique) {
     const types = { 0: "princeps", 1: "générique", 2: "complémentarité posologique", 4: "substituable" };
     lignes.push(`<div><b>Groupe</b> ${esc(libelleCourt(d.generique.libelle))} ${info(types[d.generique.type] || "")}</div>`);
   }
   $(".officiel-corps", carte).innerHTML = lignes.join("") || `<p class="discret">${ref ? "Aucun code officiel sur cette référence" : "Aucune classe ATC sur cet article"} : « Chercher un code… » pour en choisir un.</p>`;
+  if (ref && d.eudamed) brancherMajEudamed(carte, { [article.id]: d.eudamed });
 }
 
 /** Recherche dans les référentiels officiels ; un clic remplit les codes de la fiche en cours de saisie (classe ATC
@@ -429,7 +430,78 @@ function ligneEudamed(e) {
     ${e.sterile ? info("stérile") : ""}${e.implantable ? info("implantable") : ""}${e.latex ? info("latex") : ""}
     ${e.emdn ? ` <span class="discret">EMDN ${esc(e.emdn)}</span>` : ""}
     ${e.sur_le_marche === false ? `<span class="badge petit alerte">${esc(e.statut || "retiré du marché")}</span>` : ""}
-    ${e.legislation && !/^(MDR|IVDR)/.test(e.legislation) ? ` <span class="discret">· ${esc(e.legislation.replace(/ \(.*/, ""))} (ancien régime)</span>` : ""}`;
+    ${e.legislation && !/^(MDR|IVDR)/.test(e.legislation) ? ` <span class="discret">· ${esc(e.legislation.replace(/ \(.*/, ""))} (ancien régime)</span>` : ""}
+    ${e.ajoute_le ? ` <span class="badge petit">nouveau dans EUDAMED le ${esc(dateFr(e.ajoute_le))}</span>` : e.modifie_le ? ` <span class="discret">· modifié dans EUDAMED le ${esc(dateFr(e.modifie_le))}</span>` : ""}`;
+}
+
+/** Bouton « Mettre à jour d'après EUDAMED » d'un produit dont un code-barres est connu d'EUDAMED. */
+const boutonMajEudamed = (referenceId) => (etat.lectureSeule ? ""
+  : ` <button type="button" class="petit" data-maj-eudamed="${referenceId}" title="Comparer le produit et l'article à EUDAMED, et reprendre ce qui diffère">Mettre à jour d'après EUDAMED</button>`);
+
+function brancherMajEudamed(zone, dispositifs) {
+  for (const b of $$("[data-maj-eudamed]", zone)) {
+    b.addEventListener("click", (ev) => { ev.stopPropagation(); majEudamed(Number(b.dataset.majEudamed), dispositifs[b.dataset.majEudamed]); });
+  }
+}
+
+/** Ligne EUDAMED de la fiche article (lecture) : le dispositif de chaque produit dont un code-barres est connu. */
+async function completerEudamed(a) {
+  if (natureCorrespond(["@medicament"], a.nature)) return;
+  const refs = await api(`/api/e/reference?article_id=${a.id}&limit=50`).catch(() => []);
+  const actives = refs.filter((r) => r.actif);
+  const trouves = (await Promise.all(actives.map((r) => api(`/api/officiel/reference/${r.id}`).then((d) => [r, d.eudamed]).catch(() => [r, null]))))
+    .filter(([, e]) => e);
+  const carte = $("#carte-article .fa-carte");
+  if (!trouves.length || !carte || etat.fiche !== a) return;
+  const dispositifs = Object.fromEntries(trouves.map(([r, e]) => [r.id, e]));
+  carte.insertAdjacentHTML("beforeend", `<div class="entier" id="ca-eudamed"><label>EUDAMED</label>${trouves.map(([r, e]) =>
+    `<span>${actives.length > 1 ? `${codeHtml(r.code)} ` : ""}${ligneEudamed(e)}${boutonMajEudamed(r.id)}</span>`).join("")}</div>`);
+  brancherMajEudamed($("#ca-eudamed"), dispositifs);
+}
+
+/** Compare un produit (et son article) au dispositif d'EUDAMED, et enregistre les champs cochés. Ne remplace pas une
+ *  classe plus précise (I stérile, I avec mesurage) par « I ». */
+async function majEudamed(referenceId, e) {
+  const r = await api(`/api/e/reference/${referenceId}`);
+  const a = await api(`/api/e/article/${r.article_id}`);
+  const dm = natureCorrespond(["@dm"], a.nature);
+  const ouiNon = (v) => (v === true ? "oui" : v === false ? "non" : "");
+  const classe = /^I[sm]$/.test(a.classe_dm || "") && e.classe_dm === "I" ? null : e.classe_dm;
+  const champs = [
+    ["reference", "designation", "Désignation du produit", r.designation, nomDispositif(e)],
+    ["reference", "laboratoire", "Fabricant", r.laboratoire, e.fabricant],
+    ["reference", "reference_fabricant", "Référence fabricant", r.reference_fabricant, e.reference_fabricant],
+    ...(dm ? [["article", "classe_dm", "Classe du DM", a.classe_dm, classe], ["article", "sterile", "Stérile", a.sterile, e.sterile, ouiNon]] : []),
+  ].filter(([, , , actuel, nouveau]) => nouveau !== null && nouveau !== undefined && nouveau !== "" && String(actuel ?? "") !== String(nouveau));
+  const retire = e.sur_le_marche === false ? `<p class="badge alerte">${esc(e.statut || "Retiré du marché")} dans EUDAMED</p>` : "";
+  if (!champs.length) {
+    message(`${r.code} est déjà à jour d'après EUDAMED${e.sur_le_marche === false ? ` (dispositif ${(e.statut || "retiré du marché").toLowerCase()})` : ""}.`, e.sur_le_marche === false ? "erreur" : "ok");
+    return;
+  }
+  const voile = document.createElement("div");
+  voile.className = "voile";
+  voile.innerHTML = `<div class="fenetre moyenne" role="dialog" aria-modal="true">
+    <div class="fenetre-tete"><h2>Mettre à jour d'après EUDAMED</h2><span class="espace"></span><button type="button" class="discret icone fermer" title="Fermer">✕</button></div>
+    <p>${ligneEudamed(e)}</p>${retire}
+    <table class="maj-eudamed"><thead><tr><th></th><th>Champ</th><th>Actuel</th><th>EUDAMED</th></tr></thead><tbody>
+    ${champs.map(([fiche, col, lib, actuel, nouveau, vue = (v) => v], i) => `<tr><td><input type="checkbox" data-i="${i}" checked></td>
+      <td>${esc(lib)} <span class="discret">${fiche === "article" ? `article ${esc(a.code)}, tous ses produits` : `produit ${esc(r.code)}`}</span></td>
+      <td class="discret">${esc(vue(actuel) || "vide")}</td><td><b>${esc(vue(nouveau))}</b></td></tr>`).join("")}</tbody></table>
+    <div class="actions"><button type="button" class="principal" id="maj-eudamed-ok">Enregistrer les champs cochés</button><button type="button" class="fermer">Annuler</button></div></div>`;
+  document.body.appendChild(voile);
+  const fermer = () => voile.remove();
+  for (const b of $$(".fermer", voile)) b.addEventListener("click", fermer);
+  $("#maj-eudamed-ok", voile).addEventListener("click", async () => {
+    const corps = { reference: {}, article: {} };
+    for (const c of $$("input[data-i]", voile)) if (c.checked) { const [fiche, col, , , nouveau] = champs[Number(c.dataset.i)]; corps[fiche][col] = nouveau; }
+    try {
+      if (Object.keys(corps.reference).length && !(await apiConfirme(`/api/e/reference/${r.id}`, "PUT", corps.reference))) return;
+      if (Object.keys(corps.article).length) await api(`/api/e/article/${a.id}`, { method: "PUT", body: JSON.stringify(corps.article) });
+      fermer();
+      message(`Repris d'EUDAMED : ${[...Object.keys(corps.reference), ...Object.keys(corps.article)].length} champ(s) enregistré(s).`, "ok");
+      router();
+    } catch (err) { message(err.message, "erreur"); }
+  });
 }
 
 /** Nature proposée pour un nouvel article d'après la source : « @medicament », « @dm » ou « economat » (circuit). Un

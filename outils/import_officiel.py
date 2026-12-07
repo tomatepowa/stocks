@@ -12,11 +12,13 @@ Le DOSSIER contient les fichiers tels que téléchargés (noms d'origine, une ve
   ATIH                   ref_ucd_*.xlsx, ref_cip_*.xlsx (référentiels de l'enquête médicaments),
                          Historique liste UCD en sus *.xls, Historique liste LPP en sus *.xls
   Commission européenne  eudamed-udi-full.json.gz (EUDAMED : tous les dispositifs médicaux, refait chaque jour,
-                         plus de 1,8 Go ; le téléchargement interrompu reprend où il s'était arrêté) :
-                         curl -C - -o eudamed-udi-full.json.gz "https://api.datalake.sante.service.ec.europa.eu/eudamed-udi-full/?format=json&api-version=v1.0"
-                         Seul EUDAMED : python -I outils/import_officiel.py DOSSIER --seulement=eudamed
+                         plus de 1,8 Go). --telecharger le télécharge dans DOSSIER, seulement s'il a changé (ETag) :
+                         python -I outils/import_officiel.py DOSSIER --seulement=eudamed --telecharger
+                         EUDAMED est mis à jour par différence (ajouts, modifications, disparitions), sans bloquer la
+                         lecture ; une version déjà importée n'est pas renvoyée (--forcer pour la renvoyer quand même).
 Les « .xls » (ancien format Excel) sont convertis par LibreOffice s'il est installé.
-Chaque référentiel est remplacé en entier ; sa version (nom du fichier) est notée dans le serveur.
+Les autres référentiels sont remplacés en entier ; la version de chacun (nom du fichier) est notée dans le serveur.
+Mise à jour automatique chaque semaine : tâche planifiée (Windows) ou cron (Linux) lançant la commande --telecharger.
 """
 import csv
 import glob
@@ -144,11 +146,62 @@ def envoyer(table, libelle, fichiers, lignes):
         print(f"  ÉCHEC {libelle} : {e.read().decode()[:300]}")
 
 
-def envoyer_paquets(table, libelle, fichier, lignes, taille=20000):
-    """Référentiel trop gros pour un seul envoi : paquets mis de côté par le serveur, qui remplace la table d'un coup
-    au dernier (l'ancienne version reste consultable jusque-là)."""
+EUDAMED_URL = "https://api.datalake.sante.service.ec.europa.eu/eudamed-udi-full/?format=json&api-version=v1.0"
+AGENT = "StocksPUI/0.1 (gestion des stocks hospitaliers)"
+
+
+def telecharger_eudamed(dossier):
+    """Télécharge le fichier complet d'EUDAMED dans le dossier, seulement s'il a changé depuis le dernier
+    téléchargement (ETag gardé à côté, réponse 304 sinon). curl : présent sous Windows et Linux, suit le proxy
+    (HTTPS_PROXY) et les certificats du système. Le fichier garde la date du serveur (version de l'import)."""
+    fichier = os.path.join(dossier, "eudamed-udi-full.json.gz")
+    etag, partiel, entetes = fichier + ".etag", fichier + ".partiel", fichier + ".entetes"
+    cmd = ["curl", "-sS", "-L", "-R", "--retry", "3", "-A", AGENT, "-o", partiel, "-D", entetes, "-w", "%{http_code}"]
+    if os.path.exists(fichier) and os.path.exists(etag):
+        cmd += ["-H", f"If-None-Match: {open(etag, encoding='utf-8').read().strip()}"]
+    print("Téléchargement d'EUDAMED (seulement s'il a changé)…")
+    code = subprocess.run(cmd + [EUDAMED_URL], capture_output=True, text=True).stdout.strip()[-3:]
+    texte = open(entetes, encoding="latin-1").read() if os.path.exists(entetes) else ""
+    for f in (entetes,):
+        if os.path.exists(f):
+            os.remove(f)
+    if code == "304":
+        if os.path.exists(partiel):
+            os.remove(partiel)
+        print("  EUDAMED n'a pas changé depuis le dernier téléchargement.")
+        return
+    if code != "200":
+        if os.path.exists(partiel):
+            os.remove(partiel)
+        sys.exit(f"  ÉCHEC du téléchargement d'EUDAMED (réponse {code or 'aucune'}).")
+    with gzip.open(partiel) as g:  # fichier complet et lisible
+        while g.read(1 << 24):
+            pass
+    os.replace(partiel, fichier)
+    m = re.findall(r"(?im)^etag:\s*(.+?)\s*$", texte)
+    if m:
+        open(etag, "w", encoding="utf-8").write(m[-1])
+    print(f"  téléchargé : {os.path.getsize(fichier) / 1e9:.2f} Go")
+
+
+def deja_importe(table, version):
+    """Cette version du référentiel est-elle déjà dans le serveur ?"""
+    try:
+        with urllib.request.urlopen(f"{API}/officiel", timeout=60) as r:
+            return any(i["source"] == table and i["version"] == version for i in json.loads(r.read()))
+    except (urllib.error.URLError, ValueError):
+        return False
+
+
+def envoyer_paquets(table, libelle, fichier, lignes, taille=20000, forcer=False):
+    """Référentiel trop gros pour un seul envoi : paquets mis de côté par le serveur, qui met la table à jour par
+    différence au dernier (la version précédente reste consultable pendant ce temps). Une version déjà importée n'est
+    pas renvoyée, sauf `forcer`."""
     import datetime
     version = f"{os.path.basename(fichier)} du {datetime.date.fromtimestamp(os.path.getmtime(fichier)).strftime('%d/%m/%Y')}"
+    if not forcer and deja_importe(table, version):
+        print(f"  déjà à jour  {libelle} : {version}")
+        return
 
     def poster(etape, paquet):
         corps = json.dumps({"table": table, "etape": etape, "libelle": libelle, "version": version,
@@ -168,8 +221,9 @@ def envoyer_paquets(table, libelle, fichier, lignes, taille=20000):
                     print(f"  … {libelle} : {n} lignes envoyées")
         if etape == "debut":
             poster("debut", [])
-        poster("fin", paquet)
-        print(f"  ok  {libelle} : {n + len(paquet)} lignes lues")
+        bilan = next((i for i in poster("fin", paquet) if i["source"] == table), {})
+        print(f"  ok  {libelle} : {n + len(paquet)} lignes lues, {bilan.get('lignes')} en base ; "
+              f"{bilan.get('ajoutees')} ajoutées, {bilan.get('modifiees')} modifiées, {bilan.get('retirees')} retirées")
     except urllib.error.HTTPError as e:
         print(f"  ÉCHEC {libelle} : {e.read().decode()[:300]}")
 
@@ -408,7 +462,7 @@ def booleen(v):
     return None if v is None else bool(v)
 
 
-def eudamed(d):
+def eudamed(d, forcer=False):
     """Dispositifs médicaux d'EUDAMED (fichier JSON Lines compressé, une ligne par IUD-ID) : nom commercial, désignation,
     modèle, référence et nom du fabricant, SRN, classe, législation, code EMDN, stérilité, implantable, réutilisable,
     statut sur le marché, IUD-ID de l'unité d'utilisation et des conditionnements. Les dispositifs « non destinés au
@@ -441,7 +495,7 @@ def eudamed(d):
                        "statut": listes["DEVICE_STATUS_TYPE_ID"].get(x.get("DEVICE_STATUS_TYPE_ID")),
                        "sur_le_marche": x.get("DEVICE_STATUS_TYPE_ID") != -12,
                        "unite_utilisation": propre(x.get("UNIT_OF_USE_DI")), "conditionnements": paquets or None}
-    envoyer_paquets("ref_eudamed", "Dispositifs médicaux (EUDAMED, Commission européenne)", f, lignes())
+    envoyer_paquets("ref_eudamed", "Dispositifs médicaux (EUDAMED, Commission européenne)", f, lignes(), forcer=forcer)
 
 
 def est_utf8(b):
@@ -460,9 +514,13 @@ if __name__ == "__main__":
     if not args:
         sys.exit(__doc__)
     seulement = next((a.split("=", 1)[1].split(",") for a in args if a.startswith("--seulement=")), None)
+    options = {a for a in args if a.startswith("--")}
     args = [a for a in args if not a.startswith("--")]
     dossier = args[0]
+    if "--telecharger" in options and (not seulement or "eudamed" in seulement):
+        os.makedirs(dossier, exist_ok=True)
+        telecharger_eudamed(dossier)
     print("Import des référentiels officiels depuis", dossier)
     for etape in (atc, lpp, ucd, cip, generiques, compositions, eudamed):
         if not seulement or etape.__name__ in seulement:
-            etape(dossier)
+            etape(dossier, forcer=True) if etape is eudamed and "--forcer" in options else etape(dossier)

@@ -1341,6 +1341,7 @@ async function pageFiche(id, valeursInitiales = {}) {
   }
   if (e.nom === "article" && ligne) {
     completerAtc(ligne);
+    completerEudamed(ligne);
     if (!etat.lectureSeule) {
       $("#ca-modifier")?.addEventListener("click", () => passerEnSaisie());
       $("#carte-article")?.addEventListener("dblclick", () => passerEnSaisie());

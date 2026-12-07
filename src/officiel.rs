@@ -25,8 +25,8 @@ fn texte(params: &HashMap<String, String>, cle: &str) -> Option<String> {
 /// remplace tout le contenu de la table par les lignes (colonnes de même nom), et note la version.
 ///
 /// Un référentiel trop gros pour un seul envoi (EUDAMED : plusieurs millions de dispositifs) arrive par paquets :
-/// `"etape": "debut"` puis `"suite"` les mettent de côté, `"fin"` (avec ou sans lignes) remplace d'un coup la table
-/// par tout ce qui a été reçu : jusque-là, l'ancienne version reste consultable.
+/// `"etape": "debut"` puis `"suite"` les mettent de côté, `"fin"` (avec ou sans lignes) met la table à jour par différence
+/// avec tout ce qui a été reçu : la version précédente reste consultable pendant ce temps.
 pub async fn importer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
     let table = corps["table"].as_str().unwrap_or_default();
     if !TABLES.contains(&table) {
@@ -65,7 +65,8 @@ pub async fn importer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
     tx.execute(
         "insert into ref_import (source, libelle, version, fichier, lignes) values ($1, $2, $3, $4, $5)
          on conflict (source) do update set libelle = excluded.libelle, version = excluded.version,
-            fichier = excluded.fichier, lignes = excluded.lignes, importe_le = now()",
+            fichier = excluded.fichier, lignes = excluded.lignes, ajoutees = null, modifiees = null, retirees = null,
+            importe_le = now()",
         &[&table, &libelle, &version, &fichier, &lignes],
     )
     .await?;
@@ -84,7 +85,9 @@ async fn colonnes(c: &impl deadpool_postgres::GenericClient, table: &str) -> Res
     .get(0))
 }
 
-/// Import par paquets : table de côté `_import_{table}`, versée d'un coup dans le référentiel à l'étape « fin ».
+/// Import par paquets : table de côté `_import_{table}`, comparée au référentiel à l'étape « fin ». Seules les lignes
+/// nouvelles, changées ou disparues du fichier sont écrites, sans bloquer la lecture ; une table qui suit ses changements
+/// (`ajoute_le`, `modifie_le`) les date, sauf au premier chargement. Le bilan est noté dans `ref_import`.
 async fn importer_par_paquets(etat: Arc<Etat>, table: &str, etape: &str, corps: &Value) -> Result<Response, Erreur> {
     let attente = format!("_import_{table}");
     let mut c = etat.pool.get().await?;
@@ -115,31 +118,98 @@ async fn importer_par_paquets(etat: Arc<Etat>, table: &str, etape: &str, corps: 
     let libelle = corps["libelle"].as_str().unwrap_or(table).to_string();
     let version = corps["version"].as_str().map(str::to_string);
     let fichier = corps["fichier"].as_str().map(str::to_string);
-    let tx = c.transaction().await?;
-    let n: i64 = tx.query_one(&format!("select count(*) from {attente}"), &[]).await?.get(0);
+    let n: i64 = c.query_one(&format!("select count(*) from {attente}"), &[]).await?.get(0);
     if n == 0 {
         return Err(Erreur(StatusCode::BAD_REQUEST, "Aucune ligne à importer".into()));
     }
+    // Clé du référentiel (sa clé primaire) et colonnes comparées (toutes les autres, hors dates de suivi).
+    let cle: String = c
+        .query_one(
+            "select string_agg(quote_ident(a.attname), ', ' order by array_position(i.indkey::int2[], a.attnum))
+               from pg_index i join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey::int2[])
+              where i.indrelid = $1::text::regclass and i.indisprimary",
+            &[&table],
+        )
+        .await?
+        .get(0);
+    let donnees: Vec<String> = c
+        .query_one(
+            "select coalesce(array_agg(quote_ident(column_name) order by ordinal_position), '{}') from information_schema.columns
+              where table_schema = current_schema() and table_name = $1 and is_generated = 'NEVER'
+                and column_name not in ('ajoute_le', 'modifie_le')
+                and column_name <> all (string_to_array(replace($2, '\"', ''), ', '))",
+            &[&table, &cle],
+        )
+        .await?
+        .get(0);
+    let suivi: bool = c
+        .query_one(
+            "select exists (select from information_schema.columns
+                             where table_schema = current_schema() and table_name = $1 and column_name = 'ajoute_le')",
+            &[&table],
+        )
+        .await?
+        .get(0);
+    let liste = donnees.join(", ");
+    let de = |p: &str| donnees.iter().map(|x| format!("{p}.{x}")).collect::<Vec<_>>().join(", ");
+    let premier = cle.split(", ").next().unwrap_or_default().to_string();
     // Une même clé reçue deux fois : la première selon l'ordre de préférence est gardée. EUDAMED déclare parfois un
     // dispositif sous la directive puis sous le règlement : la déclaration au règlement (MDR, IVDR) l'emporte.
     let preference = match table {
-        "ref_eudamed" => "order by sur_le_marche desc, legislation ~ '^(MDR|IVDR)' desc",
+        "ref_eudamed" => ", sur_le_marche desc, legislation ~ '^(MDR|IVDR)' desc",
         _ => "",
     };
-    tx.batch_execute(&format!(
-        "truncate {table}; insert into {table} ({cols}) select {cols} from {attente} {preference} on conflict do nothing;
-         drop table {attente}"
+    // Différence calculée à côté, sans toucher au référentiel : les lignes nouvelles ou changées.
+    let (neuf, diff) = (format!("_neuf_{table}"), format!("_diff_{table}"));
+    c.batch_execute(&format!(
+        "drop table if exists {neuf}; drop table if exists {diff};
+         create unlogged table {neuf} as select distinct on ({cle}) {cle}, {liste} from {attente} order by {cle}{preference};
+         drop table {attente};
+         create unlogged table {diff} as
+           select n.*, t.{premier} is null as nouveau from {neuf} n left join {table} t using ({cle})
+            where t.{premier} is null or row({t}) is distinct from row({n})",
+        t = de("t"),
+        n = de("n"),
     ))
     .await?;
-    let n: i64 = tx.query_one(&format!("select count(*) from {table}"), &[]).await?.get(0);
+    let avant: i64 = c.query_one(&format!("select count(*) from {table}"), &[]).await?.get(0);
+    let total: i64 = c.query_one(&format!("select count(*) from {neuf}"), &[]).await?.get(0);
+    // Mise à jour (et non premier chargement) : les dispositifs nouveaux ou changés sont datés.
+    let mise_a_jour = suivi && avant * 2 >= total;
+    let dates = if suivi {
+        format!(
+            ", case when {mise_a_jour} and nouveau then current_date end, case when {mise_a_jour} and not nouveau then current_date end"
+        )
+    } else {
+        String::new()
+    };
+    let (cols_dates, maj_dates) = if suivi { (", ajoute_le, modifie_le", ", modifie_le = excluded.modifie_le") } else { ("", "") };
+    let maj = donnees.iter().map(|x| format!("{x} = excluded.{x}")).collect::<Vec<_>>().join(", ");
+    // Seules les lignes touchées sont écrites, verrouillées une à une : la lecture du référentiel continue pendant ce temps.
+    let tx = c.transaction().await?;
+    let retirees = tx
+        .execute(&format!("delete from {table} t where not exists (select from {neuf} n where ({n}) = ({t}))",
+            n = cle.split(", ").map(|x| format!("n.{x}")).collect::<Vec<_>>().join(", "),
+            t = cle.split(", ").map(|x| format!("t.{x}")).collect::<Vec<_>>().join(", ")), &[])
+        .await? as i32;
+    let ajoutees: i64 = tx.query_one(&format!("select count(*) from {diff} where nouveau"), &[]).await?.get(0);
+    let modifiees: i64 = tx.query_one(&format!("select count(*) from {diff} where not nouveau"), &[]).await?.get(0);
+    tx.batch_execute(&format!(
+        "insert into {table} ({cle}, {liste}{cols_dates}) select {cle}, {liste}{dates} from {diff}
+         on conflict ({cle}) do update set {maj}{maj_dates}"
+    ))
+    .await?;
     tx.execute(
-        "insert into ref_import (source, libelle, version, fichier, lignes) values ($1, $2, $3, $4, $5)
-         on conflict (source) do update set libelle = excluded.libelle, version = excluded.version,
-            fichier = excluded.fichier, lignes = excluded.lignes, importe_le = now()",
-        &[&table, &libelle, &version, &fichier, &(n as i32)],
+        "insert into ref_import (source, libelle, version, fichier, lignes, ajoutees, modifiees, retirees)
+         values ($1, $2, $3, $4, $5, $6, $7, $8)
+         on conflict (source) do update set libelle = excluded.libelle, version = excluded.version, fichier = excluded.fichier,
+            lignes = excluded.lignes, ajoutees = excluded.ajoutees, modifiees = excluded.modifiees,
+            retirees = excluded.retirees, importe_le = now()",
+        &[&table, &libelle, &version, &fichier, &(total as i32), &(ajoutees as i32), &(modifiees as i32), &retirees],
     )
     .await?;
     tx.commit().await?;
+    c.batch_execute(&format!("drop table {neuf}; drop table {diff}")).await?;
     imports(State(etat)).await
 }
 

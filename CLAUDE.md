@@ -70,7 +70,7 @@ référentiels officiels dans [README.md](README.md).
 | `src/registre.rs` | Registre des stupéfiants, déduit des mouvements |
 | `src/evolution.rs` | Évolution du stock (quantités et valeur au PUMP de chaque date) et du PUMP (`mouvement.pump_apres`), déduite des mouvements |
 | `src/rapports.rs` | Rappel de lot, cessions, vue du stock |
-| `src/officiel.rs` | Référentiels officiels (ATC, LPP, UCD, CIP, génériques, composition, EUDAMED ; import par paquets), recherche, équivalents BDPM, vue unifiée des codes, sociétés |
+| `src/officiel.rs` | Référentiels officiels (ATC, LPP, UCD, CIP, génériques, composition, EUDAMED ; import par paquets, mis à jour par différence), recherche, équivalents BDPM, vue unifiée des codes, sociétés |
 | `src/referentiels.rs` | Catalogues des centrales, comparaison et reprise champ par champ |
 | `src/gs1.rs` | Lecture d'un code scanné : GS1 (parenthèses ou brut), HIBC, simple ; clé de contrôle |
 | `src/en_ligne.rs` | Identification d'un code (BDPM, EUDAMED, puis GUDID et Open Facts en ligne), répertoire des entreprises ; réponses gardées dans `ref_en_ligne` |

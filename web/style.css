@@ -1368,3 +1368,9 @@ body.nav-repliee .nav-poignee { display: none; }
 .eq-boite.deja { font-size: 11.5px; color: var(--fg-pale); white-space: nowrap; }
 button.eq-boite.attention { border-color: #d9a441; background: var(--attention-fond); }
 .eq-vide { margin: 8px 2px 0; }
+/* Mise à jour d'après EUDAMED : champs qui diffèrent, à cocher. */
+.maj-eudamed { width: 100%; border-collapse: collapse; margin: 8px 0 12px; font-size: 13px; }
+.maj-eudamed th { text-align: left; font-weight: 600; color: var(--fg-doux); font-size: 12px; padding: 3px 6px; }
+.maj-eudamed td { padding: 4px 6px; border-top: 1px solid var(--trait); vertical-align: baseline; }
+#ca-eudamed > span { display: block; }
+#ca-eudamed > span + span { margin-top: 3px; }

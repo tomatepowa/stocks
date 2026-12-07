@@ -68,13 +68,17 @@ Mise à jour : déposer les fichiers téléchargés dans un dossier, puis
 
     python -I outils/import_officiel.py DOSSIER
 
-EUDAMED se télécharge ainsi (un téléchargement interrompu reprend où il s'était arrêté), puis s'importe seul :
+EUDAMED se télécharge et s'importe d'une seule commande, à planifier chaque semaine (tâche planifiée Windows, cron) :
 
-    curl -C - -o eudamed-udi-full.json.gz "https://api.datalake.sante.service.ec.europa.eu/eudamed-udi-full/?format=json&api-version=v1.0"
-    python -I outils/import_officiel.py DOSSIER --seulement=eudamed
+    python -I outils/import_officiel.py DOSSIER --seulement=eudamed --telecharger
 
-Chaque référentiel est remplacé en entier ; le back-office affiche la version importée. EUDAMED arrive par paquets :
-l'ancienne version reste consultable jusqu'au dernier. Les anciens
+Le fichier n'est téléchargé que s'il a changé (ETag gardé à côté), et une version déjà importée n'est pas renvoyée
+(`--forcer` pour la renvoyer). EUDAMED est mis à jour **par différence** : seuls les dispositifs ajoutés, modifiés ou
+disparus du fichier sont écrits, sans bloquer la lecture ; chaque dispositif garde la date où il est apparu ou a changé, et
+l'import note son bilan (ajoutés, modifiés, retirés). La Commission ne publie pas de fichier des seules différences, et son
+API ne retrouve pas un dispositif par son code : le fichier complet reste la source.
+
+Les autres référentiels sont remplacés en entier ; le back-office affiche la version importée. Les anciens
 `.xls` de l'ATIH sont convertis par LibreOffice s'il est installé. Réutilisation : citer la source
 et la date de mise à jour (BDPM), licence ODbL (données de l'Assurance Maladie).
 

@@ -99,6 +99,8 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ COD01 Code scanné identifié par la BDPM et EUDAMED : DataMatrix (lot, péremption), code d'un conditionnement, GTIN-13,
   CIP, clé fausse, dispositif retiré du marché ; recherche EUDAMED ; dispositif du code-barres d'un produit ; import par
   paquets, la déclaration au règlement l'emportant sur celle à la directive.
+- ✅ COD02 EUDAMED mis à jour par différence : seuls les dispositifs ajoutés, modifiés ou disparus sont écrits, datés
+  (nouveau le…, modifié le…) et comptés dans le bilan de l'import ; rien d'écrit quand rien n'a changé.
 
 ## Tarifs : PRX
 
