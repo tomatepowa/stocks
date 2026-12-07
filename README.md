@@ -53,7 +53,7 @@ Pas encore d'authentification : le journal enregistre « poste local » comme au
 
 ## Référentiels officiels
 
-ATC, LPP, UCD et CIP sont importés des sources publiques, jamais saisis :
+ATC, LPP, UCD, CIP et dispositifs médicaux d'EUDAMED sont importés des sources publiques, jamais saisis :
 
 | Référentiel | Source | Fichiers |
 |---|---|---|
@@ -62,11 +62,34 @@ ATC, LPP, UCD et CIP sont importés des sources publiques, jamais saisis :
 | LPP, tarifs, liste en sus | Assurance Maladie (data.gouv.fr), ATIH | `lpp-dbf-*.zip`, `arborescencecodelpp.xlsx`, `Historique liste LPP en sus MMAAAA.xls` |
 | Classification ATC | Open Medic, Assurance Maladie | `NB_AAAA_atc1.CSV.gz` à `NB_AAAA_atc5.CSV.gz` |
 | Répertoire des génériques, composition des spécialités | BDPM de l'ANSM | `CIS_GENER_bdpm.txt`, `CIS_COMPO_bdpm.txt` |
+| Dispositifs médicaux (IUD-ID, fabricant, classe, EMDN, conditionnements) | EUDAMED, Commission européenne (fichier complet refait chaque jour, plus de 1,8 Go) | `eudamed-udi-full.json.gz` |
 
 Mise à jour : déposer les fichiers téléchargés dans un dossier, puis
 
     python -I outils/import_officiel.py DOSSIER
 
-Chaque référentiel est remplacé en entier ; le back-office affiche la version importée. Les anciens
+EUDAMED se télécharge ainsi (un téléchargement interrompu reprend où il s'était arrêté), puis s'importe seul :
+
+    curl -C - -o eudamed-udi-full.json.gz "https://api.datalake.sante.service.ec.europa.eu/eudamed-udi-full/?format=json&api-version=v1.0"
+    python -I outils/import_officiel.py DOSSIER --seulement=eudamed
+
+Chaque référentiel est remplacé en entier ; le back-office affiche la version importée. EUDAMED arrive par paquets :
+l'ancienne version reste consultable jusqu'au dernier. Les anciens
 `.xls` de l'ATIH sont convertis par LibreOffice s'il est installé. Réutilisation : citer la source
 et la date de mise à jour (BDPM), licence ODbL (données de l'Assurance Maladie).
+
+### Identifier un code-barres, sources en ligne
+
+Un code scanné (DataMatrix GS1 avec lot et péremption, HIBC, EAN, CIP, IUD-ID de tout niveau de conditionnement)
+s'identifie sur la page Codes (et à la volée quand un scan ne trouve aucun article) : BDPM, EUDAMED, puis, s'ils ne le
+connaissent pas, sources en ligne (`GET /api/identifier?code=…`). Sources en ligne, réglables dans les Paramètres
+(« Sources en ligne » : activer, contact transmis, durée de conservation des réponses) :
+
+| Source | Sert à |
+|---|---|
+| GUDID (FDA) | dispositifs non trouvés dans EUDAMED, conditionnements et quantités |
+| Open Beauty Facts, Open Products Facts, Open Food Facts | hygiène, entretien, alimentaire de l'économat |
+| Répertoire des entreprises (INSEE) | SIRET et adresse du siège d'un fournisseur (bouton sur sa fiche) |
+
+Seuls le code ou le nom cherché quittent le serveur ; chaque réponse est gardée (`ref_en_ligne`). Le serveur passe par
+le proxy de `HTTPS_PROXY` et reconnaît les certificats installés sur le système.

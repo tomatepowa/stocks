@@ -1,5 +1,5 @@
 """Import des référentiels officiels dans le serveur : ATC, LPP (et son arborescence), UCD, CIP, répertoire des
-génériques et composition des spécialités.
+génériques, composition des spécialités et dispositifs médicaux d'EUDAMED.
 
 Usage : python -I outils/import_officiel.py DOSSIER [--api http://127.0.0.1:8090/api]
 
@@ -11,6 +11,10 @@ Le DOSSIER contient les fichiers tels que téléchargés (noms d'origine, une ve
   data.gouv (CNAM)       arborescencecodelpp.xlsx (arborescence de la LPP)
   ATIH                   ref_ucd_*.xlsx, ref_cip_*.xlsx (référentiels de l'enquête médicaments),
                          Historique liste UCD en sus *.xls, Historique liste LPP en sus *.xls
+  Commission européenne  eudamed-udi-full.json.gz (EUDAMED : tous les dispositifs médicaux, refait chaque jour,
+                         plus de 1,8 Go ; le téléchargement interrompu reprend où il s'était arrêté) :
+                         curl -C - -o eudamed-udi-full.json.gz "https://api.datalake.sante.service.ec.europa.eu/eudamed-udi-full/?format=json&api-version=v1.0"
+                         Seul EUDAMED : python -I outils/import_officiel.py DOSSIER --seulement=eudamed
 Les « .xls » (ancien format Excel) sont convertis par LibreOffice s'il est installé.
 Chaque référentiel est remplacé en entier ; sa version (nom du fichier) est notée dans le serveur.
 """
@@ -136,6 +140,36 @@ def envoyer(table, libelle, fichiers, lignes):
     try:
         with urllib.request.urlopen(req, timeout=600):
             print(f"  ok  {libelle} : {len(lignes)} lignes")
+    except urllib.error.HTTPError as e:
+        print(f"  ÉCHEC {libelle} : {e.read().decode()[:300]}")
+
+
+def envoyer_paquets(table, libelle, fichier, lignes, taille=20000):
+    """Référentiel trop gros pour un seul envoi : paquets mis de côté par le serveur, qui remplace la table d'un coup
+    au dernier (l'ancienne version reste consultable jusque-là)."""
+    import datetime
+    version = f"{os.path.basename(fichier)} du {datetime.date.fromtimestamp(os.path.getmtime(fichier)).strftime('%d/%m/%Y')}"
+
+    def poster(etape, paquet):
+        corps = json.dumps({"table": table, "etape": etape, "libelle": libelle, "version": version,
+                            "fichier": os.path.basename(fichier), "lignes": paquet}).encode()
+        req = urllib.request.Request(f"{API}/officiel/import", data=corps, method="POST", headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=3600) as r:
+            return json.loads(r.read())
+    etape, paquet, n = "debut", [], 0
+    try:
+        for l in lignes:
+            paquet.append(l)
+            if len(paquet) >= taille:
+                poster(etape, paquet)
+                n += len(paquet)
+                etape, paquet = "suite", []
+                if n % 500000 < taille:
+                    print(f"  … {libelle} : {n} lignes envoyées")
+        if etape == "debut":
+            poster("debut", [])
+        poster("fin", paquet)
+        print(f"  ok  {libelle} : {n + len(paquet)} lignes lues")
     except urllib.error.HTTPError as e:
         print(f"  ÉCHEC {libelle} : {e.read().decode()[:300]}")
 
@@ -331,6 +365,85 @@ def compositions(d):
         envoyer("ref_composition", "Composition des spécialités (BDPM de l'ANSM)", [f], lignes)
 
 
+# Libellés français des listes d'EUDAMED (API publique, /eudamed/reference?CODE=…&LANGUAGE=fr), relus à chaque import
+# quand l'API répond ; ceux-ci servent sinon (relevés le 7 décembre 2026).
+EUDAMED_LISTES = {
+    "RISK_CLASS_ID": {-203: "Classe I", -204: "Classe IIa", -205: "Classe IIb", -10: "Classe III", -154: "AIMDD",
+                      -199: "Classe A", -200: "Classe B", -201: "Classe C", -202: "Classe D", -157: "IVD Généralités",
+                      -155: "IVD Annexe II Liste A", -156: "IVD Annexe II Liste B", -219: "Dispositifs IVD pour autodiagnostic"},
+    "DEVICE_STATUS_TYPE_ID": {-11: "Sur le marché de l'Union", -12: "Retiré du marché de l'UE", -790: "Non destiné au marché de l'UE"},
+    "APPLICABLE_LEGISLATION_ID": {-197: "MDR [Règlement (UE) 2017/745 relatif aux dispositifs médicaux]",
+                                  -198: "IVDR [Règlement (UE) 2017/746 relatif aux dispositifs médicaux de diagnostic in vitro]",
+                                  -54: "AIMDD (Directive 90/385/CEE - Dispositifs médicaux implantables actifs)",
+                                  -55: "IVDD (directive 98/79/CE relative aux dispositifs médicaux de diagnostic in vitro)",
+                                  -53: "MDD (Directive 93/42/CEE sur les dispositifs médicaux)", -3021: "Inconnu", -3020: "Aucun(e)"},
+}
+# Classe de risque EUDAMED → classe de DM de l'article (les implantables actifs de l'AIMDD sont en classe III au règlement).
+EUDAMED_CLASSE_DM = {-203: "I", -204: "IIa", -205: "IIb", -10: "III", -154: "III"}
+
+
+def eudamed_listes():
+    listes = {k: dict(v) for k, v in EUDAMED_LISTES.items()}
+    for code in listes:
+        try:
+            url = f"https://api.datalake.sante.service.ec.europa.eu/eudamed/reference?format=json&api-version=v1.0&CODE={code}&LANGUAGE=fr"
+            req = urllib.request.Request(url, headers={"Content-Type": "application/json", "User-Agent": "StocksPUI (import)"})
+            for x in json.loads(urllib.request.urlopen(req, timeout=30).read())["value"]:
+                listes[code][int(x["ID"])] = propre(x["VALUE"])
+        except Exception as e:  # noqa: BLE001 — pas de réseau : libellés gardés ci-dessus
+            print(f"  ! libellés EUDAMED {code} non relus ({type(e).__name__}) : ceux du script servent")
+            break
+    return listes
+
+
+def propre(s):
+    """Texte d'EUDAMED : espaces insécables et doubles espaces ramenés à une espace."""
+    if s is None:
+        return None
+    s = " ".join(str(s).replace("\u00a0", " ").replace("\u2019", "'").split())
+    return s or None
+
+
+def booleen(v):
+    return None if v is None else bool(v)
+
+
+def eudamed(d):
+    """Dispositifs médicaux d'EUDAMED (fichier JSON Lines compressé, une ligne par IUD-ID) : nom commercial, désignation,
+    modèle, référence et nom du fabricant, SRN, classe, législation, code EMDN, stérilité, implantable, réutilisable,
+    statut sur le marché, IUD-ID de l'unité d'utilisation et des conditionnements. Les dispositifs « non destinés au
+    marché de l'UE » sont laissés de côté."""
+    f = un(d, "eudamed-udi-full*.json.gz")
+    if not f:
+        return
+    listes = eudamed_listes()
+
+    def lignes():
+        with gzip.open(f, "rt", encoding="utf-8") as flux:
+            for texte in flux:
+                if not texte.strip():
+                    continue
+                x = json.loads(texte)
+                di = propre(x.get("PRIMARY_DI"))
+                if not di or x.get("DEVICE_STATUS_TYPE_ID") == -790:
+                    continue
+                paquets = [c for c in (propre(p) for p in (x.get("CONTAINER_PACKAGE_DIS") or "").split(",")) if c and c != di]
+                yield {"primary_di": di, "basic_udi": propre(x.get("BASIC_UDI")), "nom_commercial": propre(x.get("TRADE_NAME")),
+                       "designation": propre(x.get("DEVICE_NAME")), "modele": propre(x.get("DEVICE_MODEL")),
+                       "reference_fabricant": propre(x.get("REFERENCE")), "fabricant": propre(x.get("MF_NAME")),
+                       "srn": propre(x.get("MF_SRN")), "mandataire": propre(x.get("AR_NAME")),
+                       "classe": listes["RISK_CLASS_ID"].get(x.get("RISK_CLASS_ID")),
+                       "classe_dm": EUDAMED_CLASSE_DM.get(x.get("RISK_CLASS_ID")),
+                       "legislation": listes["APPLICABLE_LEGISLATION_ID"].get(x.get("APPLICABLE_LEGISLATION_ID")),
+                       "emdn": propre(x.get("NOMENCLATURE_CODE")), "sterile": booleen(x.get("STERILE")),
+                       "implantable": booleen(x.get("IMPLANTABLE")), "reutilisable": booleen(x.get("REUSABLE")),
+                       "latex": booleen(x.get("LATEX")), "actif": booleen(x.get("ACTIVE")),
+                       "statut": listes["DEVICE_STATUS_TYPE_ID"].get(x.get("DEVICE_STATUS_TYPE_ID")),
+                       "sur_le_marche": x.get("DEVICE_STATUS_TYPE_ID") != -12,
+                       "unite_utilisation": propre(x.get("UNIT_OF_USE_DI")), "conditionnements": paquets or None}
+    envoyer_paquets("ref_eudamed", "Dispositifs médicaux (EUDAMED, Commission européenne)", f, lignes())
+
+
 def est_utf8(b):
     try:
         b.decode("utf-8")
@@ -346,7 +459,10 @@ if __name__ == "__main__":
         args = [a for a in args if a != API]
     if not args:
         sys.exit(__doc__)
+    seulement = next((a.split("=", 1)[1].split(",") for a in args if a.startswith("--seulement=")), None)
+    args = [a for a in args if not a.startswith("--")]
     dossier = args[0]
     print("Import des référentiels officiels depuis", dossier)
-    for etape in (atc, lpp, ucd, cip, generiques, compositions):
-        etape(dossier)
+    for etape in (atc, lpp, ucd, cip, generiques, compositions, eudamed):
+        if not seulement or etape.__name__ in seulement:
+            etape(dossier)

@@ -1356,6 +1356,7 @@ async function pageFiche(id, valeursInitiales = {}) {
     await decorerChampsExternes();
   }
   if (e.nom === "article" || e.nom === "reference") decorerArticleOfficiel(form, ligne, e.nom);
+  if (e.nom === "fournisseur") decorerFournisseur(form);
   if (e.champs.some((c) => c.herite)) await decorerHeritage(form);
   if (!nouveau) {
     passerEnLecture();

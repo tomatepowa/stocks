@@ -5,7 +5,9 @@
 
 mod commandes;
 mod crud;
+mod en_ligne;
 mod evolution;
+mod gs1;
 mod officiel;
 mod rapports;
 mod reception;
@@ -55,6 +57,8 @@ struct Cli {
 
 pub struct Etat {
     pub pool: Pool,
+    /// Client HTTP des sources en ligne.
+    pub http: reqwest::Client,
 }
 
 /// Migrations, dans l'ordre ; une migration appliquée ne se modifie plus, on en ajoute une nouvelle.
@@ -63,6 +67,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("002_risque_medicament", include_str!("../migrations/002_risque_medicament.sql")),
     ("003_produit_dangereux", include_str!("../migrations/003_produit_dangereux.sql")),
     ("004_pump_historique", include_str!("../migrations/004_pump_historique.sql")),
+    ("005_eudamed_en_ligne", include_str!("../migrations/005_eudamed_en_ligne.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {
@@ -107,7 +112,7 @@ async fn main() -> Result<()> {
     let pool = Pool::builder(Manager::new(config, NoTls)).max_size(16).build()?;
     migrer(&pool).await?;
 
-    let etat = Arc::new(Etat { pool });
+    let etat = Arc::new(Etat { pool, http: en_ligne::client() });
     let app = Router::new()
         .route("/api/schema", get(crud::schema_json))
         .route("/api/parametres", get(crud::parametres).put(crud::modifier_parametres))
@@ -138,7 +143,7 @@ async fn main() -> Result<()> {
         .route("/api/officiel", get(officiel::imports))
         .route(
             "/api/officiel/import",
-            // Le référentiel CIP complet pèse quelques dizaines de Mo en JSON.
+            // Le référentiel CIP complet pèse quelques dizaines de Mo en JSON ; EUDAMED arrive par paquets.
             post(officiel::importer).layer(DefaultBodyLimit::max(200 * 1024 * 1024)),
         )
         .route("/api/officiel/article/{id}", get(officiel::article))
@@ -147,6 +152,8 @@ async fn main() -> Result<()> {
         .route("/api/officiel/recherche", get(officiel::rechercher))
         .route("/api/officiel/societes", get(officiel::societes))
         .route("/api/codes/trouver", get(officiel::trouver))
+        .route("/api/identifier", get(en_ligne::identifier))
+        .route("/api/en_ligne/entreprises", get(en_ligne::entreprises))
         .route("/api/codes_unifies", get(officiel::unifies))
         .route("/api/catalogue", get(referentiels::rechercher))
         .route("/api/catalogue/imports", get(referentiels::imports))

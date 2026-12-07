@@ -525,11 +525,16 @@ table.bo-roles tbody tr:hover td { background: none; }
 .officiel-corps > div { margin: 3px 0; line-height: 1.45; }
 .atc-niveau b { font-family: var(--mono); font-size: 11.5px; }
 .ro-resultats { max-height: 52vh; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; margin: 6px 0; }
-.ro-ligne { text-align: left; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 5px 8px; font-size: 12.5px; }
+.ro-ligne { text-align: left; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 5px 8px; font-size: 12.5px; height: auto; flex-shrink: 0; white-space: normal; }
 .ro-ligne .discret { flex-basis: 100%; font-size: 11.5px; }
 /* Vue unifiée des codes */
 .code-groupe { background: var(--fond); border: 1px solid #e6e1d8; border-radius: var(--rayon); padding: 6px 10px; margin: 8px 0; }
 .code-tete { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 12.5px; }
+.identite { font-size: 12.5px; display: grid; gap: 3px; }
+.identite > div > b:first-child { display: inline-block; min-width: 150px; color: var(--texte-doux, #555); font-weight: 600; }
+.identite-pied { display: flex; align-items: center; gap: 10px; margin-top: 4px; padding-top: 5px; border-top: 1px dashed #e6e1d8; }
+.vignette-produit { height: 28px; vertical-align: middle; margin-right: 6px; border-radius: 3px; }
+.champ .repertoire { margin-left: 6px; }
 /* Scan */
 .scan-barre { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 6px 10px; background: #f1f6ef; border: 1px dashed #9cc29a; border-radius: var(--rayon-petit); flex-wrap: wrap; }
 .scan-barre label { font-weight: 600; font-size: 13px; }

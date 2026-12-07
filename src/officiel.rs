@@ -8,13 +8,14 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::Json;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::crud::{json_brut, Erreur};
 use crate::Etat;
 
 /// Tables des référentiels officiels : seules celles-ci s'importent.
-const TABLES: &[&str] = &["ref_atc", "ref_lpp_arbo", "ref_lpp", "ref_ucd", "ref_cip", "ref_generique", "ref_composition"];
+const TABLES: &[&str] =
+    &["ref_atc", "ref_lpp_arbo", "ref_lpp", "ref_ucd", "ref_cip", "ref_generique", "ref_composition", "ref_eudamed"];
 
 fn texte(params: &HashMap<String, String>, cle: &str) -> Option<String> {
     params.get(cle).map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
@@ -22,10 +23,17 @@ fn texte(params: &HashMap<String, String>, cle: &str) -> Option<String> {
 
 /// `POST /api/officiel/import` `{"table", "libelle", "version", "fichier", "lignes": [...]}` :
 /// remplace tout le contenu de la table par les lignes (colonnes de même nom), et note la version.
+///
+/// Un référentiel trop gros pour un seul envoi (EUDAMED : plusieurs millions de dispositifs) arrive par paquets :
+/// `"etape": "debut"` puis `"suite"` les mettent de côté, `"fin"` (avec ou sans lignes) remplace d'un coup la table
+/// par tout ce qui a été reçu : jusque-là, l'ancienne version reste consultable.
 pub async fn importer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
     let table = corps["table"].as_str().unwrap_or_default();
     if !TABLES.contains(&table) {
         return Err(Erreur(StatusCode::BAD_REQUEST, format!("Référentiel inconnu : {table}")));
+    }
+    if let Some(etape) = corps["etape"].as_str() {
+        return importer_par_paquets(etat, table, etape, &corps).await;
     }
     let lignes = corps["lignes"].as_array().map(|l| l.len()).unwrap_or(0) as i32;
     if lignes == 0 {
@@ -39,14 +47,7 @@ pub async fn importer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
     let tx = c.transaction().await?;
     tx.batch_execute(&format!("delete from {table}")).await?;
     // Colonnes ordinaires seulement : les colonnes calculées (texte de recherche) se remplissent seules.
-    let colonnes: String = tx
-        .query_one(
-            "select string_agg(quote_ident(column_name), ', ' order by ordinal_position) from information_schema.columns
-              where table_schema = current_schema() and table_name = $1 and is_generated = 'NEVER'",
-            &[&table],
-        )
-        .await?
-        .get(0);
+    let colonnes = colonnes(&tx, table).await?;
     tx.execute(
         &format!("insert into {table} ({colonnes}) select {colonnes} from json_populate_recordset(null::{table}, $1::text::json)"),
         &[&json],
@@ -66,6 +67,76 @@ pub async fn importer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
          on conflict (source) do update set libelle = excluded.libelle, version = excluded.version,
             fichier = excluded.fichier, lignes = excluded.lignes, importe_le = now()",
         &[&table, &libelle, &version, &fichier, &lignes],
+    )
+    .await?;
+    tx.commit().await?;
+    imports(State(etat)).await
+}
+
+/// Colonnes ordinaires d'une table (les colonnes calculées se remplissent seules).
+async fn colonnes(c: &impl deadpool_postgres::GenericClient, table: &str) -> Result<String, Erreur> {
+    Ok(c.query_one(
+        "select string_agg(quote_ident(column_name), ', ' order by ordinal_position) from information_schema.columns
+          where table_schema = current_schema() and table_name = $1 and is_generated = 'NEVER'",
+        &[&table],
+    )
+    .await?
+    .get(0))
+}
+
+/// Import par paquets : table de côté `_import_{table}`, versée d'un coup dans le référentiel à l'étape « fin ».
+async fn importer_par_paquets(etat: Arc<Etat>, table: &str, etape: &str, corps: &Value) -> Result<Response, Erreur> {
+    let attente = format!("_import_{table}");
+    let mut c = etat.pool.get().await?;
+    let cols = colonnes(&c, table).await?;
+    if etape == "debut" {
+        c.batch_execute(&format!(
+            "drop table if exists {attente}; create unlogged table {attente} as select {cols} from {table} with no data"
+        ))
+        .await?;
+    } else if !["suite", "fin"].contains(&etape) {
+        return Err(Erreur(StatusCode::BAD_REQUEST, format!("Étape inconnue : {etape} (debut, suite ou fin)")));
+    }
+    let existe: bool = c.query_one("select to_regclass($1) is not null", &[&attente]).await?.get(0);
+    if !existe {
+        return Err(Erreur(StatusCode::CONFLICT, "Import par paquets non commencé (étape « debut » manquante)".into()));
+    }
+    if corps["lignes"].as_array().is_some_and(|l| !l.is_empty()) {
+        c.execute(
+            &format!("insert into {attente} ({cols}) select {cols} from json_populate_recordset(null::{attente}, $1::text::json)"),
+            &[&corps["lignes"].to_string()],
+        )
+        .await?;
+    }
+    if etape != "fin" {
+        let n: i64 = c.query_one(&format!("select count(*) from {attente}"), &[]).await?.get(0);
+        return Ok(json_brut(json!({"table": table, "recues": n}).to_string(), StatusCode::OK));
+    }
+    let libelle = corps["libelle"].as_str().unwrap_or(table).to_string();
+    let version = corps["version"].as_str().map(str::to_string);
+    let fichier = corps["fichier"].as_str().map(str::to_string);
+    let tx = c.transaction().await?;
+    let n: i64 = tx.query_one(&format!("select count(*) from {attente}"), &[]).await?.get(0);
+    if n == 0 {
+        return Err(Erreur(StatusCode::BAD_REQUEST, "Aucune ligne à importer".into()));
+    }
+    // Une même clé reçue deux fois : la première selon l'ordre de préférence est gardée. EUDAMED déclare parfois un
+    // dispositif sous la directive puis sous le règlement : la déclaration au règlement (MDR, IVDR) l'emporte.
+    let preference = match table {
+        "ref_eudamed" => "order by sur_le_marche desc, legislation ~ '^(MDR|IVDR)' desc",
+        _ => "",
+    };
+    tx.batch_execute(&format!(
+        "truncate {table}; insert into {table} ({cols}) select {cols} from {attente} {preference} on conflict do nothing;
+         drop table {attente}"
+    ))
+    .await?;
+    let n: i64 = tx.query_one(&format!("select count(*) from {table}"), &[]).await?.get(0);
+    tx.execute(
+        "insert into ref_import (source, libelle, version, fichier, lignes) values ($1, $2, $3, $4, $5)
+         on conflict (source) do update set libelle = excluded.libelle, version = excluded.version,
+            fichier = excluded.fichier, lignes = excluded.lignes, importe_le = now()",
+        &[&table, &libelle, &version, &fichier, &(n as i32)],
     )
     .await?;
     tx.commit().await?;
@@ -115,6 +186,11 @@ pub async fn reference(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Re
                 'cip', (select to_json(p) from ref_cip p where p.cip13 = a.cip13 or p.cip7 = a.cip7 limit 1),
                 'generique', (select json_build_object('groupe', g.groupe, 'libelle', g.libelle, 'type', g.type)
                                 from ref_generique g where g.cis = a.cis order by g.type limit 1),
+                -- Dispositif d'EUDAMED désigné par un code-barres de la référence (IUD-ID, GTIN d'un conditionnement).
+                'eudamed', (select to_jsonb(e) - 'cles' - 'recherche' || jsonb_build_object('code', b.valeur)
+                              from code_barre b join ref_eudamed e on e.cles @> array[cle_code('iud_id', b.valeur)]
+                             where b.reference_id = a.id and b.actif and b.type in ('gtin', 'iud_id')
+                             order by b.type = 'iud_id' desc, b.conditionnement_id nulls first limit 1),
                 'imports', (select json_object_agg(source, json_build_object('version', version, 'le', importe_le)) from ref_import)
              )::text
              from reference a where a.id = $1",
@@ -147,10 +223,19 @@ pub async fn rechercher(
                          where r.code like $1 || '%'
                             or not exists (select 1 from unnest(mots.a) m where position(m in r.recherche) = 0)
                          order by contient_mots(r.libelle, $1) desc, r.date_fin nulls first, r.en_sus desc, r.libelle limit 25",
+        // Dispositifs : IUD-ID (de tout niveau) ou référence du fabricant exacts, sinon les mots du nom, du modèle, du
+        // fabricant. Ceux qui sont sur le marché de l'Union d'abord.
+        Some("eudamed") => "select to_jsonb(r) - 'cles' - 'recherche' as j from ref_eudamed r, mots
+                             where r.cles @> array[cle_code('iud_id', $1)]
+                                or lower(r.reference_fabricant) = lower($1)
+                                or (cardinality(mots.a) > 0 and length($1) >= 3
+                                    and not exists (select 1 from unnest(mots.a) m where r.recherche not like '%' || m || '%'))
+                             order by r.cles @> array[cle_code('iud_id', $1)] desc, lower(r.reference_fabricant) = lower($1) desc,
+                                      r.sur_le_marche desc, r.nom_commercial, r.reference_fabricant limit 25",
         Some("atc") => "select to_json(r) as j from ref_atc r
                          where r.code ilike $1 || '%' or contient_mots(r.libelle, $1)
                          order by r.code limit 25",
-        _ => return Err(Erreur(StatusCode::BAD_REQUEST, "Type de référentiel : cip, ucd, lpp ou atc".into())),
+        _ => return Err(Erreur(StatusCode::BAD_REQUEST, "Type de référentiel : cip, ucd, lpp, atc ou eudamed".into())),
     };
     // 25 propositions par défaut (listes de choix) ; jusqu'à 500 pour les outils.
     let limite: i64 = params.get("limite").and_then(|v| v.parse().ok()).unwrap_or(25).clamp(1, 500);

@@ -9,6 +9,8 @@ anyhow = "1"
 axum = "0.8"
 clap = { version = "4", features = ["derive", "env"] }
 deadpool-postgres = "0.14"
+# Sources en ligne : TLS en Rust, certificats du système (autorité interne d'un établissement reconnue).
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json"] }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time"] }
 tokio-postgres = "0.7"

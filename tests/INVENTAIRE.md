@@ -94,6 +94,12 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ☐ CND05 Délivrance au niveau réglé, chez le produit sorti.
 - ⚠️ CND90 Pluriel des unités en -eau (« rouleaux »).
 
+## Codes et référentiels : COD
+
+- ✅ COD01 Code scanné identifié par la BDPM et EUDAMED : DataMatrix (lot, péremption), code d'un conditionnement, GTIN-13,
+  CIP, clé fausse, dispositif retiré du marché ; recherche EUDAMED ; dispositif du code-barres d'un produit ; import par
+  paquets, la déclaration au règlement l'emportant sur celle à la directive.
+
 ## Tarifs : PRX
 
 - ☐ PRX01 Un seul fournisseur principal par portée : en désigner un autre fait passer l'ancien au rang 2.

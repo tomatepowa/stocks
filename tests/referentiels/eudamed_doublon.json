@@ -1,0 +1,27 @@
+{
+ "explication": "Déclaration du même IUD-ID sous la directive (MDD), lue dans le fichier EUDAMED du 07/12/2026 : à l'import, celle au règlement (MDR) de ref_eudamed.json.gz l'emporte.",
+ "ligne": {
+  "actif": true,
+  "basic_udi": "B-04260502642993",
+  "classe": "Classe IIb",
+  "classe_dm": "IIb",
+  "conditionnements": null,
+  "designation": "PRS 500 F",
+  "emdn": "Z11039005",
+  "fabricant": "PROTEC X-ray Systems GmbH",
+  "implantable": false,
+  "latex": false,
+  "legislation": "MDD (Directive 93/42/CEE sur les dispositifs médicaux)",
+  "mandataire": null,
+  "modele": null,
+  "nom_commercial": "PRS 500 F",
+  "primary_di": "04260502642993",
+  "reference_fabricant": "7067-9-8050_V023",
+  "reutilisable": false,
+  "srn": "DE-MF-000048351",
+  "statut": "Sur le marché de l'Union",
+  "sterile": false,
+  "sur_le_marche": true,
+  "unite_utilisation": null
+ }
+}

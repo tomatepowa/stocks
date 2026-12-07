@@ -6,9 +6,10 @@ Contenu :
 - présentations (CIP) des spécialités choisies, et de toutes celles que la BDPM dit équivalentes (même groupe
   générique, ou mêmes substances, dosages et forme), avec leur composition, leurs groupes génériques et leurs UCD ;
 - toute la classification ATC et toute l'arborescence de la LPP (petites) ;
-- les codes LPP choisis.
+- les codes LPP choisis ;
+- quelques dispositifs d'EUDAMED (`EUDAMED`) : implantable, conditionnements, retirés du marché, déclaré deux fois.
 
-Usage : python -I -X utf8 outils/extrait_referentiels.py [conteneur de la base, défaut stocks-db-1]
+Usage : python -I -X utf8 outils/extrait_referentiels.py [conteneur de la base, défaut stocks-db-1] [--seulement=ref_eudamed,…]
 Écrit tests/referentiels/*.json.gz.
 """
 import gzip
@@ -21,7 +22,15 @@ RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE / "tests"))
 import produits  # noqa: E402
 
-CONTENEUR = sys.argv[1] if len(sys.argv) > 1 else "stocks-db-1"
+ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
+CONTENEUR = ARGS[0] if ARGS else "stocks-db-1"
+SEULEMENT = next((a.split("=", 1)[1].split(",") for a in sys.argv[1:] if a.startswith("--seulement=")), None)
+
+# Dispositifs d'EUDAMED (IUD-ID) : implant de classe III sous l'ancienne directive, pack dont le code lu est celui d'un
+# conditionnement, kit à deux conditionnements, implant américain, cathéter et set retirés du marché, compresses, et un
+# dispositif déclaré sous la directive puis sous le règlement.
+EUDAMED = ["05600434540209", "16931918130897", "04068225562884", "00887517294364", "08032248510456", "18000246054941",
+           "03666002003363", "04260502642993"]
 SORTIE = RACINE / "tests" / "referentiels"
 
 
@@ -62,17 +71,22 @@ TABLES = {
                       f"select * from ref_generique where groupe in (select groupe from ref_generique where cis in ({SPECIALITES}))"),
     "ref_composition": ("Composition des spécialités (BDPM de l'ANSM)",
                         f"select * from ref_composition where cis in ({SPECIALITES})"),
+    "ref_eudamed": ("Dispositifs médicaux (EUDAMED, Commission européenne)",
+                    f"select * from ref_eudamed where primary_di in ({liste(EUDAMED)})"),
 }
 
 if __name__ == "__main__":
     SORTIE.mkdir(parents=True, exist_ok=True)
     versions = {r["source"]: r for r in json.loads(sql("select coalesce(json_agg(r), '[]') from ref_import r"))}
     for table, (libelle, requete) in TABLES.items():
+        if SEULEMENT and table not in SEULEMENT:
+            continue
         # Colonnes calculées (texte de recherche) écartées : la base les recalcule.
         lignes = json.loads(sql(f"select coalesce(json_agg(t), '[]') from ({requete}) t"))
         for l in lignes:
             l.pop("recherche", None)
             l.pop("chapitres", None)
+            l.pop("cles", None)
         lignes.sort(key=lambda l: json.dumps(l, sort_keys=True, ensure_ascii=False))
         v = versions.get(table, {})
         corps = {"table": table, "libelle": libelle, "version": f"Extrait d'essai de {v.get('version') or '?'}",
@@ -82,6 +96,8 @@ if __name__ == "__main__":
         with open(SORTIE / f"{table}.json.gz", "wb") as brut, gzip.GzipFile(fileobj=brut, mode="wb", compresslevel=9, mtime=0) as f:
             f.write(texte)
         print(f"{table:16} {len(lignes):6} lignes")
+    if SEULEMENT:
+        sys.exit(0)
     # Vérification : chaque code choisi est bien dans l'extrait.
     trouves = {l["cip13"] for l in json.load(gzip.open(SORTIE / "ref_cip.json.gz", "rt", encoding="utf-8"))["lignes"]}
     manquants = [c for c in cips if c not in trouves] + [c for c in lpp if c not in {
