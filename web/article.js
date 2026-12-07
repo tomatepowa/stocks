@@ -57,7 +57,7 @@ async function sectionsArticle(a) {
     return `<tr data-lien="reference/${r.id}" class="${r.actif ? "" : "inactif"}"><td>${codeHtml(r.code)} ${esc(r.designation || a.designation)}${r.rang === 1 && r.actif ? ` <span class="badge petit">Retenue</span>` : ""}${r.actif ? "" : ` <span class="badge petit gris">Inactive</span>`}</td>
       <td>${esc(r.laboratoire || "")}${r.reference_fabricant ? ` <span class="discret">réf. ${esc(r.reference_fabricant)}</span>` : ""}</td>
       <td>${[codeOff("CIP", r.cip13), codeOff("UCD", r.ucd7), codeOff("LPP", r.lpp), codeOff("GTIN", r.gtin)].filter(Boolean).join(" · ")}</td>
-      <td class="num">${n ? pluriel(n, "prix") : `<span class="discret">aucun prix</span>`}</td><td class="num">${stockRef.has(r.id) ? nombre(stockRef.get(r.id)) : ""}</td></tr>`;
+      <td class="num">${n ? `${n} prix` : `<span class="discret">aucun prix</span>`}</td><td class="num">${stockRef.has(r.id) ? nombre(stockRef.get(r.id)) : ""}</td></tr>`;
   }).join("");
   const multi = a.references_multiples === null ? ((etat.natures || []).find((n) => n.code === a.nature) || {}).references_multiples !== false : a.references_multiples;
 
@@ -75,10 +75,10 @@ async function sectionsArticle(a) {
 
   // Unité de stock et conditionnements, chacun avec les codes-barres qu'il porte.
   const codesDe = (id) => codes.filter((c) => (c.conditionnement_id || null) === id).map((c) => `<a class="code-officiel${c.actif ? "" : " inactif"}" href="#code_barre/${c.id}">${esc(c.valeur)}</a>`).join(" · ");
-  const usage = (k) => [k.id === a.conditionnement_achat_id ? "achat" : "", k.id === a.conditionnement_delivrance_id ? "délivrance" : ""].filter(Boolean).join(" et ");
+  const usage = (k) => [k.id === a.conditionnement_achat_id ? "achat" : "", k.delivrance ? "délivrance" : ""].filter(Boolean).join(" et ");
   const lignesConds = `<tr><td><b>${esc(u)}</b> <span class="badge petit">Unité de stock</span></td><td class="num">1</td><td>${codesDe(null)}</td><td></td><td></td></tr>`
     + conds.sort((x, y) => y.actif - x.actif || x.quantite - y.quantite).map((k) => `<tr data-lien="conditionnement/${k.id}" class="${k.actif ? "" : "inactif"}"><td>${esc(k.libelle)}${k.origine === "bdpm" ? ` <span class="badge petit attention">à vérifier</span>` : ""}</td>
-      <td class="num">${nombre(k.quantite)}</td><td>${codesDe(k.id)}</td><td>${usage(k)}</td><td>${[esc(nomRef(k.reference_id)), avecCodes(k._l_fournisseur_id || "")].filter(Boolean).join(" · ")}</td></tr>`).join("");
+      <td class="num">${nombre(k.quantite)}</td><td>${codesDe(k.id)}</td><td>${usage(k)}</td><td>${esc(nomRef(k.reference_id))}</td></tr>`).join("");
 
   // Chaque établissement, puis ses magasins où l'article est en stock ou a un seuil.
   const etabs = new Map();
@@ -92,7 +92,7 @@ async function sectionsArticle(a) {
   for (const s of seuils) magasin(s).seuil = s;
   for (const s of stock) { const m = magasin(s); m.q += Number(s.quantite); m.lots.push(s); }
   const ici = (etat.lieu || {}).etablissement_id;
-  const locaux = ["designation_locale", "famille_id", "au_livret", "a_risque", "compte_comptable", "conditionnement_achat_id", "conditionnement_delivrance_id", "lot_entree", "lot_sortie", "serie_entree", "serie_sortie", "peremption_entree", "peremption_sortie"];
+  const locaux = ["designation_locale"];
   const lignesSites = [...etabs.values()].sort((x, y) => (y.id === ici) - (x.id === ici) || x.lib.localeCompare(y.lib)).map((e) => {
     const s = e.site, n = s ? locaux.filter((c) => s[c] !== null).length : 0, v = pump.find((p) => p.etablissement_id === e.id), total = [...e.magasins.values()].reduce((t, m) => t + m.q, 0);
     return `<tr class="sa-etab" ${s ? `data-lien="article_site/${s.id}"` : ""}><td><b>${avecCodes(e.lib)}</b>${s && s.code_local ? ` <span class="discret">code ${esc(s.code_local)}</span>` : ""}${n ? ` <span class="badge petit">${pluriel(n, "réglage")} propre${n > 1 ? "s" : ""}</span>` : ""}${s && !s.actif ? ` <span class="badge petit gris">Inactif</span>` : ""}</td>

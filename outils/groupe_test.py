@@ -476,16 +476,16 @@ def article_eco(ref, fam):
 
 
 # Conditionnements d'essai des DM et de l'économat, selon l'unité de stock : (forme, nombre, rang du
-# conditionnement contenu ou None pour l'unité de stock, propre au fournisseur principal). Le libellé est
-# composé par la base. Ex. : compresses en boîte de 10, en carton de 5 boîtes de 10 chez le fournisseur
-# principal, en sachet de 100 chez tous. Le premier est le conditionnement d'achat de l'article.
+# conditionnement contenu ou None pour l'unité de stock, délivré aux services). Le libellé est composé par la
+# base ; chaque boîte appartient au produit retenu de l'article. Ex. : compresses en boîte de 10 (délivrée aux
+# services), en carton de 5 boîtes de 10, en sachet de 100. ACHAT dit la boîte que vend le fournisseur.
 CONDITIONNEMENTS = {
-    "compresse": [("Boîte", 10, None, False), ("Carton", 5, 0, True), ("Sachet", 100, None, False)],
+    "compresse": [("Boîte", 10, None, True), ("Carton", 5, 0, False), ("Sachet", 100, None, False)],
     "seringue": [("Boîte", 100, None, False), ("Carton", 10, 0, False)],
     "aiguille": [("Boîte", 100, None, False), ("Carton", 20, 0, False)],
     "cathéter": [("Boîte", 50, None, False), ("Carton", 4, 0, False)],
     "sonde": [("Boîte", 10, None, False)],
-    "sachet": [("Boîte", 25, None, False), ("Carton", 12, 0, True)],
+    "sachet": [("Boîte", 25, None, True), ("Carton", 12, 0, False)],
     "boîte": [("Carton", 10, None, False)],
     "paire": [("Boîte", 50, None, False)],
 }
@@ -500,8 +500,8 @@ def forme(libelle):
     return _formes[libelle]
 
 
-def conditionner(a, fournisseur_id, contenu):
-    """Crée les conditionnements d'essai d'un article ; rend celui d'achat (ou None)."""
+def conditionner(a, contenu):
+    """Crée les conditionnements d'essai d'un article ; rend celui que vend le fournisseur (ou None)."""
     if contenu in ("med", "dmi"):
         return None  # médicaments : boîte déduite de la BDPM ; DMI : à l'unité
     if contenu.startswith("dm"):
@@ -509,13 +509,18 @@ def conditionner(a, fournisseur_id, contenu):
     else:
         liste = [("Carton", hasard.choice([6, 10, 12, 20, 50]), None, False)]
     crees = []
-    for nom, n, dans, propre in liste:
+    for nom, n, dans, delivre in liste:
         crees.append(creer("conditionnement", {"article_id": a["id"], "forme_id": forme(nom), "nombre": n,
                                                "contenu_id": crees[dans]["id"] if dans is not None else None,
-                                               "fournisseur_id": fournisseur_id if propre else None}))
-    achat = crees[ACHAT.get(a["unite_stock"], 0) if contenu.startswith("dm") else 0]
-    modifier("article", a["id"], {"conditionnement_achat_id": achat["id"]})
-    return achat["id"]
+                                               "delivrance": delivre}))
+    return crees[ACHAT.get(a["unite_stock"], 0) if contenu.startswith("dm") else 0]["id"]
+
+
+def boite_bdpm(reference_id):
+    """Boîte d'un produit déduite de la BDPM (None si la présentation ne se compte pas dans l'unité de stock)."""
+    with urllib.request.urlopen(f"{BASE}/e/conditionnement?reference_id={reference_id}&origine=bdpm&limit=1") as r:
+        l = json.loads(r.read().decode("utf-8"))
+    return l[0]["id"] if l else None
 
 
 def prix(a, contenu, f, tarifs):
@@ -527,16 +532,17 @@ def prix(a, contenu, f, tarifs):
     if contenu == "med":
         labo = f["par_nom"].get((r1.get("laboratoire") or "").upper()) or hasard.choice(f["labos"])
         p1 = round(plafond * hasard.uniform(0.85, 0.99), 2) if plafond else round(hasard.uniform(0.05, 40), 4)
-        creer("article_fournisseur", {"article_id": a["id"], "reference_id": r1["id"], "fournisseur_id": labo["id"], "rang": 1,
+        b1 = boite_bdpm(r1["id"])
+        creer("article_fournisseur", {"reference_id": r1["id"], "conditionnement_id": b1, "fournisseur_id": labo["id"], "rang": 1,
                                       "prix_unitaire_ht": p1, "taux_tva": 2.1})
         # Le grossiste revend un peu plus cher que le laboratoire.
-        creer("article_fournisseur", {"article_id": a["id"], "reference_id": r1["id"], "fournisseur_id": hasard.choice(f["grossistes"])["id"],
+        creer("article_fournisseur", {"reference_id": r1["id"], "conditionnement_id": b1, "fournisseur_id": hasard.choice(f["grossistes"])["id"],
                                       "rang": 2, "prix_unitaire_ht": round(p1 * hasard.uniform(1.0, 1.08), 4), "taux_tva": 2.1})
         # Deuxième référence : vendue par son laboratoire, un peu moins cher (le prochain marché ?).
         for r in refs[1:]:
             labo2 = f["par_nom"].get((r.get("laboratoire") or "").upper())
             if labo2:
-                creer("article_fournisseur", {"article_id": a["id"], "reference_id": r["id"], "fournisseur_id": labo2["id"], "rang": 2,
+                creer("article_fournisseur", {"reference_id": r["id"], "conditionnement_id": boite_bdpm(r["id"]), "fournisseur_id": labo2["id"], "rang": 2,
                                               "prix_unitaire_ht": round(p1 * hasard.uniform(0.85, 0.98), 4), "taux_tva": 2.1})
     elif contenu == "dmi":  # avant les DM : "dmi" commence aussi par "dm"
         creer("article_fournisseur", {"article_id": a["id"], "fournisseur_id": f["par_nom"][r1["laboratoire"].upper()]["id"],
@@ -545,12 +551,12 @@ def prix(a, contenu, f, tarifs):
     elif contenu.startswith("dm"):
         four = hasard.choice(f["dm"])["id"]
         creer("article_fournisseur", {"article_id": a["id"], "fournisseur_id": four, "rang": 1,
-                                      "conditionnement_id": conditionner(a, four, contenu),
+                                      "conditionnement_id": conditionner(a, contenu),
                                       "prix_unitaire_ht": round(hasard.uniform(0.02, 15), 4), "taux_tva": 20})
     else:
         four = hasard.choice(f["eco"])["id"]
         creer("article_fournisseur", {"article_id": a["id"], "fournisseur_id": four, "rang": 1,
-                                      "conditionnement_id": conditionner(a, four, contenu),
+                                      "conditionnement_id": conditionner(a, contenu),
                                       "prix_unitaire_ht": round(hasard.uniform(0.5, 60), 4), "taux_tva": 20})
 
 

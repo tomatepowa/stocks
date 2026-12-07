@@ -487,7 +487,7 @@ async function preparerLigneReception(form, tr, uniteVoulue, magasinFixe = false
   if (!article) { tr._prix = null; if (prixAuto(tr)) poserPrix(tr); unite.innerHTML = `<option value="stock">unité</option>`; return; }
   const magasin = magasinFixe || tr.dataset.magasinChoisi ? magasinLigne(form, tr) : await placerLigneReception(form, tr);
   const etab = magasin ? (await api(`/api/e/magasin/${magasin}`)).etablissement_id : null;
-  // Conditionnements de l'article : communs, ou propres au fournisseur du colis.
+  // Conditionnements des produits de l'article.
   const fournisseur = form.elements.fournisseur_id.value;
   const [a, lots, conds, tarifs] = await Promise.all([articleDuSite(article, etab), api(`/api/e/lot?article_id=${article}&limit=500`),
     api(`/api/e/conditionnement?article_id=${article}&actif=true&limit=50`),
@@ -496,9 +496,8 @@ async function preparerLigneReception(form, tr, uniteVoulue, magasinFixe = false
   const jour = aujourdhuiIso();
   const t = tarifs.filter((x) => (!etab || !x.etablissement_id || x.etablissement_id === etab) && (x.date_debut || "") <= jour && (x.date_fin || "9999") >= jour)
     .sort((x, y) => !x.etablissement_id - !y.etablissement_id || x.rang - y.rang || x.id - y.id)[0];
-  const four = fournisseur || (t ? String(t.fournisseur_id) : "");
   const us = a.unite_stock || "unité";
-  const utiles = conds.filter((k) => !k.fournisseur_id || String(k.fournisseur_id) === four).sort((x, y) => Number(y.quantite) - Number(x.quantite));
+  const utiles = [...conds].sort((x, y) => Number(y.quantite) - Number(x.quantite));
   // Unité de stock à part, en tête ; puis les conditionnements.
   unite.innerHTML = `<optgroup label="Unité de stock"><option value="stock" data-q="1">${esc(us)}</option></optgroup>`
     + (utiles.length ? `<optgroup label="Conditionnements">${utiles.map((k) => `<option value="${k.id}" data-q="${k.quantite}">${esc(k.libelle)} (× ${nf.format(Number(k.quantite))} ${esc(us)})</option>`).join("")}</optgroup>` : "");

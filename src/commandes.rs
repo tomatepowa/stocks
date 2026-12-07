@@ -84,7 +84,8 @@ pub async fn a_commander(
                    and ($3::bigint is null or exists (select 1 from offre o where o.article_id = a.id and o.fournisseur_id = $3)
                         or (a.id = any($7) and $4::text is null))
                    and ($4::text is null or concat_ws(' ', a.code, a.designation, a.dci,
-                        (select string_agg(concat_ws(' ', r.laboratoire, r.cip13, r.gtin), ' ') from reference r where r.article_id = a.id and r.actif),
+                        (select string_agg(concat_ws(' ', r.laboratoire, r.cip13), ' ') from reference r where r.article_id = a.id and r.actif),
+                        (select string_agg(b.valeur, ' ') from code_barre b where b.article_id = a.id and b.actif),
                         (select string_agg(o.reference_fournisseur, ' ') from offre o where o.article_id = a.id)) ilike '%' || $4 || '%')),
             -- Liste trop longue : ce qui est à commander passe d'abord.
             choisies as (select * from lignes where $5 or besoin > 0 or id = any($7)

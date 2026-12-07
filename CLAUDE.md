@@ -87,6 +87,7 @@ référentiels officiels dans [README.md](README.md).
 | `outils/seuils_test.py` | Seuils de stock d'essai (lancé par `groupe_test.py`) |
 | `outils/historique_test.sql` | Un an de mouvements d'essai, pour voir évoluer le stock |
 | `outils/essai_commandes.py` | Essai de bout en bout des commandes par l'API |
+| `outils/essai_article.py` | Essai des règles de l'article unifié (produit vierge, boîtes, prix, délivrance, livret) |
 | `outils/import_officiel.py` | Import des fichiers officiels téléchargés |
 
 ### Ajouter un champ ou une entité
@@ -133,27 +134,33 @@ référentiels officiels dans [README.md](README.md).
   À l'écran, seul le numéro du document existe : un mouvement est une ligne de sa réception ou de son bon (pas de fiche, pas de numéro MVT
   affiché), et toute saisie passe par « Réceptionner un colis » ou la préparation d'un bon.
 - **Références** : l'article est ce qu'on gère (stock, seuils, PUMP, livret : « Paracétamol 500 mg gélule ») ; une
-  référence (`reference`, PRD…) est le produit précis d'un fabricant (CIP, UCD, LPP, GTIN, laboratoire). Plusieurs références
+  référence (`reference`, PRD…) est le produit précis d'un fabricant (CIP, UCD, LPP, laboratoire). Plusieurs références
   interchangeables partagent un article ; une référence n'appartient qu'à un article (codes uniques dans le référentiel).
-  Conditionnements, codes-barres, prix, lignes de commande, lots et mouvements désignent leur référence (déduite du code lu,
-  du lot, de la commande ou du prix). Une seule si `references_multiples` (article, sinon type : non pour les DMI) l'exige,
+  **Un seul parent par table** : tout article a au moins une référence (créée vierge avec lui ; le premier produit précis
+  ajouté la remplace tant qu'elle n'a servi à rien) ; conditionnements, codes-barres et prix appartiennent à une référence,
+  leur `article_id` est déduit par la base (`deduire_article`). Lignes de commande, lots et mouvements désignent leur
+  référence (déduite du code lu, du lot, de la commande ou du prix). Une seule si `references_multiples` (article, sinon type : non pour les DMI) l'exige,
   une seule UCD pour un médicament en sus ; une unité différente ou un produit que la BDPM ne dit pas équivalent (répertoire
   des génériques, composition et forme : `equivalence_cis`) se confirment (« À confirmer : », `_confirme`).
 - **Lots** : une seule péremption par lot ; en sortie, on choisit parmi les lots disponibles et la
   péremption se remplit. Traçabilité (lot, série, péremption) obligatoire ou non selon le type de produit,
   en entrée et en sortie ; obligatoire pour les DMI.
 - **Unités** : une seule unité de stock par article (stock, PUMP, cessions, registre), figée après le premier
-  mouvement ou la première commande. Les **conditionnements** (table `conditionnement` : contenu en unités de stock, commun ou propre
-  à un fournisseur) changent tant qu'ils ne sont pas commandés (ensuite : en créer un autre et désactiver l'ancien) ; chaque mouvement saisi en conditionnements fige leur contenu
+  mouvement ou la première commande. Les **conditionnements** (table `conditionnement` : boîte d'une référence, contenu en unités
+  de stock ; au plus une cochée `delivrance` par référence) changent tant qu'ils ne sont pas commandés (ensuite : en créer un autre et désactiver l'ancien) ; chaque mouvement saisi en conditionnements fige leur contenu
   (`contenance`). Un conditionnement se décrit (forme paramétrable `forme_conditionnement`, nombre, contenu :
   unité de stock ou autre conditionnement) ; libellé et unités contenues sont calculés par la base.
   Les listes de choix de conditionnements permettent d'en créer un à la volée (`CREATION_VOLEE`). Boîte des médicaments déduite de la présentation BDPM du CIP (origine « bdpm », à vérifier),
-  jamais imposée.
+  jamais imposée. Boîte d'achat : celle du prix (du fournisseur, sinon le principal) ; de délivrance : celle cochée
+  (`conditionnement_defaut`).
 - **Valorisation** : PUMP par propriétaire du stock (établissement ou PUI centrale), avec verrous
   `pg_advisory_xact_lock`. Cessions valorisées au PUMP de celui qui cède.
 - **Organisation** : entité juridique → établissement → pôle (facultatif) → service → UF ; PUI (une par
   établissement ou centrale pour plusieurs) → magasins → emplacements (facultatifs). Un article
-  (référentiel partagé ou propre à un établissement) se décline en article-site. Toujours afficher les
+  (référentiel partagé ou propre à un établissement) se décline en article-site, qui ne porte que livret, code et libellé
+  locaux : traçabilité, conditionnements, famille et compte valent pour tout le groupe (un site qui gère autrement a son
+  propre article). Compte comptable : article, sinon famille, transcodé par entité juridique (`compte_entite`,
+  `compte_comptable(article, établissement)`). Toujours afficher les
   filiations (à quel établissement, quelle PUI appartient l'objet), au besoin en grisé.
 - **Types de produits** (médicament, DM, DMI, économat…) : table `nature`, paramétrable dans le
   back-office, jamais codés en dur. Côté schéma, les conditions passent par `@medicament`, `@dm`,

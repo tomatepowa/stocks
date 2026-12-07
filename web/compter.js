@@ -60,7 +60,7 @@ async function ajouterArticleCompte(form, id) {
   if (deja) return deja;
   const [conds, lots] = await Promise.all([api(`/api/e/conditionnement?article_id=${article.id}&actif=true`), api(`/api/e/lot?article_id=${article.id}&limit=500`)]);
   const g = document.createElement("tbody");
-  Object.assign(g, { _article: article, _lots: lots, _conds: conds.filter((k) => !k.fournisseur_id && Number(k.quantite) > 1) });
+  Object.assign(g, { _article: article, _lots: lots, _conds: conds.filter((k) => Number(k.quantite) > 1) });
   $(".ct-lignes", form).insertBefore(g, $(".ct-lignes tfoot", form));
   await chargerAttendus(form, g);
   return g;

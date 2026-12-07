@@ -1,4 +1,6 @@
-# Fiche article : modèle cible (étape 1, à valider)
+# Fiche article : modèle cible
+
+Étape 1 (modèle et maquette) validée ; étape 2 (base) faite : `migrations/004_article_unifie.sql`.
 
 Maquette de la page : http://127.0.0.1:8090/maquettes/article.html (données figées, deux exemples).
 
@@ -67,15 +69,18 @@ Trois blocs, chacun répond à une question, rien n'est affiché deux fois :
 4. **Établissements et magasins** : ceux qui ont du stock ou un seuil, en lignes ; les autres tiennent sur une ligne.
 5. Historique, risques par service, codes externes : menu « ⋯ ».
 
-## À trancher
+## Décisions
 
-1. **Réglages par établissement** : seulement livret, code et désignation locaux, actif, observations (proposé).
-2. **Compte comptable** : sur l'article ou la famille, pour tout le groupe. Si les entités juridiques ont des plans
-   comptables différents, ce sera une table de correspondance (famille × entité juridique) au moment de l'export Sage.
-3. **Livret** : par établissement seulement (chaque COMEDIMS décide) ; l'article n'a plus sa propre case.
+1. **Réglages par établissement** : seulement livret, code et libellé locaux, actif, observations. Une gestion
+   différente d'un site à l'autre passe par un article à part, dans le référentiel du site : moins d'erreurs au long cours.
+2. **Compte comptable** : article, sinon famille, pour tout le groupe ; **transcodage facultatif par entité juridique**
+   (`compte_entite` : compte du groupe → compte de l'entité). `compte_comptable(article, établissement)` donne le compte
+   retenu, pour l'export Sage.
+3. **Livret** : par établissement seulement (chaque COMEDIMS décide), au livret par défaut ; l'article n'a plus sa case.
+   Filtre « Au livret » de la liste : celui de l'établissement du lieu de travail.
 
 ## Étapes suivantes
 
-2. Base : regrouper dans `001_schema.sql`, triggers, `schema.rs`, `groupe_test.py`, scripts d'essai. Un commit.
+2. ~~Base~~ : faite en migration `004` (le regroupement dans `001_schema.sql` pourra se faire à part).
 3. Page article réécrite comme une page à part entière (`web/article.js`). Un commit.
 4. Écrans qui lisent ces tables : réception, commandes, tarifs, codes, préparation, dupliquer. Essai de chacun.

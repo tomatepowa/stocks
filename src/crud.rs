@@ -323,6 +323,10 @@ pub async fn lister(
                           where x.id in (t.magasin_source_id, t.magasin_destination_id))",
             ),
             // Commandes à livrer (« oui ») ou dont la livraison est en retard (« retard »).
+            // Articles au livret de l'établissement d'un lieu (pharmacie ou économat).
+            ("_livret_lieu", "article") => Some(
+                "au_livret(t.id, (select m.etablissement_id from magasin m where m.id = $::text::bigint))",
+            ),
             ("_attendue", "commande") => Some(
                 "(t.statut in ('validee', 'partielle') and ($::text <> 'retard' or t.livraison_prevue < current_date))",
             ),

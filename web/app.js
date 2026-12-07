@@ -854,7 +854,7 @@ const FUSIONS = {
   stock: { magasin_id: ["emplacement_id"], etablissement_id: ["proprietaire_id"], lot: ["numero_serie", "peremption"] },
   magasin: { etablissement_id: ["pui_id"], type: ["role"] },
   article: { referentiel_id: ["famille_id"], designation: ["dci", "references"], nature: ["liste"] },
-  reference: { designation: ["laboratoire", "reference_fabricant"], cip13: ["ucd13"], lpp: ["gtin"] },
+  reference: { designation: ["laboratoire", "reference_fabricant"], cip13: ["ucd13"] },
   article_fournisseur: { fournisseur_id: ["reference_fournisseur", "etablissement_id"] },
   article_magasin: { magasin_id: ["etablissement_id", "emplacement_principal_id"] },
   commande: { fournisseur_id: ["montant"], magasin_id: ["etablissement_id"], validee_le: ["livraison_prevue"] },
@@ -2122,18 +2122,19 @@ const IDENTITE = {
   famille: ["#689f38", "FAM", "Famille d'articles, commune au groupe ou propre à un référentiel."],
   article: ["#2e7d32", "ART", "Ce que l'on gère : stock, seuils, PUMP, livret, pour tous les établissements qui partagent son référentiel. Ses références sont les produits précis qui le composent."],
   reference: ["#3e7b8c", "PROD", "Produit précis d'un laboratoire ou d'un fabricant (CIP, UCD, LPP, GTIN), rangé sous un article : plusieurs références interchangeables partagent son stock."],
-  article_site: ["#00897b", "SITE", "Un article référencé dans un établissement, avec ses réglages locaux."],
+  article_site: ["#00897b", "SITE", "Un article dans un établissement : livret, code et libellé locaux."],
   article_magasin: ["#00695c", "SEU", "Stock mini, stock maxi et point de commande d'un article dans un magasin, avec son emplacement habituel."],
   risque_service: ["#c62828", "RISQ", "Médicament à risque dans un service, en plus de la liste de la PUI."],
   article_code_externe: ["#00838f", "CODE", "Code d'un article chez une centrale ou une autre source."],
-  conditionnement: ["#558b2f", "COND", "Conditionnement d'un article (boîte, carton…) et son contenu en unités de stock, commun ou propre à un fournisseur."],
-  code_barre: ["#00796b", "CB", "Code-barres d'un article : GTIN ou EAN d'un conditionnement, IUD-ID d'un dispositif."],
+  conditionnement: ["#558b2f", "COND", "Boîte, carton… d'un produit, et son contenu en unités de stock."],
+  code_barre: ["#00796b", "CB", "Code-barres d'un produit : GTIN ou EAN d'une boîte ou de l'unité, IUD-ID d'un dispositif."],
   commande: ["#ef6c00", "CDE", "Commande à un fournisseur : en préparation, attendue, reçue en partie ou terminée."],
   bon: ["#9d174d", "BON", "Sortie, transfert, retour, destruction ou inventaire : un numéro et ses lignes."],
   reception: ["#c2410c", "REC", "Colis reçu d'un fournisseur : son bon de livraison, ses lots et les commandes servies."],
   commande_ligne: ["#f57c00", "LIGN", "Article commandé : quantité, reçu et reste à livrer."],
   fournisseur: ["#e65100", "FOUR", "Laboratoire, grossiste, fournisseur ou centrale d'achat."],
-  article_fournisseur: ["#b26a00", "PRIX", "Prix d'achat d'un article chez un fournisseur, pour le groupe ou un établissement."],
+  article_fournisseur: ["#b26a00", "PRIX", "Prix d'achat d'un produit chez un fournisseur, la boîte qu'il vend, pour le groupe ou un établissement."],
+  compte_entite: ["#455a64", "CPTE", "Compte du groupe remplacé par celui d'une entité juridique au plan comptable différent."],
   source_externe: ["#8e24aa", "SRC", "Centrale ou référentiel dont on importe les fiches produit."],
   stock: ["#6a1b9a", "STK", "Quantité en stock d'un article par magasin, emplacement et lot (calculée par les mouvements)."],
   mouvement: ["#ad1457", "HIST", "Tout ce qui est entré ou sorti, ligne par ligne. Une ligne ouvre sa réception ou son bon."],
@@ -2169,7 +2170,7 @@ async function titreLisible(e, l) {
     case "risque_service": return { titre: `${await article()} à risque en ${await nom("service", l.service_id)}` };
     case "conditionnement": return {
       titre: `${l.libelle} — ${await article()}`,
-      sous: [`${nf.format(Number(l.quantite))} × ${l.unite_stock || "unité de stock"}`, l.fournisseur_id ? `propre à ${await nom("fournisseur", l.fournisseur_id)}` : "commun à tous les fournisseurs",
+      sous: [`${nf.format(Number(l.quantite))} × ${l.unite_stock || "unité de stock"}`, l.delivrance ? "délivré aux services" : "",
         l.origine === "bdpm" ? "déduit de la BDPM, à vérifier" : ""].filter(Boolean).join(" · "),
     };
     case "article_code_externe": return { titre: `${await article()} chez ${await nom("source_externe", l.source_id)} : ${l.code_externe}` };
@@ -2249,9 +2250,9 @@ async function dessinerChaineUnites(form) {
   const conds = (await api(`/api/e/conditionnement?article_id=${etat.fiche.id}&actif=true&limit=50`).catch(() => []))
     .sort((a, b) => Number(b.quantite) - Number(a.quantite));
   if (form !== $("#formulaire") || $(".chaine-unites", bloc)) return;
-  const achat = el("conditionnement_achat_id").value, deliv = el("conditionnement_delivrance_id").value;
+  const achat = String(etat.fiche.conditionnement_achat_id || ""), deliv = String(etat.fiche.conditionnement_delivrance_id || "");
   const role = (k) => [String(k.id) === achat ? "achat" : "", String(k.id) === deliv ? "délivrance" : "",
-    k.fournisseur_id ? decouper(k._l_fournisseur_id || "")[1] || "fournisseur" : "", k.origine === "bdpm" ? "BDPM, à vérifier" : ""].filter(Boolean).join(" · ");
+    k.origine === "bdpm" ? "BDPM, à vérifier" : ""].filter(Boolean).join(" · ");
   // Le libellé dit déjà la composition (carton de 5 boîtes de 10 compresses) ; un conditionnement
   // d'autres conditionnements montre en plus son total en unités de stock.
   const maillon = (k) => {

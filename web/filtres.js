@@ -13,7 +13,7 @@ const RACCOURCIS_RECHERCHE = {
   article: {
     labo: "_labo", fabricant: "_labo", fou: "_fournisseur", fournisseur: "_fournisseur",
     fam: "famille_id", ref: "referentiel_id", type: "nature", atc: "^code_atc", dci: "%dci", forme: "%forme",
-    cip: "_code", ucd: "_code", lpp: "_code", gtin: "_code", code: "_code", classe: "classe_dm", livret: "au_livret",
+    cip: "_code", ucd: "_code", lpp: "_code", gtin: "_code", code: "_code", classe: "classe_dm",
   },
 };
 /** Clés montrées en exemple sous un champ vide. */
@@ -154,7 +154,7 @@ function filtresRapides(e) {
   if (e.champs.some((c) => c.col === "actif" && c.genre === "booleen")) r.push({ lib: "Actifs", col: "actif", val: "true", titre: "Seulement les fiches actives" });
   if (e.nom === "article") {
     if (etat.lieu) r.push({ lib: "En stock ici", col: "_en_stock_lieu", val: String(etat.lieu.id), titre: `En stock : ${etat.lieu.nom}` });
-    r.push({ lib: "Au livret", col: "au_livret", val: "true" });
+    if (etat.lieu) r.push({ lib: "Au livret", col: "_livret_lieu", val: String(etat.lieu.id), titre: "Au livret de l'établissement du lieu de travail" });
     r.push({ lib: "Stupéfiants", col: "liste", val: "stupefiant" });
   }
   // Fournisseur : choisi dans la recherche (« fou: » et ses propositions).

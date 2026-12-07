@@ -31,7 +31,7 @@ function bulle(contenu, titre, niveaux) {
  *  et son groupe générique. `nom` : « article » ou « reference ». */
 async function decorerArticleOfficiel(form, article, nom = "article") {
   const ref = nom === "reference";
-  const carte = $(`.champ[data-col="${ref ? "gtin" : "code_atc"}"]`, form)?.closest(".carte");
+  const carte = $(`.champ[data-col="${ref ? "observations" : "code_atc"}"]`, form)?.closest(".carte");
   if (!carte) return;
   $(".officiel", carte)?.remove();
   const titreBloc = $("legend", carte);

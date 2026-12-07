@@ -8,7 +8,7 @@
 "use strict";
 
 /** Champs propres à la fiche d'origine, jamais recopiés : identifiants officiels d'une présentation précise. */
-const NON_COPIES = { reference: ["cip13", "cip7", "ucd13", "ucd7", "gtin", "cis"] };
+const NON_COPIES = { reference: ["cip13", "cip7", "ucd13", "ucd7", "cis"] };
 /** Fiches de lien : on les duplique pour changer une seule chose, qui reste à choisir (sinon : doublon). */
 const CHAMP_A_CHANGER = { article_fournisseur: ["fournisseur_id", "l'autre fournisseur"], article_site: ["etablissement_id", "l'autre établissement"],
   article_magasin: ["magasin_id", "l'autre magasin"], risque_service: ["service_id", "l'autre service"], magasin_partage: ["etablissement_id", "l'autre établissement"],
@@ -108,6 +108,8 @@ async function recopierLies(nouvelle) {
         for (const c of l.autre.champs) {
           if (!copiable(l.autre, c) || x[c.col] === undefined) continue;
           const v = x[c.col];
+          // Produit de l'original non recopié : la base prend le produit retenu du nouvel article.
+          if (c.genre === "ref" && c.extra === "reference" && v && !(correspondances.get("reference") || new Map()).has(v)) continue;
           corps[c.col] = c.col === l.col ? nouvelle.id : c.genre === "ref" && correspondances.has(c.extra) && correspondances.get(c.extra).has(v) ? correspondances.get(c.extra).get(v) : v;
         }
         try { vus.set(x.id, (await api(`/api/e/${l.autre.nom}`, { method: "POST", body: JSON.stringify(corps) })).id); }
@@ -121,7 +123,7 @@ async function recopierLies(nouvelle) {
   const liens = {};
   for (const c of copie.e.champs) {
     const v = copie.source[c.col];
-    if (c.genre === "ref" && v && correspondances.has(c.extra) && correspondances.get(c.extra).has(v)) liens[c.col] = correspondances.get(c.extra).get(v);
+    if (c.genre === "ref" && !c.derive && !c.calcule && v && correspondances.has(c.extra) && correspondances.get(c.extra).has(v)) liens[c.col] = correspondances.get(c.extra).get(v);
   }
   if (Object.keys(liens).length) {
     try { await api(`/api/e/${copie.e.nom}/${nouvelle.id}`, { method: "PUT", body: JSON.stringify(liens) }); }

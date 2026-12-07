@@ -79,7 +79,7 @@ function planNotions(zone) {
         ${boite("referentiel", "Référentiel", { sous: "Catalogue partagé ou propre à un site.", dedans:
           boite("famille", "Famille", { sous: "Classement, compte comptable." })
           + boite("article", "Article", { sous: "La fiche produit.", dedans:
-            boite("article_site", "Article-site", { sous: "Réglages d'un établissement.", classe: "mini" })
+            boite("article_site", "Article-site", { sous: "Livret, code et libellé locaux.", classe: "mini" })
             + boite("article_magasin", "Seuils de stock", { sous: "Mini, maxi et point de commande par magasin.", classe: "mini" })
             + boite("article_fournisseur", "Prix fournisseur", { classe: "mini" })
             + boite("lot", "Lot", { sous: "Une péremption par lot.", classe: "mini" }) }) })}
