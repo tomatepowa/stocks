@@ -155,6 +155,10 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ☐ STU03 Registre : entrées, sorties, soldes.
 - ☐ STU04 Lot obligatoire en sortie.
 
+## Évolution du stock : EVO
+
+- ✅ EVO01 Stock consolidé de tout le groupe (toutes PUI) : courbe et valeur ; un transfert interne ne compte ni en entrée ni en sortie.
+
 ## Valorisation : VAL
 
 - ☐ VAL01 PUMP recalculé à chaque réception (deux prix).

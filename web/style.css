@@ -1114,6 +1114,7 @@ body.defile .sommaire { padding: 5px 0 6px; }
 .sa-table td, .sa-table th { vertical-align: middle; }
 .sa-table tr:not([data-lien]) { cursor: default; }
 .sa-etab td { background: #f8f6f2; }
+.sa-groupe td { background: #eef3f7; border-bottom: 2px solid #d5dee6; }
 .sa-magasin { padding-left: 26px !important; }
 .lie-tete .espace { flex: 1; }
 /* Carte « Article » (lecture) : dense, 4 colonnes */

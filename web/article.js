@@ -137,6 +137,10 @@ function basculerCarteArticle(lecture) {
 
 // ------------------------------------------------------------------ Produits et prix, établissements et magasins
 
+/** Vue consolidée de tout le groupe (toutes les PUI) : permise à tous pour l'instant ; c'est ici que les droits la
+ *  restreindront. */
+const voitLeGroupe = () => true;
+
 /** Produit sans rien qui le distingue : créé avec l'article, remplacé par le premier produit précis. */
 const produitVierge = (r) => !r.designation && !r.laboratoire && !r.reference_fabricant && !r.cip13 && !r.cip7 && !r.ucd13 && !r.ucd7 && !r.lpp;
 
@@ -240,7 +244,17 @@ async function sectionsArticle(a) {
   }).join("");
   const resteSites = autres.length ? `<p class="fa-autres">${actifs.length ? "Utilisé aussi par" : "Utilisé par"} ${autres.map((e) => `<a href="${e.site ? `#article_site/${e.site.id}` : "#"}">${avecCodes(e.lib)}</a>${marque(e.site)}`).join(", ")}
       <span class="discret">— ni stock ni seuil</span></p>` : "";
-  const corpsSites = (lignesSites ? `<div class="tableau"><table class="sa-table"><thead><tr><th>Établissement · magasin</th><th class="num">Stock (${esc(u)})</th><th>Évolution</th><th class="num">Mini</th><th class="num">Commander à</th><th class="num">Maxi</th><th class="num">Prochain à périmer</th></tr></thead><tbody>${lignesSites}</tbody></table></div>` : "")
+  // Stock consolidé de tout le groupe (toutes les PUI), dès que l'article est en stock dans deux établissements ;
+  // valeur au PUMP de chaque propriétaire.
+  let ligneGroupe = "";
+  if (voitLeGroupe() && actifs.length > 1) {
+    const total = stock.reduce((t, l) => t + Number(l.quantite), 0);
+    const valeur = stock.reduce((t, l) => t + Number(l.quantite) * Number((pump.find((p) => p.etablissement_id === l.proprietaire_id) || {}).pump || 0), 0);
+    ligneGroupe = `<tr class="sa-etab sa-groupe"><td><b>Tout le groupe</b> <span class="discret">${actifs.length} établissements, toutes PUI</span></td>
+      <td class="num"><b>${nombre(total)}</b></td><td>${minigraphe({ article_id: a.id }, `${a.designation} · tout le groupe`, u)}</td><td colspan="3"></td>
+      <td class="num discret">${valeur ? `valeur ${euros(valeur)}` : ""}</td></tr>`;
+  }
+  const corpsSites = (lignesSites ? `<div class="tableau"><table class="sa-table"><thead><tr><th>Établissement · magasin</th><th class="num">Stock (${esc(u)})</th><th>Évolution</th><th class="num">Mini</th><th class="num">Commander à</th><th class="num">Maxi</th><th class="num">Prochain à périmer</th></tr></thead><tbody>${ligneGroupe}${lignesSites}</tbody></table></div>` : "")
     + resteSites + (etabs.size ? "" : `<p class="vide">Aucun établissement ne l'utilise encore.</p>`);
 
   return bloc("s-produits", masquerProduit ? "Produit et prix" : "Produits et prix", actives.length, "reference", "quel produit, en quelles boîtes, chez qui et à quel prix", actionsProduits,
