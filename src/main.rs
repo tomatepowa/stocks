@@ -60,11 +60,6 @@ pub struct Etat {
 /// Migrations, dans l'ordre ; une migration appliquée ne se modifie plus, on en ajoute une nouvelle.
 const MIGRATIONS: &[(&str, &str)] = &[
     ("001_schema", include_str!("../migrations/001_schema.sql")),
-    ("002_couleur_nature", include_str!("../migrations/002_couleur_nature.sql")),
-    ("003_references", include_str!("../migrations/003_references.sql")),
-    ("004_article_unifie", include_str!("../migrations/004_article_unifie.sql")),
-    ("005_conditionnements_communs", include_str!("../migrations/005_conditionnements_communs.sql")),
-    ("006_niveaux_conditionnement", include_str!("../migrations/006_niveaux_conditionnement.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {

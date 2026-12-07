@@ -107,7 +107,7 @@ référentiels officiels dans [README.md](README.md).
 
 - Appliquées au démarrage, suivies dans la table `_migration`. **Une migration appliquée ne se modifie
   pas** : on en ajoute une nouvelle. Comme la base est jetable, on peut aussi, sur demande, regrouper les
-  migrations dans `001_schema.sql` et reconstruire la base (dernière fois : 001 à 008). Garder son rangement (tables par
+  migrations dans `001_schema.sql` et reconstruire la base (dernière fois : 001 à 006, décembre 2026). Garder son rangement (tables par
   thème, données de référence, puis chaque fonction suivie de ses triggers) et ses commentaires ; vérifier que le `pg_dump`
   d'une base neuve est le même avant et après, objet par objet. Mettre de côté les tables `ref_*` et les remettre ensuite.
 - Les triggers d'un même moment s'exécutent par ordre alphabétique : nommer en conséquence
