@@ -78,7 +78,7 @@ disparus du fichier sont écrits, sans bloquer la lecture ; chaque dispositif ga
 l'import note son bilan (ajoutés, modifiés, retirés). La Commission ne publie pas de fichier des seules différences, et son
 API ne retrouve pas un dispositif par son code : le fichier complet reste la source.
 
-Les autres référentiels sont remplacés en entier ; le back-office affiche la version importée. Les anciens
+Les autres référentiels sont remplacés en entier ; la carte des référentiels (menu Référentiels) affiche la version importée. Les anciens
 `.xls` de l'ATIH sont convertis par LibreOffice s'il est installé. Réutilisation : citer la source
 et la date de mise à jour (BDPM), licence ODbL (données de l'Assurance Maladie).
 

@@ -303,7 +303,7 @@ pub static ENTITES: &[Entite] = &[
             c("code", "Code", Texte).l().aide(CODE_AUTO),
             c("libelle", "Libellé", Texte).req().l(),
             c("type", "Type", Choix(&[("pui", "PUI"), ("economat", "Économat"), ("service", "Armoire de service")])).req().l().badge("*"),
-            c("role", "Rôle", Choix(&[])).l().badge("*").aide("Facultatif. Les rôles se règlent dans le back-office : types de magasin concernés, frigo, sécurisé pour les stupéfiants, type de produit rangé en priorité."),
+            c("role", "Rôle", Choix(&[])).l().badge("*").aide("Facultatif. Les rôles se règlent dans le menu « Réglages », « Rôles des magasins » : types de magasin concernés, frigo, sécurisé pour les stupéfiants, type de produit rangé en priorité."),
             c("magasin_source_id", "Approvisionné par", Ref("magasin")).l().aide("Magasin qui le réapprovisionne : de la même PUI (même d'un autre site), ou l'économat de l'établissement."),
             c("reception_directe", "Reçoit aussi des fournisseurs", Booleen).badge("Réception directe").quand("type", &["pui", "economat"]).aide("Approvisionnement hybride : ce magasin reçoit ses propres commandes et reste réapprovisionné par son magasin amont. Sans objet en tête de chaîne."),
             c("securise_stupefiants", "Sécurisé pour les stupéfiants", Booleen).l().badge("Sécurisé stupéfiants").aide("Lieu fermé à clé où les stupéfiants peuvent être stockés (toujours vrai pour un coffre)."),

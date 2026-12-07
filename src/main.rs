@@ -151,6 +151,7 @@ async fn main() -> Result<()> {
             // Le référentiel CIP complet pèse quelques dizaines de Mo en JSON ; EUDAMED arrive par paquets.
             post(officiel::importer).layer(DefaultBodyLimit::max(200 * 1024 * 1024)),
         )
+        .route("/api/officiel/carte", get(officiel::carte))
         .route("/api/officiel/article/{id}", get(officiel::article))
         .route("/api/officiel/reference/{id}", get(officiel::reference))
         .route("/api/officiel/equivalents", get(officiel::equivalents))

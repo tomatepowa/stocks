@@ -80,7 +80,7 @@ const oublierEtiquettes = (nom) => { for (const k of [...cacheEtiquettes.keys()]
 
 // ------------------------------------------------------------------ Codes des objets
 
-/** Couleur d'un type de produit (réglée au back-office), ou "" : gris neutre. */
+/** Couleur d'un type de produit (réglée sur sa fiche), ou "" : gris neutre. */
 const couleurNature = (code) => ((code && (etat.natures || []).find((n) => n.code === code)) || {}).couleur || "";
 
 /** Type de produit que désigne un code : celui de son référentiel (REF…), ou celui de son compteur d'articles
@@ -439,7 +439,8 @@ async function demarrer() {
 
 /** Pages outils : nom → [titre, signe, ce qu'on y fait, adresse si ce n'est pas #nom]. */
 const OUTILS = {
-  parametres: ["Back-office", "⚙", "Types de produits, réglages globaux, compteurs."],
+  parametres: ["Paramètres généraux", "⚙", "Alertes, prix, commandes : ce qui vaut pour toute l'installation."],
+  carte_referentiels: ["Carte des référentiels", "⇶", "Sources officielles et centrales, référentiels articles, établissements : qui utilise quoi."],
   creer: ["Créer depuis les référentiels", "✚", "Médicament, DM, DMI, économat, fournisseur : préremplis d'après la BDPM, EUDAMED, la LPP."],
   societes: ["Sociétés des référentiels", "◎", "Titulaires CIP et fabricants LPP, à reprendre comme fournisseurs."],
   achats: ["Préparer des commandes", "＋", "Articles à commander et catalogues, une commande par fournisseur."],
