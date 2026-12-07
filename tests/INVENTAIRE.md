@@ -33,25 +33,25 @@ Chaque cas porte son code dans tout ce qu'il crée.
 
 ## Organisation : ORG
 
-- ☐ ORG01 PUI propre ou PUI centrale : magasins du siège, dépôts du Sud approvisionnés par le Nord ; filiations affichées partout.
-- ☐ ORG02 Codes :
+- ✅ ORG01 PUI propre ou PUI centrale : magasins du siège, dépôts du Sud approvisionnés par le Nord ; filiations affichées partout.
+- ✅ ORG02 Codes :
   - attribués par les compteurs, propres à chaque établissement (PIN-MAG01) ;
   - refus de saisir un code ou d'en modifier un.
-- ☐ ORG03 Changer de PUI : refusé si l'établissement a du stock pharmaceutique, accepté une fois le stock vidé.
-- ☐ ORG04 Siège d'une PUI : il doit être desservi par elle, et ne quitte pas sa PUI sans changement de siège.
-- ☐ ORG05 Magasin partagé : un magasin du Nord garde du stock du Sud ; le propriétaire est à préciser à la réception.
-- ☐ ORG06 Chaînes d'approvisionnement, chacune refusée :
+- ✅ ORG03 Changer de PUI : refusé si l'établissement a du stock pharmaceutique, accepté une fois le stock vidé.
+- ✅ ORG04 Siège d'une PUI : il doit être desservi par elle, et ne quitte pas sa PUI sans changement de siège.
+- ✅ ORG05 Magasin partagé : un magasin du Nord garde du stock du Sud ; le propriétaire est à préciser à la réception.
+- ✅ ORG06 Chaînes d'approvisionnement, chacune refusée :
   - une armoire qui approvisionne un autre magasin ;
   - une boucle entre deux magasins ;
   - une source dépendant d'une autre PUI ;
   - un économat qui sert un autre établissement.
-- ☐ ORG07 Rôles de magasin paramétrables :
+- ✅ ORG07 Rôles de magasin paramétrables :
   - nouveau rôle « Chariot d'urgence » ;
   - un rôle inactif est refusé ;
   - les règles suivent les propriétés du rôle (frigo, coffre).
-- ☐ ORG08 Retirer un référentiel à un établissement : refusé s'il reste du stock.
-- ☐ ORG09 Service, UF ou pôle d'un autre établissement : refusé.
-- ☐ ORG10 Types de produits paramétrables :
+- ✅ ORG08 Retirer un référentiel à un établissement : refusé s'il reste du stock.
+- ✅ ORG09 Service, UF ou pôle d'un autre établissement : refusé.
+- ✅ ORG10 Types de produits paramétrables :
   - nouveau type (diététique) ;
   - une traçabilité imposée est refusée tant que des articles ne la respectent pas.
 
