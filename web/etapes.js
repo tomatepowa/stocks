@@ -127,7 +127,7 @@ const ETAPES = {
   "Contrôler": ["registre", "rappel", "admin_pui", "cessions", "valorisation"],
 };
 /** Référentiels : outils ajoutés à chaque rubrique, et fichiers changés de rubrique. */
-const OUTILS_REFERENTIELS = { Articles: ["carte_referentiels", "creer", "codes", "import", "a_verifier"],Fournisseurs: ["societes"], Structure: ["plan"] };
+const OUTILS_REFERENTIELS = { Articles: ["carte_referentiels", "creer", "codes", "import"],Fournisseurs: ["societes"], Structure: ["plan"] };
 const RUBRIQUES = { referentiel: "Articles", magasin_partage: "Structure" };
 const PREMIERS = ["article", "fournisseur", "etablissement"];
 // Fichiers sans entrée de menu : ils se gèrent depuis la fiche de leur parent (ex. : les sites qui utilisent

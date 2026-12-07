@@ -8,7 +8,7 @@ CODE = "CND02"
 TITRE = "Boîtes de la BDPM : furosémide Arrow, boîte de 30 et boîte de 90, chacune avec son CIP comme code-barres"
 THEME = "Conditionnements"
 A_VOIR = ["Référentiel « CND02 Essais de boîtes », « CND02 Furosémide 40 mg comprimé » : deux produits FUROSEMIDE ARROW",
-          "Boîte de 30 (CIP 3400936476769) et boîte de 90 (CIP 3400937394383), code-barres d'origine BDPM « à vérifier »"]
+          "Boîte de 30 (CIP 3400936476769) et boîte de 90 (CIP 3400937394383), code-barres « = CIP », contenu marqué « BDPM »"]
 
 BOITES = {"3400936476769": 30, "3400937394383": 90}   # FUROSEMIDE ARROW 40 mg (tests/produits.py)
 

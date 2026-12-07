@@ -445,7 +445,6 @@ const OUTILS = {
   societes: ["Sociétés des référentiels", "◎", "Titulaires CIP et fabricants LPP, à reprendre comme fournisseurs."],
   achats: ["Préparer des commandes", "＋", "Articles à commander et catalogues, une commande par fournisseur."],
   tarifs: ["Tarifs des fournisseurs", "€", "Tous les prix d'un fournisseur, à mettre à jour ensemble."],
-  a_verifier: ["Codes-barres à vérifier", "?", "CIP posés sur la boîte que dit la BDPM.", "#code_barre?origine=bdpm"],
   receptionner: ["Réceptionner un colis", "▤", "Plusieurs produits d'un même bon de livraison, en une fois."],
   vue_stock: ["Vue du stock", "▦", "Stock par établissement, magasin et lot, valorisé, péremptions."],
   plan: ["Plan de la structure", "⌗", "Établissements, PUI, magasins et circuits, d'un coup d'œil."],

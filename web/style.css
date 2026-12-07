@@ -1163,6 +1163,14 @@ body.defile .sommaire { padding: 5px 0 6px; }
 .fa-arbre .fa-rien td::before { content: "" !important; }
 .fa-arbre .fa-boite td { font-weight: 550; }
 .fa-arbre .fa-boite td.discret { font-weight: normal; }
+.fa-arbre thead th { font-size: 11.5px; font-weight: 600; color: var(--fg-doux); padding-top: 2px; padding-bottom: 4px; white-space: nowrap; }
+.fa-arbre td.num { white-space: nowrap; }
+.fa-arbre .fa-pu b { font-size: 14px; }
+.fa-arbre .fa-ecart { font-size: 11.5px; color: #8a5300; }
+.fa-arbre .fa-source { font-size: 10.5px; color: var(--fg-pale); border: 1px solid var(--trait); border-radius: 4px; padding: 0 4px; margin-left: 4px; cursor: help; }
+.fa-arbre td.num button + button { margin-left: 4px; }
+.fa-arbre .fa-produit td:last-child { white-space: normal; }
+.badge.ok { background: var(--ok-fond); color: var(--ok); }
 .fa-pied { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 6px 2px 0; font-size: 12.5px; }
 .fa-autres { font-size: 13px; margin: 6px 2px 0; }
 /* Le reste, sur une ligne */

@@ -165,51 +165,91 @@ async function sectionsArticle(a) {
   const stockRef = new Map();
   for (const s of stock) { const r = refLot.get(s.lot); if (r) stockRef.set(r, (stockRef.get(r) || 0) + Number(s.quantite)); }
   const codeOff = (lib, v) => (v ? `<span class="discret">${lib}</span> <span class="code-officiel">${esc(v)}</span>` : "");
-  const scans = (refId, condId) => codes.filter((c) => c.reference_id === refId && (c.conditionnement_id || null) === condId)
-    .map((c) => `<a class="code-officiel${c.actif ? "" : " inactif"}" href="#code_barre/${c.id}">${esc(c.valeur)}</a>${c.origine === "bdpm" ? badge("BDPM, à vérifier", "attention") : ""}`).join(" · ");
+  // Code-barres d'un niveau : le CIP du produit s'écrit « = CIP » (il est déjà affiché sur la ligne du produit).
+  const scansDe = (refId, condId) => codes.filter((c) => c.reference_id === refId && (c.conditionnement_id || null) === condId);
+  const scans = (r, condId) => scansDe(r.id, condId).map((c) => {
+    const cip = r.cip13 && (c.valeur === r.cip13 || c.valeur === `0${r.cip13}`);
+    return `<a class="code-officiel${c.actif ? "" : " inactif"}" href="#code_barre/${c.id}" title="${esc(c.valeur)}${c.origine === "bdpm" ? " · posé d'après la présentation BDPM du CIP" : ""}">${cip ? "= CIP" : esc(c.valeur)}</a>`;
+  }).join(" · ");
+  // Meilleur prix à l'unité de stock, parmi les prix en vigueur des produits actifs : les autres disent leur écart.
+  const enVigueur = (p) => p.actif && p.prix_unitaire_ht !== null && !(p.date_fin && p.date_fin < jour) && !(p.date_debut && p.date_debut > jour);
+  const refsActives = new Set(refs.filter((r) => r.actif).map((r) => r.id));
+  const comparables = prix.filter((p) => enVigueur(p) && refsActives.has(p.reference_id)).map((p) => Number(p.prix_unitaire_ht));
+  const meilleur = comparables.length > 1 && Math.max(...comparables) > Math.min(...comparables) ? Math.min(...comparables) : null;
+  const ecartMeilleur = (p) => {
+    if (meilleur === null || !enVigueur(p) || !refsActives.has(p.reference_id)) return "";
+    const v = Number(p.prix_unitaire_ht);
+    if (v <= meilleur) return badge("meilleur prix", "ok");
+    const pct = ((v - meilleur) / meilleur) * 100;
+    return ` <span class="fa-ecart">+${pct < 10 ? pct.toLocaleString("fr-FR", { maximumFractionDigits: 1 }) : Math.round(pct)} %</span>`;
+  };
+  // Prix à l'unité : même nombre de décimales sur toute la colonne (2 à 4), pour les lire les uns sous les autres.
+  const decimales = Math.max(2, ...prix.filter((p) => p.prix_unitaire_ht !== null)
+    .map((p) => Math.min(4, (String(Number(p.prix_unitaire_ht)).split(".")[1] || "").length)));
+  const prixU = (v) => `${Number(v).toLocaleString("fr-FR", { minimumFractionDigits: decimales, maximumFractionDigits: decimales })} €`;
   const lignePrix = (p, k, niveau) => {
     const coef = k ? Number(k.quantite) : 1;
     const expire = p.date_fin && p.date_fin < jour, futur = p.date_debut && p.date_debut > jour;
     const unite = k ? (k.libelle.split(" ")[0] || "boîte").toLowerCase() : u;
-    return `<tr data-lien="article_fournisseur/${p.id}" class="${p.actif ? "" : "inactif"}"><td class="${niveau}">${avecCodes(p._l_fournisseur_id)}${p.rang === 1 && p.actif ? badge("Principal") : ""}${p.actif ? "" : badge("Inactif", "gris")}${p.reference_fournisseur ? ` <span class="discret">réf. ${esc(p.reference_fournisseur)}</span>` : ""}</td>
-      <td class="num"><b>${p.prix_unitaire_ht === null ? "à saisir" : prixVendu(p.prix_unitaire_ht * coef, coef)}</b>${p.prix_unitaire_ht === null ? "" : ` <span class="discret">${k ? `/ ${esc(unite)}` : `/ ${esc(u)}`}</span>`}</td>
-      <td class="discret">${p.prix_unitaire_ht !== null && k ? `${prixFin(p.prix_unitaire_ht)} / ${esc(u)} · ` : ""}${avecCodes(p._l_etablissement_id || "tout le groupe")}${expire ? badge("expiré", "alerte") : futur ? badge(`dès le ${dateFr(p.date_debut)}`, "gris") : ""}</td>
-      <td class="num"><a class="bouton petit" href="#tarifs?fournisseur_id=${p.fournisseur_id}&amp;q=${encodeURIComponent(a.code)}">Changer le prix</a></td></tr>`;
+    const connu = p.prix_unitaire_ht !== null;
+    // Portée : rien pour tout le groupe (le cas courant), l'établissement sinon.
+    return `<tr data-lien="article_fournisseur/${p.id}" class="fa-prix${p.actif ? "" : " inactif"}"><td class="${niveau}">${avecCodes(p._l_fournisseur_id)}${p.rang === 1 && p.actif ? badge("Principal") : ""}${p.actif ? "" : badge("Inactif", "gris")}</td>
+      <td class="discret" colspan="2">${[p.reference_fournisseur ? `réf. ${esc(p.reference_fournisseur)}` : "", p.etablissement_id ? `pour ${avecCodes(p._l_etablissement_id)}` : ""].filter(Boolean).join(" · ")}${expire ? badge("expiré", "alerte") : futur ? badge(`dès le ${dateFr(p.date_debut)}`, "gris") : ""}</td>
+      <td class="num fa-pu">${connu ? `<b>${prixU(p.prix_unitaire_ht)}</b> <span class="discret">/ ${esc(u)}</span>${ecartMeilleur(p)}` : `<b>à saisir</b>`}</td>
+      <td class="num discret">${connu && k ? `${prixVendu(p.prix_unitaire_ht * coef, coef)} / ${esc(unite)}` : ""}</td>
+      <td class="num"><a class="bouton petit" href="#tarifs?fournisseur_id=${p.fournisseur_id}&amp;q=${encodeURIComponent(a.code)}" title="Changer le prix dans les tarifs du fournisseur">Changer</a></td></tr>`;
   };
+  const boutons = (refId, condId, scanManque) => (scanManque ? `<button type="button" class="petit discret" data-ajouter="code_barre" data-ref="${refId}"${condId ? ` data-cond="${condId}"` : ""} title="Code-barres lu au scan sur ce conditionnement">＋ Code-barres</button>` : "")
+    + `<button type="button" class="petit discret" data-ajouter="article_fournisseur" data-ref="${refId}"${condId ? ` data-cond="${condId}"` : ""} title="Prix d'un fournisseur pour ce conditionnement">＋ Prix</button>`;
   const triPrix = (x, y) => y.actif - x.actif || x.rang - y.rang || x.prix_unitaire_ht - y.prix_unitaire_ht;
   const n1 = masquerProduit ? "" : "fa-n1", n2 = masquerProduit ? "fa-n1" : "fa-n2";
+  let uniteCachee = false;
   const lignesProduits = refsTriees.map((r) => {
     const sesPrix = prix.filter((p) => p.reference_id === r.id);
     const sesBoites = conds.filter((k) => k.reference_id === r.id).sort((x, y) => y.niveau - x.niveau);
+    // À l'unité : ses codes-barres d'unité et ses prix sans boîte ; ligne repliée tant qu'elle est vide et qu'il y a une boîte.
+    const scanUnite = scans(r, null), prixUnite = sesPrix.filter((p) => !p.conditionnement_id).sort(triPrix);
+    const uniteRepliee = !scanUnite && !prixUnite.length && sesBoites.length > 0;
+    if (uniteRepliee) uniteCachee = true;
+    const enStock = stockRef.has(r.id) ? `${nombre(stockRef.get(r.id))} ${esc(stockRef.get(r.id) > 1 ? pluriel_(u) : u)} en stock` : "";
     let html = masquerProduit ? "" : `<tr class="fa-produit${r.actif ? "" : " inactif"}" data-lien="reference/${r.id}">
         <td>${codeHtml(r.code)} <b>${esc(r.designation || a.designation)}</b>${r.rang === 1 && r.actif && actives.length > 1 ? badge("Retenu") : ""}${r.actif ? "" : badge("Inactif", "gris")}${produitVierge(r) ? badge("produit non précisé", "gris") : ""}</td>
         <td>${esc(r.laboratoire || "")}${r.reference_fabricant ? ` <span class="discret">réf. ${esc(r.reference_fabricant)}</span>` : ""}</td>
         <td>${[codeOff("CIP", r.cip13), codeOff("UCD", r.ucd7), codeOff("LPP", r.lpp)].filter(Boolean).join(" · ")}</td>
-        <td class="num">${stockRef.has(r.id) ? `${nombre(stockRef.get(r.id))} ${esc(stockRef.get(r.id) > 1 ? pluriel_(u) : u)}` : ""}${r.actif && sesBoites.length < 3
-          ? ` <button type="button" class="petit discret" data-niveau="${r.id}" title="Boîte, carton ou palette de ce produit">＋ Conditionnement</button>` : ""}</td></tr>`;
-    // À l'unité : ses codes-barres d'unité et ses prix sans boîte.
-    const scanUnite = scans(r.id, null), prixUnite = sesPrix.filter((p) => !p.conditionnement_id).sort(triPrix);
-    if (scanUnite || prixUnite.length) {
-      html += `<tr class="fa-boite"><td class="${n1}">À l'unité <span class="discret">(${esc(u)})</span></td><td class="discret">1 ${esc(u)}</td><td>${scanUnite ? `<span class="discret">scan</span> ${scanUnite}` : ""}</td><td></td></tr>`
+        <td class="num discret" colspan="2">${enStock}</td>
+        <td class="num">${r.actif && sesBoites.length < 3 ? `<button type="button" class="petit discret" data-niveau="${r.id}" title="Boîte, carton ou palette de ce produit">＋ Conditionnement</button>` : ""}${r.actif && uniteRepliee
+          ? `<button type="button" class="petit discret" data-deplier-unite="${r.id}" title="Code-barres ou prix à l'unité (${esc(u)})">＋ À l'unité</button>` : ""}</td></tr>`;
+    if (scanUnite || prixUnite.length || sesBoites.length === 0) {
+      html += `<tr class="fa-boite"${uniteRepliee ? ` hidden data-unite-de="${r.id}"` : ""}><td class="${n1}">À l'unité <span class="discret">(${esc(u)})</span></td><td class="discret">1 ${esc(u)}</td>
+          <td>${scanUnite ? `<span class="discret">scan</span> ${scanUnite}` : ""}</td><td colspan="2"></td><td class="num">${r.actif ? boutons(r.id, null, !scanUnite) : ""}</td></tr>`
         + prixUnite.map((p) => lignePrix(p, null, n2)).join("");
+    } else if (uniteRepliee) {
+      html += `<tr class="fa-boite" hidden data-unite-de="${r.id}"><td class="${n1}">À l'unité <span class="discret">(${esc(u)})</span></td><td class="discret">1 ${esc(u)}</td>
+          <td></td><td colspan="2"></td><td class="num">${boutons(r.id, null, true)}</td></tr>`;
     }
     for (const k of sesBoites) {
-      const ses = sesPrix.filter((p) => p.conditionnement_id === k.id).sort(triPrix), scan = scans(r.id, k.id);
+      const ses = sesPrix.filter((p) => p.conditionnement_id === k.id).sort(triPrix), scan = scans(r, k.id);
+      const bdpm = scansDe(r.id, k.id).some((c) => c.origine === "bdpm");
       html += `<tr class="fa-boite" data-lien="conditionnement/${k.id}"><td class="${n1}">${esc(k.libelle)}${k.niveau === a.niveau_delivrance ? badge("Délivrance") : ""}</td>
-          <td class="discret">${nombre(k.quantite)} ${esc(Number(k.quantite) > 1 ? pluriel_(u) : u)}</td>
-          <td>${scan ? `<span class="discret">scan</span> ${scan}` : ""}</td>
-          <td class="num"><button type="button" class="petit discret" data-prix="${k.id}" data-ref="${r.id}" title="Prix d'un fournisseur pour cette boîte">＋ Prix</button></td></tr>`
+          <td class="discret">${nombre(k.quantite)} ${esc(Number(k.quantite) > 1 ? pluriel_(u) : u)}${bdpm ? ` <span class="fa-source" title="Contenu lu dans la présentation BDPM du CIP">BDPM</span>` : ""}</td>
+          <td>${scan ? `<span class="discret">scan</span> ${scan}` : ""}</td><td colspan="2"></td>
+          <td class="num">${r.actif ? boutons(r.id, k.id, !scansDe(r.id, k.id).some((c) => c.actif)) : ""}</td></tr>`
         + ses.map((p) => lignePrix(p, k, n2)).join("");
     }
     if (r.actif && !sesPrix.some((p) => p.actif)) {
-      html += `<tr class="fa-rien"><td class="${n1} discret" colspan="4">aucun prix : ${masquerProduit ? "l'article" : "ce produit"} ne peut pas être commandé${sesBoites.length ? "" : " (ajoutez sa boîte, ou un prix à l'unité)"}</td></tr>`;
+      html += `<tr class="fa-rien"><td class="${n1} discret" colspan="6">aucun prix : ${masquerProduit ? "l'article" : "ce produit"} ne peut pas être commandé${sesBoites.length ? "" : " (ajoutez sa boîte, ou un prix à l'unité)"}</td></tr>`;
     }
     return html;
   }).join("");
+  const enTete = `<thead><tr><th>${masquerProduit ? "" : "Produit › "}conditionnement › fournisseur</th><th>${masquerProduit ? "Contenu" : "Fabricant · contenu"}</th><th>${masquerProduit ? "Code-barres" : "Codes officiels · code-barres"}</th>
+      <th class="num">Prix / ${esc(u)}</th><th class="num">Prix du conditionnement</th><th></th></tr></thead>`;
   const med = natureCorrespond(["@medicament"], a.nature);
   const multi = a.references_multiples === null ? ((etat.natures || []).find((n) => n.code === a.nature) || {}).references_multiples !== false : a.references_multiples;
+  // Code-barres et prix s'ajoutent sur la ligne de leur conditionnement ; en tête, seulement ce qui n'a pas de ligne.
+  const seul = masquerProduit ? actives[0] : null;
   const actionsProduits = (multi || !actives.length || masquerProduit ? ajout("reference", masquerProduit ? "Préciser le produit" : "Produit") : "")
-    + (masquerProduit ? ajout("conditionnement", "Conditionnement") : "") + ajout("code_barre", "Code-barres") + ajout("article_fournisseur", "Prix");
+    + (seul && conds.filter((k) => k.reference_id === seul.id).length < 3 ? `<button type="button" class="petit" data-niveau="${seul.id}">＋ Conditionnement</button>` : "")
+    + (seul && uniteCachee ? `<button type="button" class="petit" data-deplier-unite="${seul.id}" title="Code-barres ou prix à l'unité (${esc(u)})">＋ À l'unité</button>` : "");
   const piedProduits = `<div class="fa-pied">${med ? `<button type="button" class="petit discret" id="voir-equivalents">Équivalents dans la BDPM ▸</button>` : ""}
       <span class="discret">${masquerProduit ? "Un seul produit, sans fabricant précisé : le niveau « produit » apparaît dès qu'on le précise ou qu'on en ajoute un autre."
         : "Les produits (laboratoires, fabricants) partagent le stock, les seuils et le PUMP de l'article."}</span></div><div id="equivalents-bdpm" hidden></div>`;
@@ -258,7 +298,7 @@ async function sectionsArticle(a) {
     + resteSites + (etabs.size ? "" : `<p class="vide">Aucun établissement ne l'utilise encore.</p>`);
 
   return bloc("s-produits", masquerProduit ? "Produit et prix" : "Produits et prix", actives.length, "reference", "quel produit, en quelles boîtes, chez qui et à quel prix", actionsProduits,
-      `<div class="tableau"><table class="sa-table fa-arbre"><tbody>${lignesProduits}</tbody></table></div>${piedProduits}`)
+      `<div class="tableau"><table class="sa-table fa-arbre">${enTete}<tbody>${lignesProduits}</tbody></table></div>${piedProduits}`)
     + bloc("s-sites", "Établissements et magasins", actifs.length + autres.length, "article_site", "qui l'utilise, où il est rangé, quand le commander",
       choixDuree() + ajout("article_site", "Établissement") + ajout("article_magasin", "Seuil"), corpsSites);
 }
@@ -275,6 +315,9 @@ function lierSectionsArticle(zone, a) {
         location.hash = vierge.length === 1 && b.textContent.includes("Préciser") ? `#reference/${vierge[0].id}` : `#reference/nouveau?article_id=${a.id}`;
         return;
       }
+      // Sur la ligne d'un conditionnement (ou de l'unité) : le produit et le niveau sont déjà choisis.
+      if (b.dataset.ref) initiales.reference_id = Number(b.dataset.ref);
+      if (b.dataset.cond) initiales.conditionnement_id = Number(b.dataset.cond);
       if (nom === "article_fournisseur") initiales.rang = (await api(`/api/e/article_fournisseur?article_id=${a.id}&rang=1&actif=true`)).length ? 2 : 1;
       if (await creerALaVolee(nom, initiales)) await recharger();
     });
@@ -284,10 +327,11 @@ function lierSectionsArticle(zone, a) {
       if (await creerALaVolee("conditionnement", { article_id: a.id, reference_id: Number(b.dataset.niveau) })) await recharger();
     });
   }
-  for (const b of $$("[data-prix]", zone)) {
-    b.addEventListener("click", async () => {
-      const rang = (await api(`/api/e/article_fournisseur?article_id=${a.id}&rang=1&actif=true`)).length ? 2 : 1;
-      if (await creerALaVolee("article_fournisseur", { article_id: a.id, reference_id: Number(b.dataset.ref), conditionnement_id: Number(b.dataset.prix), rang })) await recharger();
+  // « ＋ À l'unité » déplie la ligne de l'unité, où s'ajoutent son code-barres et ses prix.
+  for (const b of $$("[data-deplier-unite]", zone)) {
+    b.addEventListener("click", () => {
+      for (const tr of $$(`tr[data-unite-de="${b.dataset.deplierUnite}"]`, zone)) tr.hidden = false;
+      b.remove();
     });
   }
   $("#voir-equivalents", zone)?.addEventListener("click", (ev) => {

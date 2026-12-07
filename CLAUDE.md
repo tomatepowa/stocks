@@ -164,7 +164,7 @@ référentiels officiels dans [README.md](README.md).
   de 14 ») : retrouvés ou créés chez le produit (`conditionnement_texte`, `POST /api/conditionnement`, `CREATION_TEXTE` dans
   `app.js`) ; un niveau déjà là avec un autre contenu est refusé. Prix, codes-barres (un GTIN par niveau), lignes de commande
   et mouvements désignent un niveau de leur produit. Boîte des médicaments : premier niveau déduit de la présentation BDPM du
-  CIP, qui porte le CIP comme code-barres (`code_barre.origine` « bdpm », à vérifier), jamais imposée. Boîte d'achat : celle
+  CIP, qui porte le CIP comme code-barres (`code_barre.origine` « bdpm » : le CIP est le code de la boîte, seul son contenu est lu dans la présentation), jamais imposée. Boîte d'achat : celle
   du prix (du fournisseur, sinon le principal) ; délivrance : un niveau par article (`article.niveau_delivrance`), pris chez
   le produit sorti (`conditionnement_defaut`, `designer_reference`).
 - **Valorisation** : PUMP par propriétaire du stock (établissement ou PUI centrale), avec verrous

@@ -341,7 +341,7 @@ pub static ENTITES: &[Entite] = &[
             c("valeur", "Code-barres", Texte).req().l().aide("GTIN ou EAN (clé de contrôle vérifiée), IUD-ID (identifiant du modèle de dispositif) ou autre code lu par la douchette. Unique dans le référentiel de l'article ; le même code peut exister dans un autre référentiel."),
             c("type", "Type", Choix(&[("gtin", "GTIN / EAN"), ("iud_id", "IUD-ID (dispositif)"), ("autre", "Autre code")])).req().l().badge("*"),
             c("conditionnement_id", "Conditionnement", Ref("conditionnement")).l().aide("Niveau de conditionnement du produit qui porte ce code (GS1 : un GTIN par niveau) : un scan compte son contenu (ex. : 30 pour une boîte de 30). Vide : le code est sur l'unité de stock, un scan compte 1. Tapez « boîte de 30 » s'il n'est pas proposé."),
-            c("origine", "Origine", Choix(&[("saisie", "Saisi ou vérifié"), ("bdpm", "Déduit de la BDPM, à vérifier")])).l().calc().badge("bdpm").aide("Le CIP d'un produit est posé sur sa boîte, d'après sa présentation officielle ; il devient « saisi » dès qu'on change de conditionnement."),
+            c("origine", "Origine", Choix(&[("saisie", "Saisi ou vérifié"), ("bdpm", "Déduit de la BDPM")])).l().calc().aide("Le CIP d'un produit est le code de sa boîte : il y est posé d'après la présentation officielle (BDPM), qui donne aussi le contenu de la boîte ; il devient « saisi » dès qu'on change de conditionnement."),
             c("actif", "Actif", Booleen).l(),
         ],
     },
