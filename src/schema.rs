@@ -127,6 +127,7 @@ const PROP_AIDE: &str = "Établissement à qui appartient la marchandise : celui
 const MED: &[&str] = &["@medicament"];
 const DM: &[&str] = &["@dm"];
 const SANTE: &[&str] = &["@pharmacie"];
+const ECO: &[&str] = &["@economat"];
 
 pub static ENTITES: &[Entite] = &[
     Entite {
@@ -428,6 +429,9 @@ pub static ENTITES: &[Entite] = &[
             c("cytotoxique", "Cytotoxique", Booleen).s("Sécurité et conservation").quand("nature", MED).badge("Cytotoxique").x(),
             c("conservation", "Conservation", Choix(&[("ambiante", "Température ambiante"), ("refrigere", "Réfrigéré (2 à 8 °C)"), ("congele", "Congelé")])).req().s("Sécurité et conservation").quand("nature", SANTE).x(),
             c("photosensible", "Craint la lumière", Booleen).s("Sécurité et conservation").quand("nature", MED).x(),
+            c("produit_dangereux", "Produit dangereux", Booleen).l().s("Sécurité et conservation").quand("nature", ECO).badge("Dangereux").x().aide("Produit chimique de l'économat (détergent, solvant…) : notion distincte du médicament « à risque ». Coché d'office avec un pictogramme ou une FDS."),
+            c("pictogrammes", "Pictogrammes de danger", Texte).s("Sécurité et conservation").quand("nature", ECO).x().aide("Pictogrammes CLP, ex. « SGH05, SGH07 » : 01 explosif, 02 inflammable, 03 comburant, 04 gaz sous pression, 05 corrosif, 06 toxique, 07 nocif ou irritant, 08 danger pour la santé, 09 dangereux pour l'environnement."),
+            c("fds", "Fiche de données de sécurité", Texte).s("Sécurité et conservation").quand("nature", ECO).x().aide("Lien vers la FDS du fournisseur (adresse web ou chemin du fichier)."),
 
             c("unite_stock", "Unité de stock", Texte).s("Logistique › Unités").x().aide("Unité dans laquelle se comptent le stock, le PUMP, les cessions et le registre, commune à toutes ses références. Vide à la création : celle du type, puis celle de la présentation BDPM de la première référence avec un CIP. Ne change plus après le premier mouvement."),
             c("conditionnement_achat_id", "Conditionnement d'achat", Ref("conditionnement")).s("Logistique › Unités").derive("conditionnement_defaut(t.id, null, null, false)").aide("La boîte du prix principal : on la change sur le prix du fournisseur."),

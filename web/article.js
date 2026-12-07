@@ -72,6 +72,10 @@ function phraseTracabilite(a) {
   return morceaux.sort((x, y) => x.startsWith("pas de") - y.startsWith("pas de")).join(" · ");
 }
 
+/** Pictogrammes de danger du règlement CLP. */
+const PICTOGRAMMES_SGH = { SGH01: "explosif", SGH02: "inflammable", SGH03: "comburant", SGH04: "gaz sous pression", SGH05: "corrosif",
+  SGH06: "toxique", SGH07: "nocif ou irritant", SGH08: "danger pour la santé", SGH09: "dangereux pour l'environnement" };
+
 /** Carte compacte de l'article en lecture ; le formulaire complet reste pour la saisie. */
 function carteArticleHtml(a) {
   const med = natureCorrespond(["@medicament"], a.nature), dm = natureCorrespond(["@dm"], a.nature), sante = natureCorrespond(["@pharmacie"], a.nature);
@@ -96,6 +100,12 @@ function carteArticleHtml(a) {
   }
   const particularites = med ? [a.a_risque && "à risque (liste de la PUI)", a.derive_sang && "dérivé du sang", a.cytotoxique && "cytotoxique"].filter(Boolean).join(" · ") : "";
   ajouter("Particularités", esc(particularites));
+  if (natureCorrespond(["@economat"], a.nature) && a.produit_dangereux) {
+    const pictos = (a.pictogrammes || "").split(", ").filter(Boolean).map((p) => `${esc(p)} ${esc(PICTOGRAMMES_SGH[p] || "")}`).join(" · ");
+    const fds = a.fds ? (/^https?:\/\//i.test(a.fds) ? `<a href="${esc(a.fds)}" target="_blank" rel="noopener">fiche de données de sécurité</a>` : `FDS : ${esc(a.fds)}`)
+      : `<span class="discret">pas de FDS</span>`;
+    ajouter("Produit dangereux", [pictos || `<span class="discret">pictogrammes non renseignés</span>`, fds].join(" · "), "large");
+  }
   ajouter("Traçabilité", esc(phraseTracabilite(a)), "large");
   ajouter("Comptabilité", a.compte_comptable ? esc(a.compte_comptable) : `<span class="discret">compte de la famille</span>`);
   const multi = a.references_multiples === null ? `${((etat.natures || []).find((n) => n.code === a.nature) || {}).references_multiples === false ? "Un seul" : "Plusieurs"} <span class="discret">(réglage du type)</span>`

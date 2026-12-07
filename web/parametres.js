@@ -8,7 +8,7 @@ function natureCorrespond(valeurs, code) {
   const n = (etat.natures || []).find((x) => x.code === code);
   if (!n) return false;
   return valeurs.some((v) => (v === "@medicament" && n.champs_medicament) || (v === "@dm" && n.champs_dm)
-    || (v === "@pharmacie" && n.circuit === "pharmacie") || v === code);
+    || (v === "@pharmacie" && n.circuit === "pharmacie") || (v === "@economat" && n.circuit === "economat") || v === code);
 }
 
 /** Rôle de magasin (réglé au back-office) d'après son code ; undefined si aucun. */
