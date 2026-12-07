@@ -569,7 +569,7 @@ async function pageBonCommande() {
       <div class="bon-parties"><div><span>Fournisseur</span><strong>${esc(f.raison_sociale)}</strong><br>${adresse(f)}${f.telephone ? `<br>Tél. ${esc(f.telephone)}` : ""}${f.email ? `<br>${esc(f.email)}` : ""}</div>
         <div><span>À livrer à</span><strong>${esc(decouper(c.magasin)[1])}</strong><br>${esc(e.nom_usuel || e.raison_sociale)}<br>${adresse(e)}
           ${c.livraison_prevue ? `<br>Livraison souhaitée le ${dateFr(c.livraison_prevue)}` : ""}</div></div>
-      <table><thead><tr><th>Référence</th><th>Désignation</th><th>Conditionnement</th><th class="num">Quantité</th><th class="num">Prix HT</th><th class="num">Montant HT</th></tr></thead>
+      <table><thead><tr><th>Réf. fournisseur</th><th>Désignation</th><th>Conditionnement</th><th class="num">Quantité</th><th class="num">Prix HT</th><th class="num">Montant HT</th></tr></thead>
         <tbody>${c.lignes.map((l) => `<tr><td>${esc(l.reference || l.cip13 || l.code)}</td><td>${esc(l.designation)}</td><td>${esc(l.conditionnement || l.unite)}</td>
           <td class="num"><b>${nf.format(Number(l.nombre))}</b>${Number(l.contenance) === 1 ? "" : `<div class="soit">= ${esc(enUnites(l.quantite, l.unite))}</div>`}</td><td class="num">${l.prix_unitaire === null ? "" : euros(l.prix_unitaire * l.contenance)}</td>
           <td class="num">${euros(l.quantite * l.prix_unitaire)}</td></tr>`).join("")}</tbody>

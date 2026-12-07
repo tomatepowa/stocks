@@ -42,7 +42,7 @@ async function decorerArticleOfficiel(form, article, nom = "article") {
   carte.classList.remove("vide-lecture");
   carte.closest(".theme")?.classList.remove("vide-lecture");
   if (ref) {
-    // Les champs d'une référence se montrent selon le type de produit de son article.
+    // Les champs d'un produit se montrent selon le type de produit de son article.
     const id = form.elements.article_id && form.elements.article_id.value;
     const a = id ? await api(`/api/e/article/${id}`).catch(() => null) : null;
     form.dataset.nature = a ? a.nature : "";
@@ -92,7 +92,7 @@ async function decorerArticleOfficiel(form, article, nom = "article") {
     const types = { 0: "princeps", 1: "générique", 2: "complémentarité posologique", 4: "substituable" };
     lignes.push(`<div><b>Groupe</b> ${esc(libelleCourt(d.generique.libelle))} ${info(types[d.generique.type] || "")}</div>`);
   }
-  $(".officiel-corps", carte).innerHTML = lignes.join("") || `<p class="discret">${ref ? "Aucun code officiel sur cette référence" : "Aucune classe ATC sur cet article"} : « Chercher un code… » pour en choisir un.</p>`;
+  $(".officiel-corps", carte).innerHTML = lignes.join("") || `<p class="discret">${ref ? "Aucun code officiel sur ce produit" : "Aucune classe ATC sur cet article"} : « Chercher un code… » pour en choisir un.</p>`;
   if (ref && d.eudamed) brancherMajEudamed(carte, { [article.id]: d.eudamed });
 }
 
@@ -114,7 +114,7 @@ function ouvrirRechercheOfficielle(form, nom = "article") {
     <div class="ligne-champs"><select id="ro-type">${types.map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select>
       <input type="search" id="ro-q" placeholder="Code ou libellé…" value="${esc(nomCherche.split(" ")[0])}" autocomplete="off"></div>
     <div id="ro-resultats" class="ro-resultats"></div>
-    <p class="texte-aide">Un clic reprend les codes dans la fiche (à enregistrer ensuite). Une référence n'appartient qu'à un article : ses codes sont uniques dans le référentiel.</p></div>`;
+    <p class="texte-aide">Un clic reprend les codes dans la fiche (à enregistrer ensuite). Un produit n'appartient qu'à un article : ses codes sont uniques dans le référentiel.</p></div>`;
   document.body.appendChild(voile);
   const fermer = () => voile.remove();
   $(".fermer", voile).addEventListener("click", fermer);

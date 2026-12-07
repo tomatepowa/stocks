@@ -8,7 +8,8 @@ TITRE = "« À risque » réservé aux médicaments : refusé à un article d'é
 THEME = "Articles"
 A_VOIR = ["Article « ART14 Détergent chloré, bidon 5 L » de l'économat : le cocher « à risque » est refusé",
           "Le déclarer à risque en médecine polyvalente des Pins est refusé aussi, comme pour les gants d'examen (DM)",
-          "Un type qui a des médicaments à risque par service ne perd pas ses champs médicament"]
+          "Un type qui a des médicaments à risque par service ne perd pas ses champs médicament",
+          "« ART14 Chlorure de potassium » à risque en médecine des Pins : le passer à l'économat est refusé"]
 
 MESSAGE = "ne concerne que les médicaments"
 
@@ -16,7 +17,11 @@ MESSAGE = "ne concerne que les médicaments"
 def construire(S):
     a = creer("article", referentiel_id=S["ref"]["ECO-GRP"]["id"], nature="economat", famille_id=S["fam"]["economat:ENTR"]["id"],
               designation=f"{CODE} Détergent chloré, bidon 5 L", unite_stock="bidon")
-    return {"article": a["id"], "_liens": [lien("article", lire("article", a["id"]))]}
+    k = creer("article", referentiel_id=S["ref"]["MED-GRP"]["id"], nature="medicament", famille_id=S["fam"]["medicament:ANTALG"]["id"],
+              designation=f"{CODE} Chlorure de potassium 10 % ampoule", unite_stock="ampoule")
+    creer("risque_service", article_id=k["id"], service_id=S["srv"]["PIN:MED"]["id"], motif="Électrolyte concentré")
+    return {"article": a["id"], "kcl": k["id"],
+            "_liens": [lien("article", lire("article", a["id"])), lien("article", lire("article", k["id"]))]}
 
 
 def verifier(S, R):
@@ -31,3 +36,6 @@ def verifier(S, R):
     # Les médicaments ont des articles à risque par service (chlorure de potassium) : le type garde ses champs médicament.
     nature = lister("nature", code="medicament")[0]
     refuse("retirez-les d'abord", f"/e/nature/{nature['id']}", {"champs_medicament": False}, "PUT")
+    # Un article à risque dans des services ne change pas de type pour un type sans les champs médicament.
+    refuse(MESSAGE, f"/e/article/{R['kcl']}", {"nature": "economat", "famille_id": S["fam"]["economat:ENTR"]["id"]}, "PUT")
+    assert lire("article", R["kcl"])["nature"] == "medicament"

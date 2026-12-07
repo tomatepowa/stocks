@@ -20,4 +20,4 @@ def construire(S):
 
 def verifier(S, R):
     assert [x["id"] for x in lister("reference", article_id=R["article"])] == [R["produit"]], "le produit précis a remplacé le vierge"
-    refuse("n'admet qu'une référence", "/e/reference", {"article_id": R["article"], "lpp": "8154270", "laboratoire": "GROUPE LEPINE"})
+    refuse("n'admet qu'un produit", "/e/reference", {"article_id": R["article"], "lpp": "8154270", "laboratoire": "GROUPE LEPINE"})

@@ -35,7 +35,7 @@ def verifier(S, R):
     assert len(pump) == 1, f"un seul PUMP pour l'article aux Pins : {pump}"
     # Un produit d'un autre article ne se reçoit pas sous celui-ci.
     furo = S["prod"]["MED-GRP:furo40"][0]
-    refuse("celle d'un autre article", "/reception", {
+    refuse("celui d'un autre article", "/reception", {
         "magasin_destination_id": mag, "fournisseur_id": S["four"]["grossiste"]["id"], "document": f"{CODE} refusé",
         "lignes": [{"article_id": R["article"], "reference_id": furo["id"], "quantite": 1, "prix_unitaire": 0.02,
                     "lot": f"{CODE}-X", "peremption": PEREMPTION}]})

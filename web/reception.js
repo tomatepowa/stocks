@@ -19,7 +19,7 @@ async function pageReception() {
   $("#page").innerHTML = `
     <div class="tete-liste"><h1>Réception d'un colis</h1>
       <span class="compte">${copie ? `Comme ${codeHtml(copie.doc.code)} : relisez les quantités, saisissez lots, péremptions et BL`
-        : "Plusieurs références d'un même bon de livraison, enregistrées ensemble"}</span></div>
+        : "Plusieurs produits d'un même bon de livraison, enregistrées ensemble"}</span></div>
     <form id="rc-form" class="rc" novalidate autocomplete="off">
       <div class="ligne-champs rc-tete">
         <label class="filtre"><span title="Magasin proposé pour chaque ligne ; une ligne peut arriver ailleurs (frigo…)">Magasin par défaut *</span>${await comboHtml("magasin_destination_id", "magasin", r.magasin, { placeholder: "PUI, économat…" })}</label>

@@ -420,8 +420,8 @@ pub static ENTITES: &[Entite] = &[
             c("sterile", "Stérile", Booleen).s("Produit › Dispositif médical").quand("nature", DM).x(),
             c("usage_unique", "Usage unique", Booleen).s("Produit › Dispositif médical").quand("nature", DM).x(),
 
-            c("references", "Références", Texte).l().s("Identité").derive("(select string_agg(coalesce(r.laboratoire, r.designation, r.code), ' · ' order by r.rang, r.id) from reference r where r.article_id = t.id and r.actif)").aide("Produits précis (laboratoire, CIP, UCD, LPP, GTIN) rangés sous cet article : section « Références » de la fiche."),
-            c("references_multiples", "Plusieurs références", Choix(OUI_NON)).s("Identité").aide("Plusieurs produits interchangeables (laboratoires, fabricants) partagent-ils le stock de cet article ? Vide : réglage du type de produit (les DMI n'en ont qu'une)."),
+            c("references", "Produits", Texte).l().s("Identité").derive("(select string_agg(coalesce(r.laboratoire, r.designation, r.code), ' · ' order by r.rang, r.id) from reference r where r.article_id = t.id and r.actif)").aide("Produits précis (laboratoire, CIP, UCD, LPP, GTIN) rangés sous cet article : section « Produits et prix » de la fiche."),
+            c("references_multiples", "Plusieurs produits", Choix(OUI_NON)).s("Identité").aide("Plusieurs produits interchangeables (laboratoires, fabricants) partagent-ils le stock de cet article ? Vide : réglage du type de produit (les DMI n'en ont qu'un)."),
 
             c("liste", "Classement", Choix(&[("aucune", "Aucun"), ("liste_I", "Liste I"), ("liste_II", "Liste II"), ("stupefiant", "Stupéfiant"), ("assimile_stupefiant", "Assimilé stupéfiant")])).req().l().s("Sécurité et conservation").quand("nature", MED).badge("*").x(),
             c("a_risque", "À risque (liste de la PUI)", Booleen).l().s("Sécurité et conservation").quand("nature", MED).badge("À risque"),
@@ -433,7 +433,7 @@ pub static ENTITES: &[Entite] = &[
             c("pictogrammes", "Pictogrammes de danger", Texte).s("Sécurité et conservation").quand("nature", ECO).x().aide("Pictogrammes CLP, ex. « SGH05, SGH07 » : 01 explosif, 02 inflammable, 03 comburant, 04 gaz sous pression, 05 corrosif, 06 toxique, 07 nocif ou irritant, 08 danger pour la santé, 09 dangereux pour l'environnement."),
             c("fds", "Fiche de données de sécurité", Texte).s("Sécurité et conservation").quand("nature", ECO).x().aide("Lien vers la FDS du fournisseur (adresse web ou chemin du fichier)."),
 
-            c("unite_stock", "Unité de stock", Texte).s("Logistique › Unités").x().aide("Unité dans laquelle se comptent le stock, le PUMP, les cessions et le registre, commune à toutes ses références. Vide à la création : celle du type, puis celle de la présentation BDPM de la première référence avec un CIP. Ne change plus après le premier mouvement."),
+            c("unite_stock", "Unité de stock", Texte).s("Logistique › Unités").x().aide("Unité dans laquelle se comptent le stock, le PUMP, les cessions et le registre, commune à tous ses produits. Vide à la création : celle du type, puis celle de la présentation BDPM du premier produit avec un CIP. Ne change plus après le premier mouvement."),
             c("conditionnement_achat_id", "Conditionnement d'achat", Ref("conditionnement")).s("Logistique › Unités").derive("conditionnement_defaut(t.id, null, null, false)").aide("La boîte du prix principal : on la change sur le prix du fournisseur."),
             c("niveau_delivrance", "Délivré aux services", Choix(NIVEAUX)).s("Logistique › Unités").aide("Niveau proposé par défaut pour les sorties vers les UF, chez chaque produit (la boîte de ce produit). Vide : à l'unité de stock."),
             c("conditionnement_delivrance_id", "Conditionnement de délivrance", Ref("conditionnement")).s("Logistique › Unités").derive("conditionnement_defaut(t.id, null, null, true)").aide("Le niveau délivré, chez le produit retenu."),
@@ -452,19 +452,19 @@ pub static ENTITES: &[Entite] = &[
     Entite {
         nom: "reference",
         table: "reference",
-        libelle: "Référence",
-        pluriel: "Références",
+        libelle: "Produit",
+        pluriel: "Produits",
         groupe: "Articles",
         etiquette: "t.code || ' – ' || coalesce(t.designation, (select a.designation from article a where a.id = t.article_id)) || coalesce(' · ' || t.laboratoire, '')",
         champs: &[
-            c("article_id", "Article", Ref("article")).req().l().s("Référence").p(1).aide("Article dont cette référence partage le stock, les seuils et le PUMP. Une référence n'appartient qu'à un article."),
-            c("code", "Code", Texte).l().aide(CODE_AUTO).s("Référence"),
-            c("designation", "Désignation", Texte).l().s("Référence").aide("Nom commercial du produit. Vide : repris du CIP ou de l'UCD, sinon celui de l'article."),
-            c("laboratoire", "Laboratoire ou fabricant", Texte).l().s("Référence").aide("Titulaire de l'AMM ou fabricant. Vide : repris du CIP ou de l'UCD."),
-            c("reference_fabricant", "Référence fabricant", Texte).l().s("Référence").aide("Référence du catalogue du fabricant (dispositifs)."),
-            c("rang", "Rang (1 = retenue)", Entier).l().s("Référence").aide("1 : la référence retenue (marché en cours), proposée par défaut pour les prix, les commandes et les réceptions. Vide à la création : 1 pour la première, 2 ensuite."),
-            c("actif", "Active", Booleen).s("Référence"),
-            c("unite_stock", "Unité de stock", Texte).s("Référence").derive("(select a.unite_stock from article a where a.id = t.article_id)"),
+            c("article_id", "Article", Ref("article")).req().l().s("Produit").p(1).aide("Article dont ce produit partage le stock, les seuils et le PUMP. Un produit n'appartient qu'à un article."),
+            c("code", "Code", Texte).l().aide(CODE_AUTO).s("Produit"),
+            c("designation", "Désignation", Texte).l().s("Produit").aide("Nom commercial du produit. Vide : repris du CIP ou de l'UCD, sinon celui de l'article."),
+            c("laboratoire", "Laboratoire ou fabricant", Texte).l().s("Produit").aide("Titulaire de l'AMM ou fabricant. Vide : repris du CIP ou de l'UCD."),
+            c("reference_fabricant", "Référence fabricant", Texte).l().s("Produit").aide("Référence du catalogue du fabricant (dispositifs)."),
+            c("rang", "Rang (1 = retenu)", Entier).l().s("Produit").aide("1 : le produit retenu (marché en cours), proposée par défaut pour les prix, les commandes et les réceptions. Vide à la création : 1 pour le premier, 2 ensuite."),
+            c("actif", "Actif", Booleen).s("Produit"),
+            c("unite_stock", "Unité de stock", Texte).s("Produit").derive("(select a.unite_stock from article a where a.id = t.article_id)"),
 
             c("cip13", "Code CIP 13", Texte).l().s("Codes officiels").quand("nature", MED).aide("Clé de contrôle vérifiée ; unique dans le référentiel. Complète la désignation, le laboratoire, l'UCD et la boîte (BDPM)."),
             c("cip7", "Code CIP 7", Texte).s("Codes officiels").quand("nature", MED),
@@ -571,7 +571,7 @@ pub static ENTITES: &[Entite] = &[
                 case when u.listes ~ 'S' and u.prix_ht is not null then 'SMR ' || replace(to_char(u.prix_ht, 'FM999999990.00'), '.', ',') || ' €' end, \
                 case when u.listes ~ 'R' and u.prix_ht is not null then 'Rétrocession ' || replace(to_char(u.prix_ht, 'FM999999990.00'), '.', ',') || ' €' end, \
                 case when l.tarif is not null then 'LPP ' || replace(to_char(l.tarif, 'FM999999990.00'), '.', ',') || ' €' || case when l.en_sus then ' en sus' else '' end end), '') \
-                from reference a left join ref_ucd u on u.ucd7 = a.ucd7 left join ref_lpp l on l.code = a.lpp where a.id = coalesce(t.reference_id, reference_retenue(t.article_id)))").aide("Tarifs officiels de la référence vendue (référentiels importés) : en sus MCO et SMR et rétrocession par UCD (Assurance Maladie), tarif LPP par unité. Vide si elle n'a ni UCD ni LPP tarifés."),
+                from reference a left join ref_ucd u on u.ucd7 = a.ucd7 left join ref_lpp l on l.code = a.lpp where a.id = coalesce(t.reference_id, reference_retenue(t.article_id)))").aide("Tarifs officiels du produit vendu (référentiels importés) : en sus MCO et SMR et rétrocession par UCD (Assurance Maladie), tarif LPP par unité. Vide s'il n'a ni UCD ni LPP tarifés."),
             c("taux_tva", "TVA (%)", Decimal).s("Prix"),
             c("date_debut", "Prix valable du", Date).s("Prix"),
             c("date_fin", "au", Date).s("Prix"),
@@ -609,7 +609,7 @@ pub static ENTITES: &[Entite] = &[
         champs: &[
             c("commande_id", "Commande", Ref("commande")).req().l().p(1),
             c("article_id", "Article", Ref("article")).req().l(),
-            c("reference_id", "Référence", Ref("reference")).l().aide("Produit précis commandé. Vide : celui du prix du fournisseur, sinon la référence retenue de l'article."),
+            c("reference_id", "Produit", Ref("reference")).l().aide("Produit précis commandé. Vide : celui du prix du fournisseur, sinon le produit retenu de l'article."),
             c("fournisseur_id", "Fournisseur", Ref("fournisseur")).derive("(select c.fournisseur_id from commande c where c.id = t.commande_id)"),
             c("reference_fournisseur", "Référence fournisseur", Texte),
             c("conditionnement_id", "Conditionnement", Ref("conditionnement")).l().aide("Vide : commandé en unités de stock."),
@@ -707,7 +707,7 @@ pub static ENTITES: &[Entite] = &[
         champs: &[
             c("article_id", "Article", Ref("article")).req().l().p(1),
             c("lot", "N° de lot", Texte).req().l(),
-            c("reference_id", "Référence", Ref("reference")).l().aide("Produit précis (laboratoire, fabricant) entré sous ce lot."),
+            c("reference_id", "Produit", Ref("reference")).l().aide("Produit précis (laboratoire, fabricant) entré sous ce lot."),
             c("gtin", "GTIN du fabricant", Texte).l().aide("Distingue deux fabricants qui auraient le même n° de lot."),
             c("peremption", "Péremption", Date).l(),
             c("cree_le", "Première entrée", Horodatage).l(),
@@ -751,7 +751,7 @@ pub static ENTITES: &[Entite] = &[
             c("circuit", "Circuit", Choix(&[("approvisionnement", "Approvisionnement"), ("distribution", "Distribution"), ("interne", "Interne et ajustements")])).calc().s("Mouvement").derive("case when t.type in ('reception', 'retour_fournisseur') then 'approvisionnement' when t.type in ('sortie', 'retour_service') then 'distribution' else 'interne' end").aide("Approvisionnement : réceptions et retours au fournisseur. Distribution : sorties vers les UF et retours des services. Interne : transferts, déplacements, destructions, inventaires."),
             c("type", "Type", Choix(&[("reception", "Réception fournisseur"), ("transfert", "Transfert entre magasins"), ("deplacement", "Déplacement d'emplacement"), ("sortie", "Sortie vers une UF"), ("retour_service", "Retour d'une UF"), ("retour_fournisseur", "Retour au fournisseur"), ("destruction", "Destruction"), ("inventaire_plus", "Inventaire : écart en plus"), ("inventaire_moins", "Inventaire : écart en moins")])).req().l().badge("*").s("Mouvement"),
             c("article_id", "Article", Ref("article")).req().l().p(1).s("Mouvement"),
-            c("reference_id", "Référence", Ref("reference")).s("Mouvement").aide("Produit précis passé : celui du code-barres lu, du lot, de la commande ou du prix du fournisseur. Vide si on ne peut pas le savoir (sortie sans lot d'un article à plusieurs références)."),
+            c("reference_id", "Produit", Ref("reference")).s("Mouvement").aide("Produit précis passé : celui du code-barres lu, du lot, de la commande ou du prix du fournisseur. Vide si on ne peut pas le savoir (sortie sans lot d'un article à plusieurs produits)."),
             c("quantite", "Quantité (unité de stock)", Decimal).l().s("Mouvement").aide("Ou bien le nombre de conditionnements : il est converti."),
             c("nombre", "Ou nombre de conditionnements", Decimal).s("Mouvement").aide("Boîtes, cartons… convertis en unité de stock par le contenu du conditionnement choisi (sinon celui du prix du fournisseur, ou du niveau délivré de l'article)."),
             c("conditionnement_id", "Conditionnement", Ref("conditionnement")).s("Mouvement").aide("Vide : la boîte du prix du fournisseur, sinon du prix principal ; pour une sortie, le niveau délivré de l'article, chez le produit sorti."),
@@ -831,7 +831,7 @@ pub static ENTITES: &[Entite] = &[
             c("peremption_sortie", "Péremption à la sortie", Choix(TRAC)).req().s("Traçabilité proposée aux nouveaux articles"),
             c("conservation", "Conservation", Choix(&[("ambiante", "Température ambiante"), ("refrigere", "Réfrigéré (2 à 8 °C)"), ("congele", "Congelé")])).req().s("Valeurs proposées aux nouveaux articles"),
             c("unite_stock", "Unité de stock", Texte).req().s("Valeurs proposées aux nouveaux articles"),
-            c("references_multiples", "Plusieurs références par article", Booleen).l().s("Champs et règles").badge("Multi-réf.").aide("Plusieurs produits interchangeables (laboratoires, fabricants) peuvent partager le stock d'un article. Non : une seule référence par article (DMI). Chaque article peut changer ce réglage."),
+            c("references_multiples", "Plusieurs produits par article", Booleen).l().s("Champs et règles").badge("Multi-réf.").aide("Plusieurs produits interchangeables (laboratoires, fabricants) peuvent partager le stock d'un article. Non : un seul produit par article (DMI). Chaque article peut changer ce réglage."),
             c("compte_comptable", "Compte comptable", Texte).s("Valeurs proposées aux nouveaux articles"),
             c("ordre", "Ordre d'affichage", Entier).l(),
             c("actif", "Actif", Booleen).l(),

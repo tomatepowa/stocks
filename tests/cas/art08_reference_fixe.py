@@ -23,7 +23,7 @@ def verifier(S, R):
     para = S["art"]["MED-GRP:para500"]
     bio, dol = S["prod"]["MED-GRP:para500"][:2]
     refuse("déjà porté par l'article", "/e/reference", {"article_id": R["article"], "cip13": BIOGARAN, "_confirme": True})
-    refuse("déjà celui de la référence", "/e/reference", {"article_id": para["id"], "cip13": BIOGARAN, "_confirme": True})
+    refuse("déjà celui du produit", "/e/reference", {"article_id": para["id"], "cip13": BIOGARAN, "_confirme": True})
     refuse("ne change pas d'article", f"/e/reference/{dol['id']}", {"article_id": R["article"]}, "PUT")
     assert lire("reference", dol["id"])["article_id"] == para["id"]
     assert lire("reference", bio["id"])["cip13"] == BIOGARAN

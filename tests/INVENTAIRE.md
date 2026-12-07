@@ -77,9 +77,9 @@ Chaque cas porte son code dans tout ce qu'il crée.
   - import d'un catalogue CSV ;
   - lien par le code externe ;
   - reprise champ par champ, avec la provenance gardée.
-- ✅ ART14 « À risque » réservé aux médicaments : refusé à l'économat et aux DM, sur la fiche comme par service.
+- ✅ ART14 « À risque » réservé aux médicaments : refusé à l'économat et aux DM, sur la fiche comme par service ; un article à risque dans des services ne passe pas à un autre type.
 - ✅ ART15 Produit dangereux de l'économat : pictogrammes de danger (SGH01 à SGH09) et FDS ; refusé aux médicaments et aux DM.
-- ⚠️ ART90 Équivalence BDPM : « 500,00 mg » = « 500 mg », « 1000 mg/100 ml » = « 10 mg/1 ml ».
+- ✅ ART90 Équivalence BDPM : « 500,00 mg » = « 500 mg », « 1000 mg/100 ml » = « 10 mg/1 ml ».
 
 ## Conditionnements : CND
 
@@ -92,7 +92,7 @@ Chaque cas porte son code dans tout ce qu'il crée.
   - scan GS1 → article, lot, péremption.
 - ☐ CND04 Contenu d'une boîte modifié : les commandes et les mouvements gardent le leur.
 - ☐ CND05 Délivrance au niveau réglé, chez le produit sorti.
-- ⚠️ CND90 Pluriel des unités en -eau (« rouleaux »).
+- ✅ CND90 Pluriel des unités en -eau, -au, -eu (« rouleaux »).
 
 ## Codes et référentiels : COD
 
@@ -133,7 +133,7 @@ Chaque cas porte son code dans tout ce qu'il crée.
   - une série déjà en stock est refusée.
 - ☐ REC06 Un lot = une péremption ; le même lot chez un autre fabricant se distingue par son GTIN.
 - ☐ REC07 Article réfrigéré reçu hors du frigo : alerte de conservation.
-- ☐ REC08 Une réception ne se modifie pas ; un retour ne dépasse pas ce qui a été reçu.
+- ✅ REC08 Une réception ne se modifie pas ; un retour ne dépasse pas ce qui a été reçu.
 
 ## Bons : BON
 
@@ -148,7 +148,7 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ☐ BON09 Destruction (DES), motif obligatoire.
 - ☐ BON10 UF d'un autre établissement : refusée.
 - ☐ BON11 Circuit de l'économat : magasin de l'économat → UF.
-- ☐ BON12 Un bon ne se modifie pas et ne s'efface pas.
+- ✅ BON12 Un bon ne se modifie pas et ne s'efface pas.
 
 ## Lots et traçabilité : LOT
 
@@ -158,10 +158,10 @@ Chaque cas porte son code dans tout ce qu'il crée.
 
 ## Stupéfiants : STU
 
-- ☐ STU01 Contrôle strict (Pins) : stupéfiant hors coffre refusé.
-- ☐ STU02 Contrôle souple (Littoral) : on passe outre avec un motif, c'est marqué « hors règle » et visible au registre.
-- ☐ STU03 Registre : entrées, sorties, soldes.
-- ☐ STU04 Lot obligatoire en sortie.
+- ✅ STU01 Contrôle strict (Pins) : stupéfiant hors coffre refusé.
+- ✅ STU02 Contrôle souple (Littoral) : on passe outre avec un motif, c'est marqué « hors règle » et visible au registre.
+- ✅ STU03 Registre : entrées, sorties, soldes.
+- ✅ STU04 Lot obligatoire en sortie.
 
 ## Évolution du stock : EVO
 
@@ -170,8 +170,8 @@ Chaque cas porte son code dans tout ce qu'il crée.
 ## Valorisation : VAL
 
 - ✅ VAL01 PUMP recalculé à chaque réception (deux prix), noté sur chaque réception (historique), courbe du PUMP.
-- ☐ VAL02 Un PUMP par propriétaire (Pins ≠ Nord ≠ Sud).
-- ☐ VAL03 Retour au fournisseur au prix reçu.
+- ✅ VAL02 Un PUMP par propriétaire (Pins ≠ Nord ≠ Sud).
+- ⚠️ VAL03 Retour au fournisseur au prix reçu.
 - ✅ VAL04 Évolution de la valeur du stock, chaque date au PUMP de cette date.
 
 ## Inventaires : INV

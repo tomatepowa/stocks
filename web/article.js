@@ -1,6 +1,6 @@
 // Fiche d'un article, en trois questions, rien d'affiché deux fois :
 // - « Article » : ce que l'on gère, en une carte compacte (lecture ; « Modifier » ouvre le formulaire complet) ;
-// - « Produits et prix » : chaque produit (référence) → ses boîtes et leurs codes-barres → les prix des fournisseurs.
+// - « Produits et prix » : chaque produit → ses boîtes et leurs codes-barres → les prix des fournisseurs.
 //   Chaque produit a ses niveaux de conditionnement (boîte de 14, carton de 10 boîtes, palette), un par niveau.
 //   Un seul produit sans laboratoire ni code (produit vierge) : ce niveau disparaît, on voit directement les boîtes ;
 // - « Établissements et magasins » : ceux qui ont du stock ou un seuil, en lignes ; les autres sur une ligne.
@@ -310,7 +310,7 @@ function resteArticleHtml(blocs, ligne) {
       <span class="compte">qui a créé ou modifié la fiche, et quoi</span></header><div class="lie-corps" id="lie-historique"><p class="vide">…</p></div></section>`;
 }
 
-/** Produits que la BDPM dit équivalents aux références de l'article (même spécialité, même groupe générique, ou
+/** Produits que la BDPM dit équivalents aux produits de l'article (même spécialité, même groupe générique, ou
  *  mêmes substances, dosages et forme), une ligne par spécialité, ses boîtes à ajouter d'un clic. */
 async function dessinerEquivalents(a) {
   const zone = $("#equivalents-bdpm");
@@ -330,7 +330,7 @@ async function dessinerEquivalents(a) {
       <td><span class="badge petit${x.niveau === "composition" ? " gris" : ""}">${niveaux[x.niveau] || ""}</span></td>
       <td>${boites.map((b) => {
         const lib = b.unite ? `${nf.format(Number(b.quantite))} ${b.quantite > 1 ? pluriel_(b.unite) : b.unite}` : "présentation";
-        if (b.reference) return `<span class="eq-boite deja" title="Déjà la référence ${esc(b.reference.code)}">${esc(lib)} · déjà sous ${codeHtml(b.reference.article)}</span>`;
+        if (b.reference) return `<span class="eq-boite deja" title="Déjà le produit ${esc(b.reference.code)}">${esc(lib)} · déjà sous ${codeHtml(b.reference.article)}</span>`;
         return `<button type="button" class="petit eq-boite${b.meme_unite ? "" : " attention"}" data-cip="${esc(b.cip13)}"
           title="CIP ${esc(b.cip13)} · ${esc(b.presentation || "")}${b.meme_unite ? "" : ` · se compte en ${esc(b.unite)}, pas en ${esc(a.unite_stock)}`}">＋ ${esc(lib)}</button>`;
       }).join(" ")}</td></tr>`;

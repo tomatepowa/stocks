@@ -109,7 +109,7 @@ référentiels officiels dans [README.md](README.md).
 
 - Appliquées au démarrage, suivies dans la table `_migration`. **Une migration appliquée ne se modifie
   pas** : on en ajoute une nouvelle. Comme la base est jetable, on peut aussi, sur demande, regrouper les
-  migrations dans `001_schema.sql` et reconstruire la base (dernière fois : 001 à 006, décembre 2026). Garder son rangement (tables par
+  migrations dans `001_schema.sql` et reconstruire la base (dernière fois le 7 décembre 2026 : 001 à 006 regroupées dans 001 ; les 002 et suivantes ont été ajoutées depuis). Garder son rangement (tables par
   thème, données de référence, puis chaque fonction suivie de ses triggers) et ses commentaires ; vérifier que le `pg_dump`
   d'une base neuve est le même avant et après, objet par objet. Mettre de côté les tables `ref_*` et les remettre ensuite.
 - Les triggers d'un même moment s'exécutent par ordre alphabétique : nommer en conséquence
@@ -139,7 +139,8 @@ référentiels officiels dans [README.md](README.md).
   À l'écran, seul le numéro du document existe : un mouvement est une ligne de sa réception ou de son bon (pas de fiche, pas de numéro MVT
   affiché), et toute saisie passe par « Réceptionner un colis » ou la préparation d'un bon.
 - **Références** : l'article est ce qu'on gère (stock, seuils, PUMP, livret : « Paracétamol 500 mg gélule ») ; une
-  référence (`reference`, PRD…) est le produit précis d'un fabricant (CIP, UCD, LPP, laboratoire). Plusieurs références
+  référence (`reference`, PRD…) est le produit précis d'un fabricant (CIP, UCD, LPP, laboratoire). **À l'écran elle s'appelle
+  « produit »** (sigle PRD) ; « référence » y est réservé aux codes de catalogue (réf. fournisseur, réf. fabricant). Plusieurs références
   interchangeables partagent un article ; une référence n'appartient qu'à un article (codes uniques dans le référentiel).
   **Un seul parent par table** : tout article a au moins une référence (créée vierge avec lui ; le premier produit précis
   ajouté la remplace tant qu'elle n'a servi à rien) ; conditionnements, codes-barres et prix appartiennent à une référence,

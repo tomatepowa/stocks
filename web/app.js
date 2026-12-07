@@ -32,7 +32,7 @@ async function api(url, options = {}) {
   return d;
 }
 
-/** Écriture que la base peut demander de confirmer (« À confirmer : … », ex. une référence que la BDPM ne range
+/** Écriture que la base peut demander de confirmer (« À confirmer : … », ex. un produit que la BDPM ne range
  *  pas avec les autres de l'article) : la question est posée, et l'écriture renvoyée avec `_confirme` si l'on confirme.
  *  Rend null si l'on renonce. */
 async function apiConfirme(url, methode, corps) {
@@ -444,7 +444,7 @@ const OUTILS = {
   achats: ["Préparer des commandes", "＋", "Articles à commander et catalogues, une commande par fournisseur."],
   tarifs: ["Tarifs des fournisseurs", "€", "Tous les prix d'un fournisseur, à mettre à jour ensemble."],
   a_verifier: ["Codes-barres à vérifier", "?", "CIP posés sur la boîte que dit la BDPM.", "#code_barre?origine=bdpm"],
-  receptionner: ["Réceptionner un colis", "▤", "Plusieurs références d'un même bon de livraison, en une fois."],
+  receptionner: ["Réceptionner un colis", "▤", "Plusieurs produits d'un même bon de livraison, en une fois."],
   vue_stock: ["Vue du stock", "▦", "Stock par établissement, magasin et lot, valorisé, péremptions."],
   plan: ["Plan de la structure", "⌗", "Établissements, PUI, magasins et circuits, d'un coup d'œil."],
   registre: ["Registre des stupéfiants", "§", "Entrées, sorties et soldes par mois, imprimable."],
@@ -735,7 +735,7 @@ async function pageListe() {
       ${["stock", "lot"].includes(e.nom) ? champDateReference() : ""}
       ${e.nom === "stock" ? choixDuree() : ""}
       ${action ? `<a class="bouton principal" href="${action[1]}">${action[0]}</a>` : ""}
-      ${e.nom === "reception" ? `<a class="bouton" href="#receptionner" title="Plusieurs références d'un même bon de livraison">Réceptionner un colis</a>` : ""}
+      ${e.nom === "reception" ? `<a class="bouton" href="#receptionner" title="Plusieurs produits d'un même bon de livraison">Réceptionner un colis</a>` : ""}
       ${["reception", "bon", "mouvement"].includes(e.nom) ? "" : e.mode === "lecture" ? `<span class="compte">Calculé par la base</span>` : `<button type="button" class="${action ? "" : "principal"}" id="nouveau">Nouveau</button>`}
     </div>
     ${ongletsCircuit(e, m)}
@@ -2025,7 +2025,7 @@ async function afficherPrixConnus() {
     <div class="prix-connus-tete"><strong>Prix déjà connus pour cet article</strong>
       <span class="compte">${autres.length ? `${autres.length} prix${moinsCher ? ` · le moins cher : ${avecCodes(nom(moinsCher))}, ${prix(moinsCher.prix_unitaire_ht)}` : ""}` : "aucun autre prix"}</span></div>
     ${alertes.map((a) => `<div class="message attention">${a}</div>`).join("")}
-    ${autres.length ? `<table><thead><tr><th>Fournisseur</th><th>Portée</th><th>Référence</th><th>Rang</th><th class="num">Prix HT</th><th class="num">Par conditionnement</th><th class="num">TVA</th><th>Validité</th></tr></thead><tbody>
+    ${autres.length ? `<table><thead><tr><th>Fournisseur</th><th>Portée</th><th>Réf. fournisseur</th><th>Rang</th><th class="num">Prix HT</th><th class="num">Par conditionnement</th><th class="num">TVA</th><th>Validité</th></tr></thead><tbody>
       ${autres.sort((a, b) => a.rang - b.rang || Number(a.prix_unitaire_ht) - Number(b.prix_unitaire_ht)).map((l) => `
         <tr data-id="${l.id}" class="${l.actif ? "" : "inactif"}${memePortee(l) ? " meme-portee" : ""}">
           <td>${avecCodes(nom(l))}</td><td>${avecCodes(lieu(l))}</td><td>${esc(l.reference_fournisseur || "")}</td>
@@ -2124,8 +2124,8 @@ const IDENTITE = {
   referentiel: ["#546e7a", "RÉF", "Catalogue d'articles, partagé par plusieurs établissements ou propre à un seul."],
   etablissement_referentiel: ["#607d8b", "UTIL", "Établissement qui utilise ce référentiel, pour un type de produit."],
   famille: ["#689f38", "FAM", "Famille d'articles, commune au groupe ou propre à un référentiel."],
-  article: ["#2e7d32", "ART", "Ce que l'on gère : stock, seuils, PUMP, livret, pour tous les établissements qui partagent son référentiel. Ses références sont les produits précis qui le composent."],
-  reference: ["#3e7b8c", "PROD", "Produit précis d'un laboratoire ou d'un fabricant (CIP, UCD, LPP, GTIN), rangé sous un article : plusieurs références interchangeables partagent son stock."],
+  article: ["#2e7d32", "ART", "Ce que l'on gère : stock, seuils, PUMP, livret, pour tous les établissements qui partagent son référentiel. Ses produits sont les produits précis (laboratoires, fabricants) qui le composent."],
+  reference: ["#3e7b8c", "PRD", "Produit précis d'un laboratoire ou d'un fabricant (CIP, UCD, LPP, GTIN), rangé sous un article : plusieurs produits interchangeables partagent son stock."],
   article_site: ["#00897b", "SITE", "Un article dans un établissement : livret, code et libellé locaux."],
   article_magasin: ["#00695c", "SEU", "Stock mini, stock maxi et point de commande d'un article dans un magasin, avec son emplacement habituel."],
   risque_service: ["#c62828", "RISQ", "Médicament à risque dans un service, en plus de la liste de la PUI."],
