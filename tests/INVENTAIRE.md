@@ -77,6 +77,7 @@ Chaque cas porte son code dans tout ce qu'il crée.
   - import d'un catalogue CSV ;
   - lien par le code externe ;
   - reprise champ par champ, avec la provenance gardée.
+- ✅ ART14 « À risque » réservé aux médicaments : refusé à l'économat et aux DM, sur la fiche comme par service.
 - ⚠️ ART90 Équivalence BDPM : « 500,00 mg » = « 500 mg », « 1000 mg/100 ml » = « 10 mg/1 ml ».
 
 ## Conditionnements : CND
