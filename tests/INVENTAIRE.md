@@ -91,7 +91,7 @@ Chaque cas porte son code dans tout ce qu'il crée.
   - scan GS1 → article, lot, péremption.
 - ✅ CND04 Contenu d'une boîte modifié : les commandes et les mouvements gardent le leur.
 - ✅ CND05 Délivrance au niveau réglé, chez le produit sorti.
-- ⚠️ CND91 Un GTIN par niveau : un second GTIN sur la même boîte devrait être refusé (anomalie : accepté).
+- ✅ CND91 Un GTIN actif par niveau : un second GTIN sur la même boîte est refusé ; la boîte de la BDPM ne s'impose pas à un niveau qui a déjà le sien.
 - ✅ CND90 Pluriel des unités en -eau, -au, -eu (« rouleaux »).
 
 ## Codes et référentiels : COD
@@ -192,8 +192,7 @@ Les réglages globaux sont changés, vérifiés, puis remis en place.
 Testées directement en SQL, puisque l'API les protège déjà.
 
 - ✅ SQL01 Le journal d'audit ne se modifie ni ne s'efface.
-- ⚠️ SQL02 Stock, lots et valorisation : écrits seulement par les mouvements. Anomalie : lots et PUMP modifiables en SQL direct
-  (seul le stock a son trigger).
+- ✅ SQL02 Stock, lots et valorisation : écrits seulement par les mouvements, même en SQL direct.
 - ✅ SQL03 Mouvements, réceptions et bons ne se modifient pas.
 
 ## Écrans

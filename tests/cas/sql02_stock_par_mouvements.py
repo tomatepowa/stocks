@@ -8,8 +8,6 @@ CODE = "SQL02"
 TITRE = "Stock, lots et valorisation : refus d'écrire en SQL direct, et par l'API"
 THEME = "Règles de la base"
 A_VOIR = ["« SQL02 Témoin du stock » : 10 en stock, lot SQL02-A ; aucune modification possible hors mouvement"]
-ANOMALIE = ("Les tables lot et valorisation ne sont protégées que par l'API : en SQL direct, on peut changer la péremption "
-            "d'un lot ou le PUMP (seul le stock a son trigger « stock_par_mouvement »)")
 
 
 def construire(S):
@@ -25,5 +23,9 @@ def verifier(S, R):
         refuse("", f"/e/{table}", {"article_id": a})
     assert "que par des mouvements" in sql_refuse(f"begin; update stock set quantite = 99 where article_id = {a}; rollback;")
     assert "que par des mouvements" in sql_refuse(f"begin; delete from stock where article_id = {a}; rollback;")
-    sql_refuse(f"begin; update lot set peremption = '2031-01-31' where article_id = {a}; rollback;")
-    sql_refuse(f"begin; update valorisation set pump = 99 where article_id = {a}; rollback;")
+    for q in (f"update lot set peremption = '2031-01-31' where article_id = {a}", f"delete from lot where article_id = {a}",
+              f"insert into lot (article_id, lot) values ({a}, '{CODE}-Z')", "truncate lot cascade"):
+        assert "Un lot ne se modifie que par des mouvements" in sql_refuse(f"begin; {q}; rollback;"), q
+    for q in (f"update valorisation set pump = 99 where article_id = {a}", f"delete from valorisation where article_id = {a}",
+              "truncate valorisation"):
+        assert "Le PUMP ne change que par des mouvements" in sql_refuse(f"begin; {q}; rollback;"), q

@@ -1,6 +1,6 @@
 """Un GTIN par niveau de conditionnement : un second GTIN actif sur la même boîte doit être refusé. Essayé à la
-construction, sur un article d'un référentiel à part (s'il passe, il ne gêne aucun autre cas)."""
-from api import appeler, creer, lire, lister
+construction, sur un article d'un référentiel à part."""
+from api import appeler, creer, lire, lister, refuse
 from cas._aide import lien
 
 CODE = "CND91"
@@ -8,7 +8,6 @@ TITRE = "Un GTIN par niveau : un second GTIN sur la boîte de 2 seringues est re
 THEME = "Conditionnements"
 A_VOIR = ["« CND91 Énoxaparine 4 000 UI seringue » (référentiel CND91) : la boîte de 2 a le CIP 3400936468665 comme code-barres ; "
           "y ajouter un second GTIN est refusé"]
-ANOMALIE = "Un même niveau de conditionnement accepte plusieurs GTIN actifs : aucune règle ne l'interdit en base"
 
 
 def construire(S):
@@ -23,4 +22,9 @@ def construire(S):
 
 
 def verifier(S, R):
-    assert R["statut"] >= 400, f"second GTIN accepté sur le même niveau : {R['reponse'][:200]}"
+    assert R["statut"] >= 400 and "déjà un GTIN : 3400936468665" in R["reponse"], R
+    produit = lister("reference", article_id=R["article"])[0]
+    boite = lister("code_barre", reference_id=produit["id"])[0]
+    refuse("déjà un GTIN", "/e/code_barre", {"reference_id": produit["id"], "type": "gtin", "valeur": "3400930154069",
+                                              "conditionnement_id": boite["conditionnement_id"]})
+    # Un autre type de code (IUD-ID) ou un autre niveau ne sont pas concernés : vérifié par CND01 et COD01.
