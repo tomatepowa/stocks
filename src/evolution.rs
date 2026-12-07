@@ -82,11 +82,11 @@ pub async fn pump(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Re
             select json_build_object('au', current_date, 'series', coalesce(json_agg(json_build_object(
                 'actuel', (select pump from valorisation where article_id = s.article and etablissement_id = s.etab),
                 'unite', (select unite_stock from article where id = s.article),
-                'avant', (select pump_apres from mouvement where article_id = s.article and proprietaire_destination_id = s.etab
+                'avant', (select pump_apres from mouvement where article_id = s.article and proprietaire_pump = s.etab
                              and pump_apres is not null and le < current_date - $2::int order by le desc, id desc limit 1),
                 'jours', (select coalesce(json_agg(json_build_array(j.jour, j.pump) order by j.jour), '[]') from (
                     select distinct on (le::date) le::date as jour, pump_apres as pump from mouvement
-                     where article_id = s.article and proprietaire_destination_id = s.etab and pump_apres is not null
+                     where article_id = s.article and proprietaire_pump = s.etab and pump_apres is not null
                        and le >= current_date - $2::int
                      order by le::date, le desc, id desc) j)) order by s.n), '[]'))::text
               from s",
@@ -137,9 +137,9 @@ pub async fn valeur(
             -- PUMP de chaque article et propriétaire à la fin des tranches où il a changé.
             cours as materialized (
                 select distinct on (article_id, prop, tranche) article_id, prop, tranche, pump
-                  from (select m.article_id, m.proprietaire_destination_id as prop, (current_date - m.le::date) / $2::int as tranche,
+                  from (select m.article_id, m.proprietaire_pump as prop, (current_date - m.le::date) / $2::int as tranche,
                                m.pump_apres as pump, m.le, m.id
-                          from mouvement m join prix p on p.article_id = m.article_id and p.etablissement_id = m.proprietaire_destination_id
+                          from mouvement m join prix p on p.article_id = m.article_id and p.etablissement_id = m.proprietaire_pump
                          where m.pump_apres is not null and m.le >= current_date - $1::int) c
                  order by article_id, prop, tranche, le desc, id desc
             ),
@@ -147,7 +147,7 @@ pub async fn valeur(
             avant as materialized (
                 select p.article_id, p.etablissement_id as prop, coalesce(
                     (select m.pump_apres from mouvement m
-                      where m.article_id = p.article_id and m.proprietaire_destination_id = p.etablissement_id
+                      where m.article_id = p.article_id and m.proprietaire_pump = p.etablissement_id
                         and m.pump_apres is not null and m.le < current_date - $1::int order by m.le desc, m.id desc limit 1),
                     p.pump) as pump
                   from prix p

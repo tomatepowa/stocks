@@ -166,6 +166,8 @@ référentiels officiels dans [README.md](README.md).
   le produit sorti (`conditionnement_defaut`, `designer_reference`).
 - **Valorisation** : PUMP par propriétaire du stock (établissement ou PUI centrale), avec verrous
   `pg_advisory_xact_lock`. Cessions valorisées au PUMP de celui qui cède.
+  Retour au fournisseur : réduction d'achat, au prix de la réception renvoyée, PUMP recalculé sans elle (sans
+  réception désignée : au PUMP, inchangé).
 - **Organisation** : entité juridique → établissement → pôle (facultatif) → service → UF ; PUI (une par
   établissement ou centrale pour plusieurs) → magasins → emplacements (facultatifs). Un article
   (référentiel partagé ou propre à un établissement) se décline en article-site, qui ne porte que livret, code et libellé

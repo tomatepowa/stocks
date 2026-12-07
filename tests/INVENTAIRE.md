@@ -171,7 +171,7 @@ Chaque cas porte son code dans tout ce qu'il crée.
 
 - ✅ VAL01 PUMP recalculé à chaque réception (deux prix), noté sur chaque réception (historique), courbe du PUMP.
 - ✅ VAL02 Un PUMP par propriétaire (Pins ≠ Nord ≠ Sud).
-- ⚠️ VAL03 Retour au fournisseur au prix reçu.
+- ✅ VAL03 Retour au fournisseur au prix reçu (réduction d'achat), PUMP recalculé sans la réception renvoyée ; sans réception désignée, au PUMP.
 - ✅ VAL04 Évolution de la valeur du stock, chaque date au PUMP de cette date.
 
 ## Inventaires : INV
