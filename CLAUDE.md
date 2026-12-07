@@ -68,7 +68,7 @@ référentiels officiels dans [README.md](README.md).
 | `src/commandes.rs` | Commandes fournisseurs : besoins, création (une par fournisseur), livraisons attendues |
 | `src/tarifs.rs` | Tarifs d'un fournisseur : lecture, application en une fois, tarifs payés à un autre prix |
 | `src/registre.rs` | Registre des stupéfiants, déduit des mouvements |
-| `src/evolution.rs` | Évolution du stock (quantités et valeur), déduite des mouvements |
+| `src/evolution.rs` | Évolution du stock (quantités et valeur au PUMP de chaque date) et du PUMP (`mouvement.pump_apres`), déduite des mouvements |
 | `src/rapports.rs` | Rappel de lot, cessions, vue du stock |
 | `src/officiel.rs` | Référentiels officiels (ATC, LPP, UCD, CIP, génériques, composition), recherche, équivalents BDPM, vue unifiée des codes, sociétés |
 | `src/referentiels.rs` | Catalogues des centrales, comparaison et reprise champ par champ |
@@ -79,7 +79,7 @@ référentiels officiels dans [README.md](README.md).
 | `web/etapes.js` | Parcours du produit : lieu de travail, menu par étapes, accueil « À faire », filtres par adresse |
 | `web/parametres.js`, `codes.js`, `plan.js`, `vuestock.js`, `reception.js` | Back-office, codes et scan GS1, plan de la structure, vue du stock, réception |
 | `web/achats.js` | Préparation des commandes, fiche commande, bon de commande |
-| `web/evolution.js` | Minigraphes du stock (`minigraphe(serie, titre, unite)`) et courbe agrandie, durée commune à toutes les vues |
+| `web/evolution.js` | Minigraphes du stock et du PUMP (`minigraphe(serie, titre, unite)`, série `{ pump: … }`) et courbe agrandie, durée commune à toutes les vues |
 | `web/article.js` | Fiche article rassemblée : parcours, fournisseurs et prix, conditionnements, établissements et magasins |
 | `web/tarifs.js` | Tarifs par fournisseur, relecture avant application, confirmation des prix inhabituels |
 | `web/preparer.js` | Préparation d'un bon de plusieurs articles, lots pris au premier périmé |

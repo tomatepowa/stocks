@@ -11,8 +11,9 @@ const choixDuree = () => `<select class="ev-duree" aria-label="Durée des courbe
   DUREES_EVOLUTION.map(([j, l]) => `<option value="${j}" ${j === dureeEvolution() ? "selected" : ""}>${l}</option>`).join("")}</select>`;
 
 /** Emplacement d'un minigraphe. `serie` : { article_id, magasin_id | lieu_id | etablissement_id }, ou
- *  { valeur: { filtres, ou } } pour la valeur des magasins qui correspondent à `ou`. */
-const minigraphe = (serie, titre, unite = "", classe = "") => `<button type="button" class="ev-mini ${classe}" data-serie="${esc(JSON.stringify(serie))}" data-titre="${esc(titre)}" data-unite="${esc(unite || "")}" aria-label="Évolution du stock : ${esc(titre)}"></button>`;
+ *  { valeur: { filtres, ou } } pour la valeur des magasins qui correspondent à `ou`, ou
+ *  { pump: { article_id, etablissement_id } } pour le PUMP d'un propriétaire (unité « €/… »). */
+const minigraphe = (serie, titre, unite = "", classe = "") => `<button type="button" class="ev-mini ${classe}" data-serie="${esc(JSON.stringify(serie))}" data-titre="${esc(titre)}" data-unite="${esc(unite || "")}" aria-label="Évolution : ${esc(titre)}"></button>`;
 
 // ------------------------------------------------------------------ Données
 
@@ -32,6 +33,19 @@ function pointsQuantite(r, au, jours) {
   return points.reverse();
 }
 
+/** PUMP en fin de journée : celui d'avant la période, puis le dernier de chaque journée où il a changé. */
+function pointsPump(x, au, jours) {
+  const parJour = new Map(x.jours.map(([j, p]) => [j, Number(p)])), connu = (v) => v !== null && v !== undefined;
+  let p = connu(x.avant) ? Number(x.avant) : x.jours.length ? Number(x.jours[0][1]) : Number(x.actuel || 0);
+  const points = [];
+  for (let i = jours; i >= 0; i--) {
+    const jour = jourIso(au, i);
+    if (parJour.has(jour)) p = parJour.get(jour);
+    points.push({ jour, q: p });
+  }
+  return points;
+}
+
 function pointsValeur(r, ou, jours) {
   const choisis = r.magasins.filter((m) => Object.entries(ou).every(([k, v]) => m[k] === v)), variations = new Map();
   let q = choisis.reduce((n, m) => n + Number(m.valeur), 0);
@@ -46,15 +60,17 @@ function pointsValeur(r, ou, jours) {
 
 /** Une série par demande, dans le même ordre : { points, mini, point, unite }. */
 async function chargerEvolutions(series, jours) {
-  const quantites = series.filter((s) => !s.valeur), valeurs = new Map();
+  const quantites = series.filter((s) => !s.valeur && !s.pump), pumps = series.filter((s) => s.pump), valeurs = new Map();
   for (const s of series) if (s.valeur) valeurs.set(new URLSearchParams({ jours, ...s.valeur.filtres }).toString(), null);
-  const [r] = await Promise.all([
+  const [r, rp] = await Promise.all([
     quantites.length ? api("/api/evolution", { method: "POST", body: JSON.stringify({ jours, series: quantites }) }) : null,
+    pumps.length ? api("/api/evolution/pump", { method: "POST", body: JSON.stringify({ jours, series: pumps.map((s) => s.pump) }) }) : null,
     ...[...valeurs.keys()].map(async (k) => valeurs.set(k, await api(`/api/evolution/valeur?${k}`))),
   ]);
-  let i = 0;
+  let i = 0, k = 0;
   return series.map((s) => {
     if (s.valeur) return { points: pointsValeur(valeurs.get(new URLSearchParams({ jours, ...s.valeur.filtres }).toString()), s.valeur.ou, jours) };
+    if (s.pump) { const x = rp.series[k++]; return { points: pointsPump(x, rp.au, jours), relatif: true, unite: `€/${x.unite || "unité"}` }; }
     const x = r.series[i++];
     return { points: pointsQuantite(x, r.au, jours), mini: x.mini, point: x.point, unite: x.unite };
   });
@@ -69,16 +85,23 @@ function escalier(points, x, y) {
   return `${d}H${x(points.length - 1).toFixed(1)}`;
 }
 
-const quantiteEvolution = (n, unite) => (unite === "€" ? euros(n) : enUnites(n, unite));
+const quantiteEvolution = (n, unite) => (unite === "€" ? euros(n) : String(unite).startsWith("€/") ? `${prixFin(n)} / ${unite.slice(2)}` : enUnites(n, unite));
 
-function dessinerMinigraphe(b, { points, unite }) {
-  const l = 72, h = 20, maxi = Math.max(...points.map((p) => p.q)), fin = points.at(-1);
-  const x = (i) => 1 + (i / (points.length - 1)) * (l - 6), y = (q) => h - 3 - (maxi ? q / maxi : 0) * (h - 6);
+/** Bornes verticales : de 0 au plus haut ; pour un prix (`relatif`), du plus bas au plus haut, pour voir ses variations. */
+function bornes(points, relatif) {
+  const qs = points.map((p) => p.q), haut = Math.max(...qs), bas = relatif ? Math.min(...qs) : 0;
+  if (!relatif || haut > bas) return [bas, haut];
+  return [Math.max(0, haut * 0.9), haut * 1.1 || 1];
+}
+
+function dessinerMinigraphe(b, { points, unite, relatif }) {
+  const l = 72, h = 20, [bas, haut] = bornes(points, relatif), fin = points.at(-1);
+  const x = (i) => 1 + (i / (points.length - 1)) * (l - 6), y = (q) => h - 3 - (haut > bas ? (q - bas) / (haut - bas) : 0) * (h - 6);
   const d = escalier(points, x, y), fixe = points.every((p) => p.q === fin.q);
   b.classList.toggle("fixe", fixe);
   b.innerHTML = `<svg viewBox="0 0 ${l} ${h}" width="${l}" height="${h}" aria-hidden="true"><path class="ev-aire" d="${d}V${h - 2}H${x(0)}Z"/><path class="ev-trait" d="${d}"/><circle cx="${x(points.length - 1)}" cy="${y(fin.q)}" r="2"/></svg>`;
   const u = unite || b.dataset.unite;
-  b.title = `${b.dataset.titre}\nSur ${libelleDuree()} : ${fixe ? "stock inchangé" : `de ${quantiteEvolution(points[0].q, u)} à ${quantiteEvolution(fin.q, u)}`}\nCliquer pour agrandir`;
+  b.title = `${b.dataset.titre}\nSur ${libelleDuree()} : ${fixe ? (relatif ? "inchangé" : "stock inchangé") : `de ${quantiteEvolution(points[0].q, u)} à ${quantiteEvolution(fin.q, u)}`}\nCliquer pour agrandir`;
 }
 
 let attenteEvolution = [];
@@ -131,7 +154,8 @@ function ouvrirEvolution(serie, titre, unite) {
   f.className = "question ev-fenetre";
   f.innerHTML = `<div class="fenetre-tete"><h2>${esc(titre)}</h2><span class="espace"></span><button type="button" class="discret icone fermer" title="Fermer">✕</button></div>
     <div class="ev-barre"><div class="segments">${DUREES_EVOLUTION.map(([j, l]) => `<button type="button" data-jours="${j}">${l}</button>`).join("")}</div>
-      <span class="espace"></span>${serie.article_id ? `<a href="#mouvement?article_id=${serie.article_id}&amp;circuit=">Voir l'historique</a>` : ""}</div>
+      <span class="espace"></span>${serie.article_id ? `<a href="#mouvement?article_id=${serie.article_id}&amp;circuit=">Voir l'historique</a>`
+        : serie.pump ? `<a href="#mouvement?article_id=${serie.pump.article_id}&amp;type=reception">Voir les réceptions</a>` : ""}</div>
     <div class="ev-bilan"></div><div class="ev-cadre"></div>`;
   document.body.appendChild(f);
   f.addEventListener("close", () => f.remove());
@@ -151,32 +175,37 @@ function ouvrirEvolution(serie, titre, unite) {
   dessiner();
 }
 
-/** Graduations rondes de 0 au maximum. */
-function graduations(maxi, entier) {
-  const brut = maxi / 4, p = 10 ** Math.floor(Math.log10(brut)), pas = Math.max(entier ? 1 : 0, [1, 2, 5, 10].find((k) => k * p >= brut) * p);
-  return Array.from({ length: Math.ceil(maxi / pas - 1e-9) + 1 }, (_, i) => arrondi(i * pas));
+/** Graduations rondes du minimum (0 par défaut) au maximum. */
+function graduations(maxi, entier, mini = 0) {
+  const brut = (maxi - mini) / 4, p = 10 ** Math.floor(Math.log10(brut)), pas = Math.max(entier ? 1 : 0, [1, 2, 5, 10].find((k) => k * p >= brut) * p);
+  const debut = Math.floor(mini / pas + 1e-9) * pas, net = (v) => Number(v.toPrecision(10));
+  return Array.from({ length: Math.ceil((maxi - debut) / pas - 1e-9) + 1 }, (_, i) => net(debut + i * pas));
 }
 
-function dessinerEvolution(f, { points, mini, point }, unite) {
-  const argent = unite === "€", dire = (n) => quantiteEvolution(n, unite), n = points.length, jours = n - 1;
+function dessinerEvolution(f, { points, mini, point, relatif }, unite) {
+  const argent = unite === "€" || relatif, dire = (n) => quantiteEvolution(n, unite), n = points.length, jours = n - 1;
   const somme = (k) => points.slice(1).reduce((t, p) => t + p[k], 0), bas = points.reduce((a, p) => (p.q < a.q ? p : a)), haut = points.reduce((a, p) => (p.q > a.q ? p : a));
   const vides = points.filter((p) => p.q <= 0).length, chiffre = (lib, v, plus = "") => `<div><span>${lib}</span><b>${v}</b>${plus ? `<small>${plus}</small>` : ""}</div>`;
-  $(".ev-bilan", f).innerHTML = chiffre("Aujourd'hui", dire(points.at(-1).q), `${dire(points[0].q)} au ${dateFr(points[0].jour)}`)
+  const ecart = relatif && points[0].q ? ` (${points.at(-1).q >= points[0].q ? "+" : ""}${nf.format(+((points.at(-1).q / points[0].q - 1) * 100).toFixed(1))} %)` : "";
+  $(".ev-bilan", f).innerHTML = chiffre("Aujourd'hui", dire(points.at(-1).q), `${dire(points[0].q)} au ${dateFr(points[0].jour)}${ecart}`)
     + (argent ? "" : chiffre("Entrées", dire(somme("e"))) + chiffre("Sorties", dire(somme("s")), `${nf.format(+(somme("s") / jours).toFixed(1))} par jour`))
     + chiffre("Plus haut", dire(haut.q), `le ${dateFr(haut.jour)}`) + chiffre("Plus bas", dire(bas.q), vides > 1 && !argent ? `${pluriel(vides, "jour")} sans stock` : `le ${dateFr(bas.jour)}`)
-    + (argent ? `<p class="discret">Quantités de chaque date au PUMP actuel : la courbe suit le stock, pas les prix.</p>` : "");
+    + (relatif ? `<p class="discret">PUMP de l'établissement propriétaire, recalculé à chaque réception et à chaque cession reçue.</p>`
+      : argent ? `<p class="discret">Quantités de chaque date au PUMP qu'avait alors leur propriétaire.</p>` : "");
 
   const l = 820, h = 250, g = 52, d = 12, t = 10, b = 24;
   const seuils = [[mini, "mini"], [point, "commander à"]].filter(([v]) => v !== null && v !== undefined).map(([v, lib]) => [Number(v), lib]);
-  const ticks = graduations(Math.max(haut.q, ...seuils.map(([v]) => v), 1), !argent), sommet = ticks.at(-1);
-  const x = (i) => g + (i / (n - 1)) * (l - g - d), y = (q) => h - b - (q / sommet) * (h - t - b);
+  const [plancher, plafond] = bornes(points, relatif);
+  const ticks = relatif ? graduations(plafond, false, plancher) : graduations(Math.max(haut.q, ...seuils.map(([v]) => v), 1), !argent);
+  const sommet = ticks.at(-1), base = ticks[0];
+  const x = (i) => g + (i / (n - 1)) * (l - g - d), y = (q) => h - b - ((q - base) / (sommet - base)) * (h - t - b);
   const trace = escalier(points, x, y), nbDates = Math.min(6, n - 1), long = (Date.parse(points.at(-1).jour) - Date.parse(points[0].jour)) / 864e5 > 200;
   const dateAxe = (j) => new Date(`${j}T12:00`).toLocaleDateString("fr-FR", long ? { month: "short", year: "numeric" } : { day: "numeric", month: "short" });
   const cadre = $(".ev-cadre", f);
   cadre.innerHTML = `<svg viewBox="0 0 ${l} ${h}" tabindex="0" role="img" aria-label="Évolution du stock ; flèches gauche et droite pour lire chaque date">
       ${ticks.map((v) => `<line class="ev-grille" x1="${g}" x2="${l - d}" y1="${y(v)}" y2="${y(v)}"/><text x="${g - 7}" y="${y(v) + 4}" text-anchor="end">${nf.format(v)}</text>`).join("")}
       ${Array.from({ length: nbDates + 1 }, (_, k) => { const i = Math.round((k / nbDates) * (n - 1)); return `<text x="${x(i)}" y="${h - 6}" text-anchor="${k === 0 ? "start" : k === nbDates ? "end" : "middle"}">${dateAxe(points[i].jour)}</text>`; }).join("")}
-      <path class="ev-aire" d="${trace}V${y(0)}H${x(0)}Z"/>
+      <path class="ev-aire" d="${trace}V${y(base)}H${x(0)}Z"/>
       ${seuils.map(([v]) => `<line class="ev-seuil" x1="${g}" x2="${l - d}" y1="${y(v)}" y2="${y(v)}"/>`).join("")}
       <path class="ev-trait" d="${trace}"/>
       ${seuils.map(([v, lib], k) => `<text class="ev-seuil-nom" x="${l - d - 4}" y="${k === 0 && seuils.length > 1 ? y(v) + 13 : y(v) - 4}" text-anchor="end">${lib} ${nf.format(v)}</text>`).join("")}

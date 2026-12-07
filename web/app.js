@@ -939,6 +939,7 @@ async function tableau(e, lignes, sauf, tri = null, principal = false) {
         const per = x.col === "peremption" ? ` ${classePeremption(l.peremption)}` : "";
         return v ? `<span class="cell-sous${per}" title="${esc(x.libelle)}">${avecCodes(v)}</span>` : "";
       }).join("");
+      if (e.nom === "valorisation" && c.col === "pump") contenu += ` ${minigraphe({ pump: { article_id: l.article_id, etablissement_id: l.etablissement_id } }, `PUMP · ${decouper(l._l_article_id)[1]} · ${decouper(l._l_etablissement_id)[1]}`, "€/unité")}`;
       if (e.nom === "stock" && c.col === "quantite") contenu += ` ${minigraphe({ article_id: l.article_id, magasin_id: l.magasin_id }, `${decouper(l._l_article_id)[1]} · ${decouper(l._l_magasin_id)[1]}, tous lots`)}`;
       if (c.col === titre) {
         contenu += cases.filter((x) => x.col === "actif" ? l.actif === false : l[x.col] === true)
@@ -1335,7 +1336,7 @@ async function pageFiche(id, valeursInitiales = {}) {
       if (!t || etat.fiche !== ligne) return;
       $("#titre-texte").innerHTML = avecCodes(t.titre);
       if ($(".titre-code")) { $(".titre-code").remove(); $(".titre-ligne h1 > .abrege-ref")?.remove(); }  // déjà dans le titre
-      if (t.sous) { $("#sous-titre").innerHTML = avecCodes(t.sous); $("#sous-titre").hidden = false; }
+      if (t.sous) { $("#sous-titre").innerHTML = avecCodes(t.sous) + (t.courbe ? ` ${t.courbe}` : ""); $("#sous-titre").hidden = false; }
     });
   }
   if (e.nom === "article" && ligne) {
@@ -2179,7 +2180,8 @@ async function titreLisible(e, l) {
       sous: `référentiel ${await nom("referentiel", l.referentiel_id)}`,
     };
     case "valorisation": return { titre: `PUMP de ${await article()} — ${await nom("etablissement", l.etablissement_id)}`,
-      sous: `${nf.format(Number(l.pump))} € par unité de stock` };
+      sous: `${nf.format(Number(l.pump))} € par unité de stock`,
+      courbe: minigraphe({ pump: { article_id: l.article_id, etablissement_id: l.etablissement_id } }, `PUMP · ${decouper(await article())[1] || ""}`, "€/unité") };
     default: return null;
   }
 }

@@ -62,9 +62,45 @@ pub async fn quantites(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) 
     Ok(json_brut(json, StatusCode::OK))
 }
 
+/// `POST /api/evolution/pump` `{ jours, series: [{ article_id, etablissement_id }] }` : pour chaque série, le PUMP actuel
+/// de l'établissement propriétaire, celui d'avant la période, et le dernier PUMP de chaque journée où il a changé
+/// (réception, cession reçue ; noté sur le mouvement par `noter_pump`).
+pub async fn pump(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
+    let jours = duree(corps.get("jours").and_then(Value::as_i64));
+    let series = corps.get("series").and_then(Value::as_array).cloned().unwrap_or_default();
+    if series.len() > 500 {
+        return Err(Erreur(StatusCode::BAD_REQUEST, "Trop de courbes demandées à la fois".into()));
+    }
+    let series = Value::Array(series).to_string();
+    let c = etat.pool.get().await?;
+    let json: String = c
+        .query_one(
+            "with s as materialized (
+                select x.n, (x.v->>'article_id')::bigint as article, (x.v->>'etablissement_id')::bigint as etab
+                  from json_array_elements($1::text::json) with ordinality x(v, n)
+            )
+            select json_build_object('au', current_date, 'series', coalesce(json_agg(json_build_object(
+                'actuel', (select pump from valorisation where article_id = s.article and etablissement_id = s.etab),
+                'unite', (select unite_stock from article where id = s.article),
+                'avant', (select pump_apres from mouvement where article_id = s.article and proprietaire_destination_id = s.etab
+                             and pump_apres is not null and le < current_date - $2::int order by le desc, id desc limit 1),
+                'jours', (select coalesce(json_agg(json_build_array(j.jour, j.pump) order by j.jour), '[]') from (
+                    select distinct on (le::date) le::date as jour, pump_apres as pump from mouvement
+                     where article_id = s.article and proprietaire_destination_id = s.etab and pump_apres is not null
+                       and le >= current_date - $2::int
+                     order by le::date, le desc, id desc) j)) order by s.n), '[]'))::text
+              from s",
+            &[&series, &jours],
+        )
+        .await?
+        .get(0);
+    Ok(json_brut(json, StatusCode::OK))
+}
+
 /// `GET /api/evolution/valeur?jours=…[&nature=…][&proprietaire_id=…][&stup=oui]` : valeur du stock de chaque magasin et
-/// ses variations, par tranches de `pas` jours comptées depuis aujourd'hui (0 : la plus récente). Les quantités passées
-/// sont valorisées au PUMP actuel du propriétaire : la courbe suit le stock, pas les prix.
+/// ses variations, par tranches de `pas` jours comptées depuis aujourd'hui (0 : la plus récente). Chaque date est
+/// valorisée au PUMP qu'avait alors le propriétaire (`pump_apres` des mouvements), à défaut d'historique au PUMP actuel :
+/// la valeur varie avec les entrées et sorties, et avec le PUMP.
 pub async fn valeur(
     State(etat): State<Arc<Etat>>,
     Query(params): Query<HashMap<String, String>>,
@@ -87,14 +123,66 @@ pub async fn valeur(
                        (current_date - le::date) / $2::int as tranche, sum(quantite) as q
                   from mouvement where le >= current_date - $1::int group by 1, 2, 3, 4, 5, 6
             ),
-            variation as (
-                select x.magasin_id, x.tranche, sum(x.q * p.pump) as montant
+            -- Entrées moins sorties de chaque magasin, article et propriétaire, par tranche.
+            net as materialized (
+                select x.magasin_id, x.article_id, x.prop, x.tranche, sum(x.q) as q
                   from (select article_id, magasin_destination_id as magasin_id, proprietaire_destination_id as prop, tranche, q from flux
                          where magasin_destination_id is not null
                         union all
                         select article_id, magasin_source_id, proprietaire_id, tranche, -q from flux
                          where magasin_source_id is not null) x
                   join prix p on p.article_id = x.article_id and p.etablissement_id = x.prop
+                 group by 1, 2, 3, 4
+            ),
+            -- PUMP de chaque article et propriétaire à la fin des tranches où il a changé.
+            cours as materialized (
+                select distinct on (article_id, prop, tranche) article_id, prop, tranche, pump
+                  from (select m.article_id, m.proprietaire_destination_id as prop, (current_date - m.le::date) / $2::int as tranche,
+                               m.pump_apres as pump, m.le, m.id
+                          from mouvement m join prix p on p.article_id = m.article_id and p.etablissement_id = m.proprietaire_destination_id
+                         where m.pump_apres is not null and m.le >= current_date - $1::int) c
+                 order by article_id, prop, tranche, le desc, id desc
+            ),
+            -- PUMP d'avant la période ; à défaut d'historique, le PUMP actuel.
+            avant as materialized (
+                select p.article_id, p.etablissement_id as prop, coalesce(
+                    (select m.pump_apres from mouvement m
+                      where m.article_id = p.article_id and m.proprietaire_destination_id = p.etablissement_id
+                        and m.pump_apres is not null and m.le < current_date - $1::int order by m.le desc, m.id desc limit 1),
+                    p.pump) as pump
+                  from prix p
+            ),
+            cles as (
+                select k.magasin_id, k.article_id, k.prop, sum(k.q0) as q0
+                  from (select magasin_id, article_id, proprietaire_id as prop, quantite as q0 from stock
+                        union all select magasin_id, article_id, prop, 0 from net) k
+                  join prix p on p.article_id = k.article_id and p.etablissement_id = k.prop
+                 group by 1, 2, 3
+            ),
+            -- Tranches où la valeur d'une clé change : flux, ou PUMP qui change.
+            evenements as (
+                select c.magasin_id, c.article_id, c.prop, c.q0, e.tranche, coalesce(n.q, 0) as net
+                  from cles c
+                  join lateral (select tranche from net where magasin_id = c.magasin_id and article_id = c.article_id and prop = c.prop
+                                union select tranche from cours where article_id = c.article_id and prop = c.prop) e on true
+                  left join net n on n.magasin_id = c.magasin_id and n.article_id = c.article_id and n.prop = c.prop
+                                 and n.tranche = e.tranche
+            ),
+            -- Quantité au point de la tranche (après en avoir retiré les plus récentes).
+            etapes as (
+                select *, q0 - coalesce(sum(net) over (partition by magasin_id, article_id, prop order by tranche
+                                                        rows between unbounded preceding and 1 preceding), 0) as q
+                  from evenements
+            ),
+            variation as (
+                select e.magasin_id, e.tranche,
+                       sum(e.q * coalesce(p0.pump, a.pump) - (e.q - e.net) * coalesce(p1.pump, a.pump)) as montant
+                  from etapes e
+                  join avant a on a.article_id = e.article_id and a.prop = e.prop
+                  left join lateral (select pump from cours where article_id = e.article_id and prop = e.prop and tranche >= e.tranche
+                                      order by tranche limit 1) p0 on true
+                  left join lateral (select pump from cours where article_id = e.article_id and prop = e.prop and tranche > e.tranche
+                                      order by tranche limit 1) p1 on true
                  group by 1, 2
             ),
             actuel as (

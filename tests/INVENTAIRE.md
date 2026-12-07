@@ -161,10 +161,10 @@ Chaque cas porte son code dans tout ce qu'il crée.
 
 ## Valorisation : VAL
 
-- ☐ VAL01 PUMP recalculé à chaque réception (deux prix).
+- ✅ VAL01 PUMP recalculé à chaque réception (deux prix), noté sur chaque réception (historique), courbe du PUMP.
 - ☐ VAL02 Un PUMP par propriétaire (Pins ≠ Nord ≠ Sud).
 - ☐ VAL03 Retour au fournisseur au prix reçu.
-- ☐ VAL04 Évolution de la valeur du stock.
+- ✅ VAL04 Évolution de la valeur du stock, chaque date au PUMP de cette date.
 
 ## Inventaires : INV
 

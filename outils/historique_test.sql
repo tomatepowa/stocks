@@ -1,4 +1,5 @@
 -- Un an de réceptions et de sorties d'essai pour les articles qui ont des seuils, afin de voir évoluer le stock.
+-- Prix des réceptions qui varient au fil de l'année (±12 %), pour voir évoluer le PUMP.
 -- BASE DE DEV SEULEMENT : les mouvements passent par les règles normales, puis leurs bons sont antidatés.
 -- À lancer une fois, après groupe_test.py :
 --   docker cp outils/historique_test.sql stocks-db-1:/tmp/h.sql
@@ -24,7 +25,7 @@ begin
                 if appro = jour then
                     q := ceil(x.maxi - s);
                     insert into mouvement (type, le, article_id, quantite, magasin_destination_id, fournisseur_id, prix_unitaire, lot, peremption)
-                    select 'reception', moment, x.article_id, q, x.magasin_id, frn, coalesce(min(prix_unitaire_ht), 1), 'ESSAI' || x.id, current_date + 400
+                    select 'reception', moment, x.article_id, q, x.magasin_id, frn, round(coalesce(min(prix_unitaire_ht), 1) * (1 + 0.12 * sin(extract(doy from jour) / 45) + 0.04 * random())::numeric, 4), 'ESSAI' || x.id, current_date + 400
                       from article_fournisseur where article_id = x.article_id and fournisseur_id = frn;
                     s := s + q; appro := null;
                 elsif s > 0 and random() < 0.25 then

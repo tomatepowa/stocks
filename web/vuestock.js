@@ -99,7 +99,8 @@ function dessinerVueStock(toutes) {
       <td class="court vs-per ${p}">${l.peremption ? afficher({ genre: "date" }, l.peremption) : ""}</td>
       <td class="num vs-courbe">${i && ls[i - 1].article_id === l.article_id ? "" : minigraphe({ article_id: l.article_id, magasin_id: l.magasin_id }, `${l.designation} · ${l.magasin_libelle}, tous lots`, l.unite)}</td>
       <td class="num">${nf.format(Number(l.quantite))} <span class="discret">${esc(l.unite)}</span></td>
-      <td class="num">${l.pump === null ? `<span class="discret">sans PUMP</span>` : eur(Number(l.quantite) * Number(l.pump))}</td></tr>`;
+      <td class="num">${l.pump === null ? `<span class="discret">sans PUMP</span>` : eur(Number(l.quantite) * Number(l.pump))}${l.pump === null || (i && ls[i - 1].article_id === l.article_id && ls[i - 1].proprietaire_id === l.proprietaire_id) ? ""
+        : ` ${minigraphe({ pump: { article_id: l.article_id, etablissement_id: l.proprietaire_id } }, `PUMP · ${l.designation} · ${l.proprietaire_nom}`, `€/${l.unite}`)}`}</td></tr>`;
   }).join("")}</tbody></table>`;
   const noeud = (cle, niveau, titre, ls, dedans, ou, nom) => `<details class="vs-n${niveau}" data-cle="${cle}" ${ouvert(cle, niveau) ? "open" : ""}>
     <summary><span class="vs-titre">${titre}</span>${chiffres(ls, ou, nom)}</summary><div class="vs-dedans">${dedans}</div></details>`;

@@ -233,7 +233,7 @@ async function sectionsArticle(a) {
   const lignesSites = actifs.map((e) => {
     const s = e.site, v = pump.find((p) => p.etablissement_id === e.id), total = [...e.magasins.values()].reduce((t, m) => t + m.q, 0);
     return `<tr class="sa-etab" ${s ? `data-lien="article_site/${s.id}"` : ""}><td><b>${avecCodes(e.lib)}</b>${marque(s)}</td>
-        <td class="num"><b>${total ? nombre(total) : ""}</b></td><td>${minigraphe({ article_id: a.id, etablissement_id: e.id }, `${a.designation} · ${decouper(e.lib)[1]}`, u)}</td><td colspan="3"></td><td class="num discret">${v ? `PUMP ${prixFin(v.pump)}` : ""}</td></tr>`
+        <td class="num"><b>${total ? nombre(total) : ""}</b></td><td>${minigraphe({ article_id: a.id, etablissement_id: e.id }, `${a.designation} · ${decouper(e.lib)[1]}`, u)}</td><td colspan="3"></td><td class="num discret">${v ? `PUMP ${prixFin(v.pump)} ${minigraphe({ pump: { article_id: a.id, etablissement_id: e.id } }, `PUMP · ${a.designation} · ${decouper(e.lib)[1]}`, `€/${u}`)}` : ""}</td></tr>`
       + [...e.magasins.values()].sort((x, y) => x.lib.localeCompare(y.lib)).map((m) => {
         const t = m.seuil || {}, prochain = m.lots.filter((l) => l.peremption).sort((x, y) => x.peremption.localeCompare(y.peremption))[0], bas = t.actif && (t.point_commande ?? t.stock_mini) !== null && m.q <= Number(t.point_commande ?? t.stock_mini);
         const emp = t.emplacement_principal_id ? decouper(t._l_emplacement_principal_id) : null;
