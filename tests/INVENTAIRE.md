@@ -84,14 +84,14 @@ Chaque cas porte son code dans tout ce qu'il crée.
 ## Conditionnements : CND
 
 - ✅ CND01 Boîte, carton, palette : un niveau chacun, emboîtés et recalculés.
-- ☐ CND02 Boîte des médicaments déduite de la BDPM, avec le CIP comme code-barres ; deux boîtes du même produit (furosémide 30 et 90).
-- ☐ CND03 Codes-barres :
-  - un GTIN par niveau ;
+- ✅ CND02 Boîte des médicaments déduite de la BDPM, avec le CIP comme code-barres ; deux boîtes du même produit (furosémide 30 et 90).
+- ✅ CND03 Codes-barres :
   - clé GS1 vérifiée ;
   - IUD-ID ;
   - scan GS1 → article, lot, péremption.
-- ☐ CND04 Contenu d'une boîte modifié : les commandes et les mouvements gardent le leur.
-- ☐ CND05 Délivrance au niveau réglé, chez le produit sorti.
+- ✅ CND04 Contenu d'une boîte modifié : les commandes et les mouvements gardent le leur.
+- ✅ CND05 Délivrance au niveau réglé, chez le produit sorti.
+- ⚠️ CND91 Un GTIN par niveau : un second GTIN sur la même boîte devrait être refusé (anomalie : accepté).
 - ✅ CND90 Pluriel des unités en -eau, -au, -eu (« rouleaux »).
 
 ## Codes et référentiels : COD
@@ -104,57 +104,57 @@ Chaque cas porte son code dans tout ce qu'il crée.
 
 ## Tarifs : PRX
 
-- ☐ PRX01 Un seul fournisseur principal par portée : en désigner un autre fait passer l'ancien au rang 2.
-- ☐ PRX02 Prix propre à un établissement, à côté du prix du groupe.
-- ☐ PRX03 Écart au-delà de `ecart_prix_alerte` : refusé sans confirmation, accepté une fois confirmé.
-- ☐ PRX04 Prix saisi en commande ou en réception : le tarif ne change pas, et la liste « payés à un autre prix » le montre.
-- ☐ PRX05 Tarifs d'un fournisseur appliqués en une fois, après relecture.
+- ✅ PRX01 Un seul fournisseur principal par portée : en désigner un autre fait passer l'ancien au rang 2.
+- ✅ PRX02 Prix propre à un établissement, à côté du prix du groupe.
+- ✅ PRX03 Écart au-delà de `ecart_prix_alerte` : refusé sans confirmation, accepté une fois confirmé.
+- ✅ PRX04 Prix saisi en commande ou en réception : le tarif ne change pas, et la liste « payés à un autre prix » le montre.
+- ✅ PRX05 Tarifs d'un fournisseur appliqués en une fois, après relecture.
 
 ## Commandes : CMD
 
 - ✅ CMD01 Commande validée, reçue en deux fois, un retour remplacé, le reliquat soldé.
 - ✅ CMD02 Stupéfiants commandés à part.
-- ☐ CMD03 Besoins : point de commande atteint, quantité proposée jusqu'au maxi, déduction de ce qui est déjà en commande.
-- ☐ CMD04 Commande validée annulée sans réception ; une commande annulée ne se rouvre pas.
-- ☐ CMD05 Commande de la PUI centrale pour le dépôt du Sud.
-- ☐ CMD06 Commande entière renvoyée au fournisseur d'un coup.
+- ✅ CMD03 Besoins : point de commande atteint, quantité proposée jusqu'au maxi, déduction de ce qui est déjà en commande.
+- ✅ CMD04 Commande validée annulée sans réception ; une commande annulée ne se rouvre pas.
+- ✅ CMD05 Commande de la PUI centrale pour le dépôt du Sud.
+- ✅ CMD06 Commande entière renvoyée au fournisseur d'un coup.
 
 ## Réceptions : REC
 
-- ☐ REC01 Colis reçu sans commande : numéro REC, document, prix.
-- ☐ REC02 Réception en boîtes (nombre × contenance) ou à l'unité.
-- ☐ REC03 Magasin qui ne reçoit pas des fournisseurs (dépôt) : refusé, sauf s'il « reçoit aussi des fournisseurs ».
-- ☐ REC04 Bon magasin :
+- ✅ REC01 Colis reçu sans commande : numéro REC, document, prix.
+- ✅ REC02 Réception en boîtes (nombre × contenance) ou à l'unité.
+- ✅ REC03 Magasin qui ne reçoit pas des fournisseurs (dépôt) : refusé, sauf s'il « reçoit aussi des fournisseurs ».
+- ✅ REC04 Bon magasin :
   - économat dans un magasin de PUI : refusé ;
   - médicament à l'économat : refusé.
-- ☐ REC05 Traçabilité à l'entrée :
+- ✅ REC05 Traçabilité à l'entrée :
   - lot et péremption obligatoires ;
   - n° de série d'un DMI, en quantité 1 ;
   - une série déjà en stock est refusée.
-- ☐ REC06 Un lot = une péremption ; le même lot chez un autre fabricant se distingue par son GTIN.
-- ☐ REC07 Article réfrigéré reçu hors du frigo : alerte de conservation.
+- ✅ REC06 Un lot = une péremption ; le même lot chez un autre fabricant se distingue par son GTIN.
+- ✅ REC07 Article réfrigéré reçu hors du frigo : accepté ; alerte de conservation au transfert (vérifiée dans le code de l'écran, `tests/front.py`).
 - ✅ REC08 Une réception ne se modifie pas ; un retour ne dépasse pas ce qui a été reçu.
 
 ## Bons : BON
 
-- ☐ BON01 Sortie vers une UF : les lignes d'un même jour et d'un même destinataire vont sur un seul bon SOR ; une autre UF ouvre un autre bon.
-- ☐ BON02 Sortie nominative obligatoire (DMI) : séjour ou IPP.
-- ☐ BON03 Lots pris au premier périmé ; stock insuffisant refusé.
-- ☐ BON04 Retour de service (RSV) : lots attendus, quantité rendue.
-- ☐ BON05 Transfert de la réserve vers une armoire (TRF), selon le magasin d'approvisionnement.
-- ☐ BON06 Déplacement entre emplacements (DEP) : le propriétaire ne change pas.
-- ☐ BON07 Cession entre deux PUI (des Pins aux Oliviers), valorisée au PUMP de celui qui cède ; rapport des cessions.
-- ☐ BON08 Du Nord au dépôt du Sud (même PUI, autre établissement) : propriétaire et valorisation.
-- ☐ BON09 Destruction (DES), motif obligatoire.
-- ☐ BON10 UF d'un autre établissement : refusée.
-- ☐ BON11 Circuit de l'économat : magasin de l'économat → UF.
+- ✅ BON01 Sortie vers une UF : les lignes d'un même jour et d'un même destinataire vont sur un seul bon SOR ; une autre UF ouvre un autre bon.
+- ✅ BON02 Sortie nominative obligatoire (DMI) : séjour ou IPP.
+- ✅ BON03 Lots pris au premier périmé ; stock insuffisant refusé.
+- ✅ BON04 Retour de service (RSV) : lots attendus, quantité rendue.
+- ✅ BON05 Transfert de la réserve vers une armoire (TRF), selon le magasin d'approvisionnement.
+- ✅ BON06 Déplacement entre emplacements (DEP) : le propriétaire ne change pas.
+- ✅ BON07 Cession entre deux PUI (des Pins aux Oliviers), valorisée au PUMP de celui qui cède ; rapport des cessions.
+- ✅ BON08 Du Nord au dépôt du Sud (même PUI, autre établissement) : propriétaire et valorisation.
+- ✅ BON09 Destruction (DES), motif obligatoire.
+- ✅ BON10 UF d'un autre établissement : refusée.
+- ✅ BON11 Circuit de l'économat : magasin de l'économat → UF.
 - ✅ BON12 Un bon ne se modifie pas et ne s'efface pas.
 
 ## Lots et traçabilité : LOT
 
-- ☐ LOT01 Rappel de lot : stock restant et sorties par UF.
-- ☐ LOT02 Lot qui périme dans 3 mois : signalé dans la vue du stock.
-- ☐ LOT03 DMI suivi de bout en bout : réception (lot et série), sortie nominative, rappel.
+- ✅ LOT01 Rappel de lot : stock restant et sorties par UF.
+- ✅ LOT02 Lot qui périme dans 3 mois : signalé dans la vue du stock.
+- ✅ LOT03 DMI suivi de bout en bout : réception (lot et série), sortie nominative, rappel.
 
 ## Stupéfiants : STU
 
@@ -176,24 +176,25 @@ Chaque cas porte son code dans tout ce qu'il crée.
 
 ## Inventaires : INV
 
-- ☐ INV01 Inventaire : écarts en plus et en moins, motif obligatoire (bon INV).
-- ☐ INV02 Comptage d'un magasin : lots attendus.
+- ✅ INV01 Inventaire : écarts en plus et en moins, motif obligatoire (bon INV).
+- ✅ INV02 Comptage d'un magasin : lots attendus.
 
 ## Paramètres : PAR
 
 Les réglages globaux sont changés, vérifiés, puis remis en place.
 
-- ☐ PAR01 Stupéfiants commandés avec le reste.
-- ☐ PAR02 `ecart_prix_alerte` = 0 : jamais de confirmation.
-- ☐ PAR03 Alerte de conservation coupée.
+- ✅ PAR01 Stupéfiants commandés avec le reste.
+- ✅ PAR02 `ecart_prix_alerte` = 0 : jamais de confirmation.
+- ✅ PAR03 Alerte de conservation coupée.
 
 ## Règles de la base : SQL
 
 Testées directement en SQL, puisque l'API les protège déjà.
 
-- ☐ SQL01 Le journal d'audit ne se modifie ni ne s'efface.
-- ☐ SQL02 Stock, lots et valorisation : écrits seulement par les mouvements.
-- ☐ SQL03 Mouvements, réceptions et bons ne se modifient pas.
+- ✅ SQL01 Le journal d'audit ne se modifie ni ne s'efface.
+- ⚠️ SQL02 Stock, lots et valorisation : écrits seulement par les mouvements. Anomalie : lots et PUMP modifiables en SQL direct
+  (seul le stock a son trigger).
+- ✅ SQL03 Mouvements, réceptions et bons ne se modifient pas.
 
 ## Écrans
 

@@ -29,6 +29,7 @@ python -X utf8 -m pytest tests           # vérifie chaque cas (pip install pyte
 | `cas/` | Un fichier par cas d'usage (`cmd01_….py`) : `construire` le crée, `verifier` le contrôle |
 | `test_cas.py` | Lance la vérification de chaque cas |
 | `test_ecrans.py` | Chaque écran lit la base sans erreur |
+| `front.py` | Exécute dans Node des fonctions de `web/` (alertes, lots proposés, lots attendus) contre l'API, sans navigateur |
 | `INVENTAIRE.md` | Tous les cas prévus, faits ou à faire |
 
 ## Écrire un cas
