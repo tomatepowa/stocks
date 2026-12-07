@@ -71,6 +71,7 @@ référentiels officiels dans [README.md](README.md).
 | `src/evolution.rs` | Évolution du stock (quantités et valeur au PUMP de chaque date) et du PUMP (`mouvement.pump_apres`), déduite des mouvements |
 | `src/rapports.rs` | Rappel de lot, cessions, vue du stock |
 | `src/officiel.rs` | Référentiels officiels (ATC, LPP, UCD, CIP, génériques, composition, EUDAMED ; import par paquets, mis à jour par différence), recherche, équivalents BDPM, vue unifiée des codes, sociétés |
+| `src/assistant.rs` | Assistants de création : propositions d'après la BDPM, EUDAMED, la LPP ; article, produits et codes-barres créés en une transaction |
 | `src/referentiels.rs` | Catalogues des centrales, comparaison et reprise champ par champ |
 | `src/gs1.rs` | Lecture d'un code scanné : GS1 (parenthèses ou brut), HIBC, simple ; clé de contrôle |
 | `src/en_ligne.rs` | Identification d'un code (BDPM, EUDAMED, puis GUDID et Open Facts en ligne), répertoire des entreprises ; réponses gardées dans `ref_en_ligne` |
@@ -80,6 +81,7 @@ référentiels officiels dans [README.md](README.md).
 | `web/filtres.js` | Recherche des listes : mots cumulés, raccourcis `clé:valeur` (`labo:`, `nature:`, `-clé:` pour exclure), filtres d'un clic de la liste latérale, pastilles |
 | `web/etapes.js` | Parcours du produit : lieu de travail, menu par étapes, accueil « À faire », filtres par adresse |
 | `web/parametres.js`, `codes.js`, `plan.js`, `vuestock.js`, `reception.js` | Back-office, codes et scan GS1, plan de la structure, vue du stock, réception |
+| `web/assistant.js` | Page `#creer` (médicament, DM/DMI, économat, fournisseur) et fenêtre ouverte depuis un scan inconnu (`ouvrirAssistantCreation`) |
 | `web/achats.js` | Préparation des commandes, fiche commande, bon de commande |
 | `web/evolution.js` | Minigraphes du stock et du PUMP (`minigraphe(serie, titre, unite)`, série `{ pump: … }`) et courbe agrandie, durée commune à toutes les vues |
 | `web/article.js` | Fiche article rassemblée : parcours, fournisseurs et prix, conditionnements, établissements et magasins |

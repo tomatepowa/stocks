@@ -101,6 +101,9 @@ Chaque cas porte son code dans tout ce qu'il crée.
   paquets, la déclaration au règlement l'emportant sur celle à la directive.
 - ✅ COD02 EUDAMED mis à jour par différence : seuls les dispositifs ajoutés, modifiés ou disparus sont écrits, datés
   (nouveau le…, modifié le…) et comptés dans le bilan de l'import ; rien d'écrit quand rien n'a changé.
+- ✅ COD03 Assistants de création : proposition d'article d'après la BDPM (DCI, dosage, forme, voie, présentations), EUDAMED
+  (fabricant, référence, classe, IUD-ID) ou la LPP (fabricant d'une ligne de marque) ; article, produits et codes-barres créés
+  en une fois et référencés dans l'établissement ; tout ou rien ; un code déjà porté dans le référentiel refusé.
 
 ## Tarifs : PRX
 

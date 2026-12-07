@@ -3,6 +3,7 @@
 //! Au démarrage, applique les migrations de `migrations/` qui manquent, puis sert l'API
 //! (`/api/…`) et les pages de `web/`.
 
+mod assistant;
 mod commandes;
 mod crud;
 mod en_ligne;
@@ -159,6 +160,10 @@ async fn main() -> Result<()> {
         .route("/api/identifier", get(en_ligne::identifier))
         .route("/api/en_ligne/entreprises", get(en_ligne::entreprises))
         .route("/api/codes_unifies", get(officiel::unifies))
+        .route("/api/assistant/medicaments", get(assistant::medicaments))
+        .route("/api/assistant/medicament", get(assistant::medicament))
+        .route("/api/assistant/dispositif", get(assistant::dispositif))
+        .route("/api/assistant/creer", post(assistant::creer))
         .route("/api/catalogue", get(referentiels::rechercher))
         .route("/api/catalogue/imports", get(referentiels::imports))
         .route(
