@@ -1,0 +1,45 @@
+# Tests fonctionnels à chaque envoi : construit le serveur, monte une base neuve (migrations), y charge la base
+# d'essai (extrait des référentiels officiels, socle du groupe, cas d'usage), puis vérifie chaque cas.
+name: Tests fonctionnels
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Outils de test
+        run: pip install pytest
+
+      - name: Construction et lancement (base et serveur)
+        run: docker compose up -d --build --wait
+
+      - name: Base d'essai
+        run: python -X utf8 tests/base.py
+
+      - name: Tests
+        run: python -X utf8 -m pytest tests -v --junitxml=resultats.xml
+
+      - name: Journal du serveur
+        if: failure()
+        run: docker compose logs serveur --tail=300
+
+      - name: Résultats
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resultats-des-tests
+          path: |
+            resultats.xml
+            web/cas_essai.json

@@ -1,0 +1,90 @@
+"""Extrait des référentiels officiels pour la base d'essai et l'intégration continue : seulement ce qu'il faut
+aux produits de `tests/produits.py`, tiré d'une base où les fichiers publics complets ont été importés
+(`outils/import_officiel.py`). Rien n'est inventé ni retouché : ce sont les lignes des fichiers officiels.
+
+Contenu :
+- présentations (CIP) des spécialités choisies, et de toutes celles que la BDPM dit équivalentes (même groupe
+  générique, ou mêmes substances, dosages et forme), avec leur composition, leurs groupes génériques et leurs UCD ;
+- toute la classification ATC et toute l'arborescence de la LPP (petites) ;
+- les codes LPP choisis.
+
+Usage : python -I -X utf8 outils/extrait_referentiels.py [conteneur de la base, défaut stocks-db-1]
+Écrit tests/referentiels/*.json.gz.
+"""
+import gzip
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+RACINE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RACINE / "tests"))
+import produits  # noqa: E402
+
+CONTENEUR = sys.argv[1] if len(sys.argv) > 1 else "stocks-db-1"
+SORTIE = RACINE / "tests" / "referentiels"
+
+
+def sql(requete):
+    r = subprocess.run(["docker", "exec", "-i", CONTENEUR, "psql", "-U", "stocks", "-d", "stocks", "-At", "-v", "ON_ERROR_STOP=1"],
+                       input=requete.encode("utf-8"), capture_output=True, check=True)
+    return r.stdout.decode("utf-8").strip()
+
+
+def liste(valeurs):
+    return ", ".join("'" + v.replace("'", "''") + "'" for v in valeurs)
+
+
+cips = produits.tous_les_cip()
+lpp = produits.tous_les_lpp()
+
+# Spécialités (CIS) retenues : celles des CIP choisis, plus leurs équivalents BDPM.
+SPECIALITES = f"""
+with choisies as (select distinct cis from ref_cip where cip13 in ({liste(cips)}) and cis is not null),
+     groupes as (select distinct groupe from ref_generique where cis in (select cis from choisies)),
+     voisines as (select distinct c2.cis from ref_composition c1 join ref_composition c2 on c2.code_substance = c1.code_substance
+                   where c1.cis in (select cis from choisies))
+select cis from choisies
+union select cis from ref_generique where groupe in (select groupe from groupes)
+union select v.cis from voisines v where exists (select 1 from choisies c where equivalence_cis(c.cis, v.cis) is not null)
+"""
+
+TABLES = {
+    "ref_atc": ("Classification ATC (Open Medic, Assurance Maladie)", "select * from ref_atc"),
+    "ref_lpp_arbo": ("Arborescence de la LPP (Assurance Maladie)", "select * from ref_lpp_arbo"),
+    "ref_lpp": ("Nomenclature LPP (Assurance Maladie) et liste en sus (ATIH)",
+                f"select * from ref_lpp where code in ({liste(lpp)})"),
+    "ref_cip": ("Présentations CIP (ATIH, BDPM de l'ANSM)",
+                f"select * from ref_cip where cis in ({SPECIALITES}) or cip13 in ({liste(cips)})"),
+    "ref_ucd": ("UCD (ATIH, Assurance Maladie, liste en sus)",
+                f"select * from ref_ucd where ucd7 in (select ucd7 from ref_cip where cis in ({SPECIALITES}) or cip13 in ({liste(cips)}))"),
+    "ref_generique": ("Répertoire des génériques (BDPM de l'ANSM)",
+                      f"select * from ref_generique where groupe in (select groupe from ref_generique where cis in ({SPECIALITES}))"),
+    "ref_composition": ("Composition des spécialités (BDPM de l'ANSM)",
+                        f"select * from ref_composition where cis in ({SPECIALITES})"),
+}
+
+if __name__ == "__main__":
+    SORTIE.mkdir(parents=True, exist_ok=True)
+    versions = {r["source"]: r for r in json.loads(sql("select coalesce(json_agg(r), '[]') from ref_import r"))}
+    for table, (libelle, requete) in TABLES.items():
+        # Colonnes calculées (texte de recherche) écartées : la base les recalcule.
+        lignes = json.loads(sql(f"select coalesce(json_agg(t), '[]') from ({requete}) t"))
+        for l in lignes:
+            l.pop("recherche", None)
+            l.pop("chapitres", None)
+        lignes.sort(key=lambda l: json.dumps(l, sort_keys=True, ensure_ascii=False))
+        v = versions.get(table, {})
+        corps = {"table": table, "libelle": libelle, "version": f"Extrait d'essai de {v.get('version') or '?'}",
+                 "fichier": v.get("fichier"), "lignes": lignes}
+        # Fichier reproductible : même contenu, mêmes octets (date du gzip fixée), pour un diff propre.
+        texte = json.dumps(corps, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        with open(SORTIE / f"{table}.json.gz", "wb") as brut, gzip.GzipFile(fileobj=brut, mode="wb", compresslevel=9, mtime=0) as f:
+            f.write(texte)
+        print(f"{table:16} {len(lignes):6} lignes")
+    # Vérification : chaque code choisi est bien dans l'extrait.
+    trouves = {l["cip13"] for l in json.load(gzip.open(SORTIE / "ref_cip.json.gz", "rt", encoding="utf-8"))["lignes"]}
+    manquants = [c for c in cips if c not in trouves] + [c for c in lpp if c not in {
+        l["code"] for l in json.load(gzip.open(SORTIE / "ref_lpp.json.gz", "rt", encoding="utf-8"))["lignes"]}]
+    if manquants:
+        raise SystemExit(f"Codes absents des référentiels importés : {', '.join(manquants)}")

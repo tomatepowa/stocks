@@ -13,8 +13,9 @@ référentiels officiels dans [README.md](README.md).
 
 - Le serveur et la base sont **de dev**. Tu peux y faire ce que tu veux : écrire, effacer, vider la base,
   la reconstruire, redémarrer. Les données ne servent qu'à tester et peuvent être supprimées à tout moment.
-- Pour repartir de zéro : base vide → `docker compose up -d --build` (applique les migrations) → import des référentiels
-  officiels → `python -I -X utf8 outils/groupe_test.py --scenario=1` (ou `=2`).
+- Pour repartir de zéro : `python -I -X utf8 tests/base.py` (base effacée, migrations rejouées, extrait des référentiels
+  officiels, socle du groupe d'essai, chaque cas d'usage ; voir `tests/README.md`). Les référentiels complets s'importent à part
+  (`outils/import_officiel.py`) ; `outils/groupe_test.py --scenario=1` (ou `=2`) charge un groupe plus volumineux.
 - Dépôt : `tomatepowa/stocks` (GitHub, public), branche `main`. Rester dans `C:\Users\DELL\stocks`
   (pas le dossier `Dpi`, qui est un autre projet).
 
@@ -39,8 +40,10 @@ référentiels officiels dans [README.md](README.md).
   (8091, `cargo run` sous Windows, pour essayer à côté).
 - Les pages sont servies avec `Cache-Control: no-cache` : un simple rechargement suffit après une
   modification de `web/`. Le dossier `web/` est monté dans le conteneur.
-- Tests : scripts Python (urllib) contre l'API, lancés avec `python -I -X utf8` (`-I` ignore
-  `PYTHONIOENCODING`, d'où `-X utf8`). Éviter curl depuis Git Bash : les accents s'y abîment.
+- Tests : `tests/` (urllib contre l'API, pytest), un fichier par cas d'usage dans `tests/cas/`, inventaire dans
+  `tests/INVENTAIRE.md`. `python -I -X utf8 tests/base.py` puis `python -X utf8 -m pytest tests` (sans `-I`, qui cache pytest).
+  Rejoués par GitHub Actions à chaque envoi (`.github/workflows/tests.yml`). Une règle nouvelle ou une anomalie trouvée
+  = un cas (ou `ANOMALIE` dans le cas). Éviter curl depuis Git Bash : les accents s'y abîment.
 - Les heredocs contenant `$$(` ou `.remove()` sont bloqués par la vérification de sécurité du shell :
   écrire le script avec Write dans le scratchpad, puis l'exécuter.
 - Écran de l'utilisateur petit (~1366×577 dans Chrome) : tester à cette taille.
@@ -86,9 +89,8 @@ référentiels officiels dans [README.md](README.md).
 | `outils/produits_reels.py` | Produits réels tirés des référentiels importés, pour le générateur |
 | `outils/seuils_test.py` | Seuils de stock d'essai (lancé par `groupe_test.py`) |
 | `outils/historique_test.sql` | Un an de mouvements d'essai, pour voir évoluer le stock |
-| `outils/essai_commandes.py` | Essai de bout en bout des commandes par l'API |
-| `outils/essai_article.py` | Essai des règles de l'article unifié (produit vierge, boîtes, prix, délivrance, livret) |
-| `outils/essai_ecrans.py` | Essai des écrans qui lisent l'article : recherche, codes, commandes, tarifs, réception, bons, rapports |
+| `tests/base.py`, `socle.py`, `cas/` | Base d'essai : socle du groupe et un fichier par cas d'usage (construire, vérifier) |
+| `tests/referentiels/` | Extrait réel des référentiels officiels, refait par `outils/extrait_referentiels.py` |
 | `outils/import_officiel.py` | Import des fichiers officiels téléchargés |
 
 ### Ajouter un champ ou une entité

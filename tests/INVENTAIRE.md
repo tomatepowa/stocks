@@ -1,0 +1,188 @@
+# Inventaire des cas d'usage
+
+Légende :
+- ✅ fait ;
+- ⚠️ anomalie connue (le test échoue exprès tant qu'elle n'est pas corrigée) ;
+- ☐ à faire.
+
+Chaque cas porte son code dans tout ce qu'il crée.
+
+## Socle commun à tous les cas
+
+- **PUI des Pins** (PUI propre, contrôle strict des stupéfiants) : Clinique des Pins, un MCO avec pôles.
+- **PUI centrale du Littoral** (multi-sites, contrôle souple) :
+  - Clinique du Nord, MCO et siège de la PUI ;
+  - Clinique du Sud, MCO dont les dépôts sont approvisionnés par le Nord.
+- **PUI des Oliviers** : SMR des Oliviers.
+- **PUI de la Garrigue** : HAD de la Garrigue, avec des dépôts d'antenne.
+- **Quatre entités juridiques** : le Nord et le Sud partagent la même.
+- **Référentiels** :
+  - médicaments communs aux cinq établissements ;
+  - DM communs aux trois MCO ;
+  - DM propres au SMR et à la HAD ;
+  - DMI propres aux Pins ;
+  - DMI communs au Nord et au Sud ;
+  - économat commun, sauf au SMR, qui a le sien.
+- **Produits réels** : 13 médicaments, choisis pour couvrir :
+  - les génériques ;
+  - une autre unité ;
+  - des stupéfiants et des assimilés ;
+  - le frigo ;
+  - une UCD en sus et une non en sus.
+- **Autres produits** : 5 DMI (codes LPP réels en sus), 4 DM et 5 articles d'économat.
+
+## Organisation : ORG
+
+- ☐ ORG01 PUI propre ou PUI centrale : magasins du siège, dépôts du Sud approvisionnés par le Nord ; filiations affichées partout.
+- ☐ ORG02 Codes :
+  - attribués par les compteurs, propres à chaque établissement (PIN-MAG01) ;
+  - refus de saisir un code ou d'en modifier un.
+- ☐ ORG03 Changer de PUI : refusé si l'établissement a du stock pharmaceutique, accepté une fois le stock vidé.
+- ☐ ORG04 Siège d'une PUI : il doit être desservi par elle, et ne quitte pas sa PUI sans changement de siège.
+- ☐ ORG05 Magasin partagé : un magasin du Nord garde du stock du Sud ; le propriétaire est à préciser à la réception.
+- ☐ ORG06 Chaînes d'approvisionnement, chacune refusée :
+  - une armoire qui approvisionne un autre magasin ;
+  - une boucle entre deux magasins ;
+  - une source dépendant d'une autre PUI ;
+  - un économat qui sert un autre établissement.
+- ☐ ORG07 Rôles de magasin paramétrables :
+  - nouveau rôle « Chariot d'urgence » ;
+  - un rôle inactif est refusé ;
+  - les règles suivent les propriétés du rôle (frigo, coffre).
+- ☐ ORG08 Retirer un référentiel à un établissement : refusé s'il reste du stock.
+- ☐ ORG09 Service, UF ou pôle d'un autre établissement : refusé.
+- ☐ ORG10 Types de produits paramétrables :
+  - nouveau type (diététique) ;
+  - une traçabilité imposée est refusée tant que des articles ne la respectent pas.
+
+## Articles : ART
+
+- ✅ ART01 Article créé vierge, puis remplacé par le premier produit précis (prix et boîtes suivent).
+- ✅ ART02 DMI : un seul produit précis par article.
+- ✅ ART03 Article commun hors livret dans un seul établissement.
+- ☐ ART04 Même désignation dans deux référentiels (DM des MCO, DM du SMR) : deux articles distincts, chacun chez ses établissements.
+- ☐ ART05 Deux produits interchangeables (BIOGARAN, DOLIPRANE) : un seul stock à l'article, et chaque lot dit son produit.
+- ☐ ART06 Ce qui se confirme :
+  - un produit que la BDPM ne dit pas équivalent ;
+  - une autre unité (sachet / gélule).
+- ☐ ART07 En sus :
+  - deux UCD sur un même article sont refusées (MVASI + ZIRABEV) ;
+  - un princeps non en sus (AVASTIN) est refusé sur l'article ZIRABEV.
+- ☐ ART08 Une référence ne change pas d'article ; un code déjà porté dans le référentiel est refusé.
+- ☐ ART09 Unité de stock, nature et référentiel figés après le premier mouvement ou la première commande.
+- ☐ ART10 Listes I, II et stupéfiants réservées aux médicaments ; famille d'une autre nature ou d'un autre référentiel refusée.
+- ☐ ART11 Médicament à risque : liste de la PUI, et par service (chlorure de potassium en médecine et au SMR).
+- ☐ ART12 Compte comptable : celui de l'article, sinon celui de la famille, transcodé par entité juridique.
+- ☐ ART13 Centrale d'achat :
+  - import d'un catalogue CSV ;
+  - lien par le code externe ;
+  - reprise champ par champ, avec la provenance gardée.
+- ⚠️ ART90 Équivalence BDPM : « 500,00 mg » = « 500 mg », « 1000 mg/100 ml » = « 10 mg/1 ml ».
+
+## Conditionnements : CND
+
+- ✅ CND01 Boîte, carton, palette : un niveau chacun, emboîtés et recalculés.
+- ☐ CND02 Boîte des médicaments déduite de la BDPM, avec le CIP comme code-barres ; deux boîtes du même produit (furosémide 30 et 90).
+- ☐ CND03 Codes-barres :
+  - un GTIN par niveau ;
+  - clé GS1 vérifiée ;
+  - IUD-ID ;
+  - scan GS1 → article, lot, péremption.
+- ☐ CND04 Contenu d'une boîte modifié : les commandes et les mouvements gardent le leur.
+- ☐ CND05 Délivrance au niveau réglé, chez le produit sorti.
+- ⚠️ CND90 Pluriel des unités en -eau (« rouleaux »).
+
+## Tarifs : PRX
+
+- ☐ PRX01 Un seul fournisseur principal par portée : en désigner un autre fait passer l'ancien au rang 2.
+- ☐ PRX02 Prix propre à un établissement, à côté du prix du groupe.
+- ☐ PRX03 Écart au-delà de `ecart_prix_alerte` : refusé sans confirmation, accepté une fois confirmé.
+- ☐ PRX04 Prix saisi en commande ou en réception : le tarif ne change pas, et la liste « payés à un autre prix » le montre.
+- ☐ PRX05 Tarifs d'un fournisseur appliqués en une fois, après relecture.
+
+## Commandes : CMD
+
+- ✅ CMD01 Commande validée, reçue en deux fois, un retour remplacé, le reliquat soldé.
+- ✅ CMD02 Stupéfiants commandés à part.
+- ☐ CMD03 Besoins : point de commande atteint, quantité proposée jusqu'au maxi, déduction de ce qui est déjà en commande.
+- ☐ CMD04 Commande validée annulée sans réception ; une commande annulée ne se rouvre pas.
+- ☐ CMD05 Commande de la PUI centrale pour le dépôt du Sud.
+- ☐ CMD06 Commande entière renvoyée au fournisseur d'un coup.
+
+## Réceptions : REC
+
+- ☐ REC01 Colis reçu sans commande : numéro REC, document, prix.
+- ☐ REC02 Réception en boîtes (nombre × contenance) ou à l'unité.
+- ☐ REC03 Magasin qui ne reçoit pas des fournisseurs (dépôt) : refusé, sauf s'il « reçoit aussi des fournisseurs ».
+- ☐ REC04 Bon magasin :
+  - économat dans un magasin de PUI : refusé ;
+  - médicament à l'économat : refusé.
+- ☐ REC05 Traçabilité à l'entrée :
+  - lot et péremption obligatoires ;
+  - n° de série d'un DMI, en quantité 1 ;
+  - une série déjà en stock est refusée.
+- ☐ REC06 Un lot = une péremption ; le même lot chez un autre fabricant se distingue par son GTIN.
+- ☐ REC07 Article réfrigéré reçu hors du frigo : alerte de conservation.
+- ☐ REC08 Une réception ne se modifie pas ; un retour ne dépasse pas ce qui a été reçu.
+
+## Bons : BON
+
+- ☐ BON01 Sortie vers une UF : les lignes d'un même jour et d'un même destinataire vont sur un seul bon SOR ; une autre UF ouvre un autre bon.
+- ☐ BON02 Sortie nominative obligatoire (DMI) : séjour ou IPP.
+- ☐ BON03 Lots pris au premier périmé ; stock insuffisant refusé.
+- ☐ BON04 Retour de service (RSV) : lots attendus, quantité rendue.
+- ☐ BON05 Transfert de la réserve vers une armoire (TRF), selon le magasin d'approvisionnement.
+- ☐ BON06 Déplacement entre emplacements (DEP) : le propriétaire ne change pas.
+- ☐ BON07 Cession entre deux PUI (des Pins aux Oliviers), valorisée au PUMP de celui qui cède ; rapport des cessions.
+- ☐ BON08 Du Nord au dépôt du Sud (même PUI, autre établissement) : propriétaire et valorisation.
+- ☐ BON09 Destruction (DES), motif obligatoire.
+- ☐ BON10 UF d'un autre établissement : refusée.
+- ☐ BON11 Circuit de l'économat : magasin de l'économat → UF.
+- ☐ BON12 Un bon ne se modifie pas et ne s'efface pas.
+
+## Lots et traçabilité : LOT
+
+- ☐ LOT01 Rappel de lot : stock restant et sorties par UF.
+- ☐ LOT02 Lot qui périme dans 3 mois : signalé dans la vue du stock.
+- ☐ LOT03 DMI suivi de bout en bout : réception (lot et série), sortie nominative, rappel.
+
+## Stupéfiants : STU
+
+- ☐ STU01 Contrôle strict (Pins) : stupéfiant hors coffre refusé.
+- ☐ STU02 Contrôle souple (Littoral) : on passe outre avec un motif, c'est marqué « hors règle » et visible au registre.
+- ☐ STU03 Registre : entrées, sorties, soldes.
+- ☐ STU04 Lot obligatoire en sortie.
+
+## Valorisation : VAL
+
+- ☐ VAL01 PUMP recalculé à chaque réception (deux prix).
+- ☐ VAL02 Un PUMP par propriétaire (Pins ≠ Nord ≠ Sud).
+- ☐ VAL03 Retour au fournisseur au prix reçu.
+- ☐ VAL04 Évolution de la valeur du stock.
+
+## Inventaires : INV
+
+- ☐ INV01 Inventaire : écarts en plus et en moins, motif obligatoire (bon INV).
+- ☐ INV02 Comptage d'un magasin : lots attendus.
+
+## Paramètres : PAR
+
+Les réglages globaux sont changés, vérifiés, puis remis en place.
+
+- ☐ PAR01 Stupéfiants commandés avec le reste.
+- ☐ PAR02 `ecart_prix_alerte` = 0 : jamais de confirmation.
+- ☐ PAR03 Alerte de conservation coupée.
+
+## Règles de la base : SQL
+
+Testées directement en SQL, puisque l'API les protège déjà.
+
+- ☐ SQL01 Le journal d'audit ne se modifie ni ne s'efface.
+- ☐ SQL02 Stock, lots et valorisation : écrits seulement par les mouvements.
+- ☐ SQL03 Mouvements, réceptions et bons ne se modifient pas.
+
+## Écrans
+
+- ✅ Chaque écran et chaque liste lisent la base sans erreur (`test_ecrans.py`).
+- ☐ Page « Cas d'essai » : chaque cas, ce qu'il faut voir, et des liens vers ses fiches (`web/cas_essai.json`).
+- ☐ Plus tard : essais d'écran dans un vrai navigateur à 1366×577.

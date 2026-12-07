@@ -2,3 +2,6 @@
 /.claude/
 __pycache__/
 /target-essai
+# Base d'essai et état des tests, produits localement par tests/base.py
+/tests/.etat/
+/web/cas_essai.json
