@@ -54,6 +54,7 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ ORG10 Types de produits paramétrables :
   - nouveau type (diététique) ;
   - une traçabilité imposée est refusée tant que des articles ne la respectent pas.
+- ✅ ORG11 Carte des référentiels : produits reconnus par chaque source officielle, par référentiel articles ; établissements qui les utilisent.
 
 ## Articles : ART
 

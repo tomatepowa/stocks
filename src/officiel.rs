@@ -293,6 +293,68 @@ pub async fn imports(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> 
     Ok(json_brut(t, StatusCode::OK))
 }
 
+/// `GET /api/officiel/carte` : qui utilise quoi. Les référentiels officiels et les catalogues des centrales, les
+/// référentiels articles (avec, pour chaque source, le nombre de leurs produits qu'elle reconnaît), et les
+/// établissements qui utilisent chaque référentiel articles.
+pub async fn carte(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
+    let c = etat.pool.get().await?;
+    let t: String = c
+        .query_one(
+            "with p as (
+                select a.referentiel_id as rid,
+                       exists(select 1 from ref_cip x where x.cip13 = r.cip13)
+                         or exists(select 1 from ref_cip x where x.cip7 = r.cip7) as ref_cip,
+                       exists(select 1 from ref_ucd x where x.ucd7 = coalesce(r.ucd7, substr(r.ucd13, 6, 7))) as ref_ucd,
+                       exists(select 1 from ref_lpp x where x.code = r.lpp) as ref_lpp,
+                       exists(select 1 from ref_atc x where x.code = a.code_atc) as ref_atc,
+                       exists(select 1 from ref_generique x where x.cis = r.cis) as ref_generique,
+                       exists(select 1 from ref_composition x where x.cis = r.cis) as ref_composition,
+                       exists(select 1 from code_barre b join ref_eudamed e on e.cles @> array[cle_code('iud_id', b.valeur)]
+                               where b.reference_id = r.id and b.actif and b.type in ('gtin', 'iud_id')) as ref_eudamed
+                  from reference r join article a on a.id = r.article_id
+                 where r.actif and a.actif
+             ),
+             liens as (
+                select p.rid, v.source, count(*) as n
+                  from p, lateral (values ('ref_cip', p.ref_cip), ('ref_ucd', p.ref_ucd), ('ref_lpp', p.ref_lpp),
+                        ('ref_atc', p.ref_atc), ('ref_generique', p.ref_generique), ('ref_composition', p.ref_composition),
+                        ('ref_eudamed', p.ref_eudamed)) v(source, reconnu)
+                 where v.reconnu group by 1, 2
+                union all
+                select a.referentiel_id, 'centrale:' || x.source_id, count(*)
+                  from article_code_externe x join article a on a.id = x.article_id
+                 where a.actif group by 1, 2
+             )
+             select json_build_object(
+                'officiels', (select coalesce(json_agg(i order by i.source), '[]') from ref_import i),
+                'centrales', (select coalesce(json_agg(json_build_object('id', s.id, 'code', s.code, 'libelle', s.libelle,
+                                    'type', s.type, 'actif', s.actif,
+                                    'lignes', (select count(*) from catalogue_produit x where x.source_id = s.id),
+                                    'importe_le', (select max(x.importe_le) from catalogue_produit x where x.source_id = s.id))
+                                  order by s.libelle), '[]') from source_externe s),
+                'referentiels', (select coalesce(json_agg(json_build_object('id', f.id, 'code', f.code, 'libelle', f.libelle,
+                                    'actif', f.actif,
+                                    'articles', (select count(*) from article a where a.referentiel_id = f.id and a.actif),
+                                    'produits', (select count(*) from p where p.rid = f.id),
+                                    'sans_officiel', (select count(*) from p where p.rid = f.id
+                                                       and not (p.ref_cip or p.ref_ucd or p.ref_lpp or p.ref_eudamed)))
+                                  order by f.code), '[]') from referentiel f),
+                'liens', (select coalesce(json_agg(json_build_object('referentiel_id', l.rid, 'source', l.source, 'n', l.n)), '[]')
+                            from liens l),
+                'etablissements', (select coalesce(json_agg(json_build_object('id', e.id, 'code', e.code,
+                                    'nom', coalesce(e.nom_usuel, e.raison_sociale), 'actif', e.actif,
+                                    'utilise', (select coalesce(json_agg(json_build_object('referentiel_id', er.referentiel_id,
+                                                  'nature', er.nature) order by er.nature), '[]')
+                                                  from etablissement_referentiel er where er.etablissement_id = e.id))
+                                  order by e.code), '[]') from etablissement e)
+             )::text",
+            &[],
+        )
+        .await?
+        .get(0);
+    Ok(json_brut(t, StatusCode::OK))
+}
+
 /// `GET /api/officiel/article/{id}` : la classe ATC de l'article et ses niveaux.
 pub async fn article(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;

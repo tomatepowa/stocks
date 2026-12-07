@@ -80,7 +80,8 @@ référentiels officiels dans [README.md](README.md).
 | `web/adresses.js` | Adresses lisibles, pages outils, liens internes |
 | `web/filtres.js` | Recherche des listes : mots cumulés, raccourcis `clé:valeur` (`labo:`, `nature:`, `-clé:` pour exclure), filtres d'un clic de la liste latérale, pastilles |
 | `web/etapes.js` | Parcours du produit : lieu de travail, menu par étapes, accueil « À faire », filtres par adresse |
-| `web/parametres.js`, `codes.js`, `plan.js`, `vuestock.js`, `reception.js` | Back-office, codes et scan GS1, plan de la structure, vue du stock, réception |
+| `web/parametres.js`, `codes.js`, `plan.js`, `vuestock.js`, `reception.js` | Paramètres généraux, codes et scan GS1, plan de la structure, vue du stock, réception |
+| `web/carte.js` | Carte des référentiels : sources officielles et centrales → référentiels articles (produits reconnus) → établissements |
 | `web/assistant.js` | Page `#creer` (médicament, DM/DMI, économat, fournisseur) et fenêtre ouverte depuis un scan inconnu (`ouvrirAssistantCreation`) |
 | `web/achats.js` | Préparation des commandes (relecture avant de commander chez plusieurs fournisseurs), fiche commande et sa frise, achat groupé, bons de commande |
 | `web/evolution.js` | Minigraphes du stock et du PUMP (`minigraphe(serie, titre, unite)`, série `{ pump: … }`) et courbe agrandie, durée commune à toutes les vues |
@@ -178,8 +179,8 @@ référentiels officiels dans [README.md](README.md).
   `compte_comptable(article, établissement)`). Toujours afficher les
   filiations (à quel établissement, quelle PUI appartient l'objet), au besoin en grisé.
 - **Types de produits** (médicament, DM, DMI, économat…) : table `nature`, paramétrable dans le
-  back-office, jamais codés en dur. Côté schéma, les conditions passent par `@medicament`, `@dm`,
-  `@pharmacie`. Tout réglage global va dans le back-office (table `parametre`).
+  menu « Réglages », jamais codés en dur. Côté schéma, les conditions passent par `@medicament`, `@dm`,
+  `@pharmacie`. Tout réglage global va dans les paramètres généraux (table `parametre`) ; le reste se règle fiche par fiche, sans page « back-office » qui rassemblerait tout.
 - **Rôles des magasins** (réserve, coffre, frigo…) : table `role_magasin`, paramétrable, rôle facultatif.
   Les règles suivent ses propriétés (`refrigere`, `securise_stupefiants`, `nature`), jamais un code de rôle.
 - **Stupéfiants** : contrôle strict ou souple selon la PUI. Un assouplissement est **tracé** (motif,

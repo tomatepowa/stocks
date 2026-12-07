@@ -112,6 +112,7 @@ function actionListe(nom, f) {
   if (nom === "mouvement" && f.circuit === "distribution") return ["Sortie vers un service", OUTILS.sortie[3]];
   if (nom === "article") return ["Créer depuis les référentiels", "#creer"];
   if (nom === "fournisseur") return ["Créer depuis les référentiels", "#creer?type=fournisseur"];
+  if (nom === "referentiel" || nom === "source_externe") return ["Voir la carte des référentiels", "#carte_referentiels"];
   return null;
 }
 
@@ -126,7 +127,7 @@ const ETAPES = {
   "Contrôler": ["registre", "rappel", "admin_pui", "cessions", "valorisation"],
 };
 /** Référentiels : outils ajoutés à chaque rubrique, et fichiers changés de rubrique. */
-const OUTILS_REFERENTIELS = { Articles: ["creer", "codes", "import", "a_verifier"], Fournisseurs: ["societes"], Structure: ["plan"] };
+const OUTILS_REFERENTIELS = { Articles: ["carte_referentiels", "creer", "codes", "import", "a_verifier"],Fournisseurs: ["societes"], Structure: ["plan"] };
 const RUBRIQUES = { referentiel: "Articles", magasin_partage: "Structure" };
 const PREMIERS = ["article", "fournisseur", "etablissement"];
 // Fichiers sans entrée de menu : ils se gèrent depuis la fiche de leur parent (ex. : les sites qui utilisent
