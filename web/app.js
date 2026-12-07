@@ -547,7 +547,7 @@ function ligneFicheHtml(nom, id, etiq, i) {
 }
 
 /** Fichiers où « Aller à… » cherche des fiches. */
-const CIBLES_RECHERCHE = ["article", "commande", "reception", "bon", "etablissement", "magasin", "fournisseur", "uf", "service", "pui", "famille"];
+const CIBLES_RECHERCHE = ["article", "commande", "achat", "reception", "bon", "etablissement", "magasin", "fournisseur", "uf", "service", "pui", "famille"];
 
 function ouvrirPalette() {
   fermerPanneau();
@@ -1270,7 +1270,7 @@ async function pageFiche(id, valeursInitiales = {}) {
           <button type="button" class="discret icone suivant" title="Fiche suivante (Alt+↓)">›</button></div>`}
         ${extra}
         ${boutonDupliquer(e, ligne)}
-        ${etat.lectureSeule ? `<span class="compte">${e.mode === "lecture" && !["reception", "bon"].includes(e.nom) ? "Calculé par la base" : "Enregistré : ne se modifie pas"}</span>`
+        ${etat.lectureSeule ? `<span class="compte">${e.mode === "lecture" && !["reception", "bon", "achat"].includes(e.nom) ? "Calculé par la base" : "Enregistré : ne se modifie pas"}</span>`
           : `${nouveau ? "" : `<button type="button" class="${e.nom === "commande" ? "" : "principal"}" id="modifier" title="Modifier la fiche (F2 ou double-clic sur un champ)">Modifier</button>
              <button type="button" id="annuler" hidden>Annuler</button>`}
              <button type="submit" form="formulaire" class="principal" id="enregistrer" title="Enregistrer (Ctrl+S)"${nouveau ? "" : " hidden"}>Enregistrer</button>`}
@@ -1284,7 +1284,7 @@ async function pageFiche(id, valeursInitiales = {}) {
     </div>
     <div id="impacts" class="impacts" hidden></div>
     ${e.nom === "article" && !nouveau ? `<div id="parcours-article" class="parcours-article" hidden></div>${carteArticleHtml(ligne)}` : ""}
-    ${["commande", "reception", "bon"].includes(e.nom) ? `<div id="bloc-${e.nom}" class="prix-connus"></div>` : ""}
+    ${["commande", "reception", "bon", "achat"].includes(e.nom) ? `<div id="bloc-${e.nom}" class="prix-connus"></div>` : ""}
     ${e.nom === "article_fournisseur" ? `<div id="prix-connus" class="prix-connus" hidden></div>` : ""}
     <form id="formulaire" class="sections feuille" novalidate style="--teinte: ${teinte(e)}">${themes}</form>
     <div id="lies" class="lies"></div>`;
@@ -1350,6 +1350,7 @@ async function pageFiche(id, valeursInitiales = {}) {
     dessinerParcoursArticle(ligne).then(() => { if (etat.fiche === ligne && $("#parcours-article") && $("#parcours-article").hidden) dessinerResumeStock(); });
   }
   if (e.nom === "commande") dessinerCommande(ligne.id);
+  if (e.nom === "achat") dessinerAchat(ligne.id);
   if (e.nom === "reception") dessinerReception(ligne);
   if (e.nom === "bon") dessinerBon(ligne);
   await dessinerRattachement();
@@ -1909,18 +1910,20 @@ function demander(question, oui) {
 /** Relecture avant de toucher au stock : tout ce qui va être enregistré, d'un coup d'œil. Le stock ne change qu'après
  *  le bouton `oui` ; « Retour » a la main, comme dans `demander`.
  *  `entete` : [[libellé, html]] ; `lignes` : [{ article, lot, lieu, quantite, montant, alerte }] (html) ;
- *  `notes` : phrases sous le tableau ; `danger` : bouton rouge (destruction). */
-function recapituler({ titre, entete = [], lignes, total = "", notes = [], oui, danger = false }) {
+ *  `notes` : phrases sous le tableau ; `danger` : bouton rouge (destruction) ; `colonnes` : titres des quatre premières
+ *  colonnes, `compte` : ce que compte le pied (« ligne »). */
+function recapituler({ titre, entete = [], lignes, total = "", notes = [], oui, danger = false,
+  colonnes = ["Article", "Lot · péremption", "Magasin", "Quantité"], compte = "ligne" }) {
   const d = document.createElement("dialog"), montants = lignes.some((l) => l.montant), alertes = lignes.filter((l) => l.alerte).length;
   for (const x of $$("dialog.question")) x.close("");
   d.className = "question recap";
   d.innerHTML = `<form method="dialog"><h2>${esc(titre)}</h2>
     ${entete.length ? `<div class="recap-entete">${entete.filter(([, v]) => v).map(([k, v]) => `<span><span class="discret">${esc(k)}</span> ${v}</span>`).join("")}</div>` : ""}
     ${alertes ? `<p class="recap-alerte">${alertes > 1 ? `${alertes} lignes à vérifier` : "Une ligne à vérifier"} : surlignée${alertes > 1 ? "s" : ""} ci-dessous.</p>` : ""}
-    <div class="recap-table"><table><thead><tr><th>Article</th><th>Lot · péremption</th><th>Magasin</th><th class="num">Quantité</th>${montants ? `<th class="num">Montant HT</th>` : ""}</tr></thead>
+    <div class="recap-table"><table><thead><tr><th>${colonnes[0]}</th><th>${colonnes[1]}</th><th>${colonnes[2]}</th><th class="num">${colonnes[3]}</th>${montants ? `<th class="num">Montant HT</th>` : ""}</tr></thead>
     <tbody>${lignes.map((l) => `<tr${l.alerte ? ` class="recap-ecart"` : ""}><td>${l.article}${l.alerte ? `<div class="recap-motif">${l.alerte}</div>` : ""}</td><td>${l.lot || ""}</td><td>${l.lieu || ""}</td>
       <td class="num">${l.quantite}</td>${montants ? `<td class="num">${l.montant || ""}</td>` : ""}</tr>`).join("")}</tbody></table></div>
-    <div class="recap-pied"><span>${pluriel(lignes.length, "ligne")}${total ? ` · <strong>${total}</strong>` : ""}</span>${notes.map((n) => `<span>${n}</span>`).join("")}</div>
+    <div class="recap-pied"><span>${pluriel(lignes.length, compte)}${total ? ` · <strong>${total}</strong>` : ""}</span>${notes.map((n) => `<span>${n}</span>`).join("")}</div>
     <div class="actions"><button value="" autofocus>Retour</button><button value="oui" class="principal${danger ? " rouge" : ""}">${esc(oui)}</button></div></form>`;
   document.body.append(d);
   d.addEventListener("keydown", (ev) => ev.stopPropagation());
@@ -2133,7 +2136,8 @@ const IDENTITE = {
   article_code_externe: ["#00838f", "CODE", "Code d'un article chez une centrale ou une autre source."],
   conditionnement: ["#558b2f", "COND", "Niveau de conditionnement d'un produit (boîte, carton, palette) et son contenu en unités de stock."],
   code_barre: ["#00796b", "CB", "Code-barres d'un produit : GTIN ou EAN d'une boîte ou de l'unité, IUD-ID d'un dispositif."],
-  commande: ["#ef6c00", "CDE", "Commande à un fournisseur : en préparation, attendue, reçue en partie ou terminée."],
+  achat: ["#b45309", "ACH", "Commandes passées en une fois chez plusieurs fournisseurs : leurs bons à envoyer et leur avancement."],
+  commande: ["#ef6c00", "CDE", "Commande à un fournisseur : en préparation, envoyée, reçue en partie ou terminée."],
   bon: ["#9d174d", "BON", "Sortie, transfert, retour, destruction ou inventaire : un numéro et ses lignes."],
   reception: ["#c2410c", "REC", "Colis reçu d'un fournisseur : son bon de livraison, ses lots et les commandes servies."],
   commande_ligne: ["#f57c00", "LIGN", "Article commandé : quantité, reçu et reste à livrer."],
@@ -2718,7 +2722,7 @@ async function chargerLies(ligne) {
   const liens = [];
   for (const nom of etat.ordre) {
     for (const c of etat.entites[nom].champs) {
-      if ((e.nom === "commande" && nom === "commande_ligne") || (["reception", "bon", "commande"].includes(e.nom) && nom === "mouvement")) continue;  // déjà en tête de la fiche
+      if ((e.nom === "commande" && nom === "commande_ligne") || (e.nom === "achat" && nom === "commande") || (["reception", "bon", "commande"].includes(e.nom) && nom === "mouvement")) continue;  // déjà en tête de la fiche
       // Une même opération n'apparaît qu'une fois : ligne par ligne pour un magasin, par document pour les autres.
       if ((e.nom === "magasin" ? ["reception", "bon"] : ["fournisseur", "uf", "etablissement"].includes(e.nom) ? ["mouvement"] : []).includes(nom)) continue;
       if (c.genre === "ref" && c.extra === e.nom) liens.push({ autre: etat.entites[nom], col: c.col });

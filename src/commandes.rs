@@ -153,6 +153,18 @@ pub async fn creer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> R
         };
         groupes.entry(cle).or_default().push(l);
     }
+    // Plusieurs commandes d'un coup : un achat groupé les retrouve ensemble.
+    let achat: Option<i64> = if existante.is_none() && groupes.len() > 1 {
+        let magasin = id(&corps, "magasin_id").ok_or_else(|| refus("Choisissez le magasin à livrer"))?;
+        let etab = id(&corps, "etablissement_id").ok_or_else(|| refus("Choisissez l'établissement qui commande"))?;
+        Some(
+            tx.query_one("insert into achat (etablissement_id, magasin_id) values ($1, $2) returning id", &[&etab, &magasin])
+                .await?
+                .get(0),
+        )
+    } else {
+        None
+    };
     let mut crees = Vec::new();
     for ((fournisseur, _), lignes) in groupes {
         let commande: i64 = match existante {
@@ -161,8 +173,8 @@ pub async fn creer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> R
                 let magasin = id(&corps, "magasin_id").ok_or_else(|| refus("Choisissez le magasin à livrer"))?;
                 let etab = id(&corps, "etablissement_id").ok_or_else(|| refus("Choisissez l'établissement qui commande"))?;
                 tx.query_one(
-                    "insert into commande (fournisseur_id, etablissement_id, magasin_id) values ($1, $2, $3) returning id",
-                    &[&fournisseur, &etab, &magasin],
+                    "insert into commande (fournisseur_id, etablissement_id, magasin_id, achat_id) values ($1, $2, $3, $4) returning id",
+                    &[&fournisseur, &etab, &magasin, &achat],
                 )
                 .await?
                 .get(0)
@@ -203,6 +215,7 @@ pub async fn creer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> R
     let t: String = tx
         .query_one(
             "select json_agg(json_build_object('id', c.id, 'code', c.code, 'statut', c.statut,
+                    'achat_id', c.achat_id, 'achat', (select a.code from achat a where a.id = c.achat_id),
                     'fournisseur', f.code || ' – ' || f.raison_sociale,
                     'lignes', (select count(*) from commande_ligne l where l.commande_id = c.id),
                     'montant', (select round(sum(l.quantite * l.prix_unitaire), 2) from commande_ligne l where l.commande_id = c.id))
@@ -218,7 +231,9 @@ pub async fn creer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> R
 
 /// Une commande et ses lignes (alias `c` : commande), pour la fiche, le bon imprimé et la réception.
 const COMMANDE_JSON: &str = "json_build_object(
-    'id', c.id, 'code', c.code, 'statut', c.statut, 'cree_le', c.cree_le, 'validee_le', c.validee_le,
+    'id', c.id, 'code', c.code, 'statut', c.statut, 'cree_le', c.cree_le, 'validee_le', c.validee_le, 'envoyee_le', c.envoyee_le,
+    'achat', (select json_build_object('id', a.id, 'code', a.code,
+            'commandes', (select count(*) from commande k where k.achat_id = a.id)) from achat a where a.id = c.achat_id),
     'receptions', (select coalesce(json_agg(r order by r.id), '[]') from (
             select x.id, x.code, x.le::date as le, x.document, count(distinct v.article_id) as articles
               from mouvement v join commande_ligne l on l.id = v.commande_ligne_id join reception x on x.id = v.reception_id
@@ -328,8 +343,11 @@ pub async fn chaine(
                    where v.type = 'retour_fournisseur' and v.bon_id is not null
                      and (v.commande_ligne_id in (select id from cl) or o.reception_id in (select id from r)))
             select json_build_object(
+                'achats', (select coalesce(json_agg(json_build_object('id', a.id, 'code', a.code, 'le', a.le,
+                        'commandes', (select count(*) from commande k where k.achat_id = a.id)) order by a.id), '[]')
+                    from achat a where a.id in (select k.achat_id from commande k where k.id in (select id from c))),
                 'commandes', (select coalesce(json_agg(json_build_object('id', k.id, 'code', k.code, 'statut', k.statut,
-                        'le', coalesce(k.validee_le, k.cree_le)) order by k.id), '[]')
+                        'envoyee', k.envoyee_le is not null, 'le', coalesce(k.validee_le, k.cree_le)) order by k.id), '[]')
                     from commande k where k.id in (select id from c)),
                 'receptions', (select coalesce(json_agg(json_build_object('id', x.id, 'code', x.code, 'le', x.le, 'document', x.document,
                         'articles', (select count(distinct v.article_id) from mouvement v where v.reception_id = x.id),
@@ -352,7 +370,7 @@ pub async fn chaine(
 }
 
 /// `POST /api/commandes/{id}/{action}` : `valider`, `reprendre` (remettre en préparation), `annuler`, `solder`
-/// (ne plus attendre ce qui reste à livrer).
+/// (ne plus attendre ce qui reste à livrer), `envoyer` (bon parti chez le fournisseur), `pas_envoyee` (pas encore).
 pub async fn agir(
     State(etat): State<Arc<Etat>>,
     Path((id, action)): Path<(i64, String)>,
@@ -361,6 +379,8 @@ pub async fn agir(
         "valider" => "update commande set statut = 'validee' where id = $1 and statut = 'brouillon'",
         "reprendre" => "update commande set statut = 'brouillon' where id = $1 and statut <> 'brouillon'",
         "annuler" => "update commande set statut = 'annulee' where id = $1 and statut <> 'annulee'",
+        "envoyer" => "update commande set envoyee_le = now() where id = $1 and statut in ('validee', 'partielle', 'terminee') and envoyee_le is null",
+        "pas_envoyee" => "update commande set envoyee_le = null where id = $1 and statut = 'validee' and envoyee_le is not null",
         "solder" => {
             "update commande_ligne l set soldee = true from commande c
               where c.id = l.commande_id and c.id = $1 and c.statut in ('validee', 'partielle') and commande_reste(l) > 0"
@@ -375,4 +395,32 @@ pub async fn agir(
     }
     tx.commit().await?;
     Ok(json_brut(json!({ "ok": true }).to_string(), StatusCode::OK))
+}
+
+/// `GET /api/achat/{id}` : un achat groupé et ses commandes, chacune avec son avancement, son envoi et son montant.
+pub async fn achat(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
+    let c = etat.pool.get().await?;
+    let l = c
+        .query_opt(
+            "select json_build_object('id', a.id, 'code', a.code, 'le', a.le, 'utilisateur', a.utilisateur,
+                    'magasin_id', a.magasin_id, 'etablissement_id', a.etablissement_id,
+                    'commandes', (select coalesce(json_agg(json_build_object(
+                            'id', k.id, 'code', k.code, 'statut', k.statut, 'validee_le', k.validee_le, 'envoyee_le', k.envoyee_le,
+                            'livraison_prevue', k.livraison_prevue,
+                            'fournisseur', f.code || ' – ' || f.raison_sociale, 'fournisseur_id', f.id,
+                            'email', f.email, 'telephone', f.telephone,
+                            'minimum', f.minimum_commande, 'franco', f.franco_port,
+                            'lignes', (select count(*) from commande_ligne l where l.commande_id = k.id),
+                            'stupefiants', exists (select 1 from commande_ligne l join article x on x.id = l.article_id
+                                                    where l.commande_id = k.id and x.liste in ('stupefiant', 'assimile_stupefiant')),
+                            'a_livrer', (select count(*) from commande_ligne l where l.commande_id = k.id and commande_reste(l) > 0),
+                            'montant', (select coalesce(round(sum(l.quantite * l.prix_unitaire), 2), 0) from commande_ligne l where l.commande_id = k.id))
+                            order by f.raison_sociale, k.id), '[]')
+                        from commande k join fournisseur f on f.id = k.fournisseur_id where k.achat_id = a.id))::text
+               from achat a where a.id = $1",
+            &[&id],
+        )
+        .await?
+        .ok_or_else(|| Erreur(StatusCode::NOT_FOUND, "Achat groupé inconnu".into()))?;
+    Ok(json_brut(l.get(0), StatusCode::OK))
 }

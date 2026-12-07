@@ -312,7 +312,7 @@ pub async fn lister(
                 "exists (select 1 from stock s where s.article_id = t.id and s.quantite > 0
                           and s.magasin_id in (select magasins_commandes_ensemble($::text::bigint)))",
             ),
-            ("_lieu", "commande" | "reception" | "stock" | "article_magasin") => {
+            ("_lieu", "commande" | "reception" | "stock" | "article_magasin" | "achat") => {
                 Some("t.magasin_id in (select magasins_commandes_ensemble($::text::bigint))")
             }
             ("_lieu", "bon") => Some(
@@ -331,6 +331,8 @@ pub async fn lister(
             ("_attendue", "commande") => Some(
                 "(t.statut in ('validee', 'partielle') and ($::text <> 'retard' or t.livraison_prevue < current_date))",
             ),
+            // Commandes validées dont le bon n'est pas encore parti chez le fournisseur.
+            ("_a_envoyer", "commande") => Some("(t.statut in ('validee', 'partielle') and t.envoyee_le is null and $::text <> '')"),
             // Commandes dont quelque chose a été reçu (à renvoyer au fournisseur).
             ("_recue", "commande") => Some(
                 "($::text <> '' and exists (select 1 from mouvement v join commande_ligne l on l.id = v.commande_ligne_id
@@ -427,7 +429,7 @@ pub async fn lister(
     // (L'expression de l'étiquette, pas son alias : le tri sert aussi au rang, où l'alias n'existe pas.)
     let tri_t = if e.champ("ordre").is_some() {
         format!("t.ordre, {}", e.etiquette)
-    } else if matches!(e.table, "commande" | "reception" | "bon" | "mouvement") {
+    } else if matches!(e.table, "commande" | "reception" | "bon" | "mouvement" | "achat") {
         "t.id desc".into() // les plus récentes d'abord
     } else {
         e.etiquette.to_string()

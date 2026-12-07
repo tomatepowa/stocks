@@ -121,6 +121,7 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ CMD04 Commande validée annulée sans réception ; une commande annulée ne se rouvre pas.
 - ✅ CMD05 Commande de la PUI centrale pour le dépôt du Sud.
 - ✅ CMD06 Commande entière renvoyée au fournisseur d'un coup.
+- ✅ CMD07 Commandes passées d'un clic chez deux fournisseurs : un achat groupé (ACH…) ; envoi des bons noté, annulé, effacé par la remise en préparation, implicite si l'envoi n'est pas suivi.
 
 ## Réceptions : REC
 

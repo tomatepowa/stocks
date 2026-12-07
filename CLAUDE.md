@@ -65,7 +65,7 @@ référentiels officiels dans [README.md](README.md).
 | `src/schema.rs` | Métadonnées des entités : tables et colonnes exposées, et dessin des pages |
 | `src/crud.rs` | API générique `/api/e/{entite}`, filtres spéciaux, traduction des erreurs SQL en français, journal |
 | `src/reception.rs` | Réception d'un colis et bons multi-articles (sortie, transfert, retour, destruction), en une seule transaction |
-| `src/commandes.rs` | Commandes fournisseurs : besoins, création (une par fournisseur), livraisons attendues |
+| `src/commandes.rs` | Commandes fournisseurs : besoins, création (une par fournisseur, réunies dans un achat groupé ACH…), envoi, livraisons attendues |
 | `src/tarifs.rs` | Tarifs d'un fournisseur : lecture, application en une fois, tarifs payés à un autre prix |
 | `src/registre.rs` | Registre des stupéfiants, déduit des mouvements |
 | `src/evolution.rs` | Évolution du stock (quantités et valeur au PUMP de chaque date) et du PUMP (`mouvement.pump_apres`), déduite des mouvements |
@@ -82,7 +82,7 @@ référentiels officiels dans [README.md](README.md).
 | `web/etapes.js` | Parcours du produit : lieu de travail, menu par étapes, accueil « À faire », filtres par adresse |
 | `web/parametres.js`, `codes.js`, `plan.js`, `vuestock.js`, `reception.js` | Back-office, codes et scan GS1, plan de la structure, vue du stock, réception |
 | `web/assistant.js` | Page `#creer` (médicament, DM/DMI, économat, fournisseur) et fenêtre ouverte depuis un scan inconnu (`ouvrirAssistantCreation`) |
-| `web/achats.js` | Préparation des commandes, fiche commande, bon de commande |
+| `web/achats.js` | Préparation des commandes (relecture avant de commander chez plusieurs fournisseurs), fiche commande et sa frise, achat groupé, bons de commande |
 | `web/evolution.js` | Minigraphes du stock et du PUMP (`minigraphe(serie, titre, unite)`, série `{ pump: … }`) et courbe agrandie, durée commune à toutes les vues |
 | `web/article.js` | Fiche article rassemblée : parcours, fournisseurs et prix, conditionnements, établissements et magasins |
 | `web/tarifs.js` | Tarifs par fournisseur, relecture avant application, confirmation des prix inhabituels |

@@ -578,6 +578,24 @@ pub static ENTITES: &[Entite] = &[
         ],
     },
     Entite {
+        nom: "achat",
+        table: "achat",
+        libelle: "Achat groupé",
+        pluriel: "Achats groupés",
+        groupe: "Achats",
+        etiquette: "t.code || ' – ' || (select count(*) || case when count(*) > 1 then ' commandes' else ' commande' end from commande k where k.achat_id = t.id)",
+        champs: &[
+            c("code", "Numéro", Texte).l().aide(CODE_AUTO).s("Achat groupé"),
+            c("fournisseurs", "Fournisseurs", Texte).l().calc().s("Achat groupé").derive("(select string_agg(f.raison_sociale, ', ' order by f.raison_sociale) from commande k join fournisseur f on f.id = k.fournisseur_id where k.achat_id = t.id)"),
+            c("magasin_id", "Livré à", Ref("magasin")).req().l().s("Achat groupé"),
+            c("etablissement_id", "Pour l'établissement", Ref("etablissement")).req().l().s("Achat groupé"),
+            c("le", "Passé le", Horodatage).l().calc().s("Suivi"),
+            c("utilisateur", "Par", Texte).calc().s("Suivi"),
+            c("a_envoyer", "Bons à envoyer", Entier).l().calc().s("Suivi").derive("(select nullif(count(*), 0) from commande k where k.achat_id = t.id and k.statut in ('validee', 'partielle') and k.envoyee_le is null)"),
+            c("montant", "Montant HT", Decimal).l().calc().s("Suivi").derive("(select round(sum(l.quantite * l.prix_unitaire), 2) from commande k join commande_ligne l on l.commande_id = k.id where k.achat_id = t.id and k.statut <> 'annulee')"),
+        ],
+    },
+    Entite {
         nom: "commande",
         table: "commande",
         libelle: "Commande",
@@ -595,6 +613,8 @@ pub static ENTITES: &[Entite] = &[
             c("observations", "Observations", TexteLong).s("Suivi").aide("Imprimées sur le bon de commande."),
             c("cree_le", "Créée le", Horodatage).calc().s("Suivi"),
             c("validee_le", "Validée le", Horodatage).l().calc().s("Suivi"),
+            c("envoyee_le", "Envoyée le", Horodatage).l().calc().s("Suivi").aide("Bon de commande parti chez le fournisseur : « Marquer envoyée » sur la fiche ou le bon."),
+            c("achat_id", "Achat groupé", Ref("achat")).calc().s("Suivi").aide("Commandes passées en même temps chez plusieurs fournisseurs."),
             c("montant", "Montant HT", Decimal).l().calc().s("Suivi").derive("(select round(sum(l.quantite * l.prix_unitaire), 2) from commande_ligne l where l.commande_id = t.id)"),
         ],
     },
@@ -882,7 +902,7 @@ pub static ENTITES: &[Entite] = &[
                     || coalesce(' / ' || (select e.code from etablissement e where e.id = t.etablissement_id), '') \
                     || ' : ' || t.prefixe || lpad(t.prochain::text, t.longueur, '0')",
         champs: &[
-            c("entite", "Fichier", Choix(&[("article", "Articles"), ("fournisseur", "Fournisseurs"), ("commande", "Commandes"), ("reception", "Réceptions"), ("bon", "Bons"), ("mouvement", "Mouvements"), ("famille", "Familles"), ("etablissement", "Établissements"), ("entite_juridique", "Entités juridiques"), ("pui", "PUI"), ("referentiel", "Référentiels"), ("pole", "Pôles"), ("service", "Services"), ("uf", "UF"), ("magasin", "Magasins"), ("emplacement", "Emplacements"), ("source_externe", "Sources externes"), ("nature", "Types de produits"), ("role_magasin", "Rôles des magasins")])).req().l(),
+            c("entite", "Fichier", Choix(&[("article", "Articles"), ("fournisseur", "Fournisseurs"), ("achat", "Achats groupés"), ("commande", "Commandes"), ("reception", "Réceptions"), ("bon", "Bons"), ("mouvement", "Mouvements"), ("famille", "Familles"), ("etablissement", "Établissements"), ("entite_juridique", "Entités juridiques"), ("pui", "PUI"), ("referentiel", "Référentiels"), ("pole", "Pôles"), ("service", "Services"), ("uf", "UF"), ("magasin", "Magasins"), ("emplacement", "Emplacements"), ("source_externe", "Sources externes"), ("nature", "Types de produits"), ("role_magasin", "Rôles des magasins")])).req().l(),
             c("variante", "Variante", Texte).l().aide("Nature (articles) ou type (magasins, fournisseurs…) concerné ; vide : toutes les fiches du fichier."),
             c("prefixe", "Préfixe", Texte).l(),
             c("longueur", "Nombre de chiffres", Entier).req().l(),
@@ -897,7 +917,7 @@ pub static ENTITES: &[Entite] = &[
 /// par la base) ou « ajout » (mouvements : on en saisit, on ne les modifie ni ne les supprime).
 pub fn mode(nom: &str) -> &'static str {
     match nom {
-        "stock" | "valorisation" | "lot" | "reception" | "bon" => "lecture",
+        "stock" | "valorisation" | "lot" | "reception" | "bon" | "achat" => "lecture",
         "mouvement" => "ajout",
         _ => "normal",
     }

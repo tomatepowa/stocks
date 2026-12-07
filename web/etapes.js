@@ -5,7 +5,7 @@
 // ------------------------------------------------------------------ Lieu de travail
 
 /** Listes ouvertes d'office sur le lieu de travail (filtre « Lieu », à retirer d'un clic). */
-const LISTES_DU_LIEU = new Set(["commande", "reception", "bon", "stock", "mouvement", "article_magasin"]);
+const LISTES_DU_LIEU = new Set(["achat", "commande", "reception", "bon", "stock", "mouvement", "article_magasin"]);
 
 /** Lieux de travail : les magasins livrés par les fournisseurs, regroupés comme pour les commandes (réserve,
  *  frigo et coffre d'une même pharmacie font un seul lieu). `id` : magasin qui représente le lieu. */
@@ -63,6 +63,7 @@ function dessinerLieu() {
 const FILTRES_SPECIAUX = {
   _lieu: (v) => `Lieu : ${(lieuDuMagasin(v) || {}).nom || v}`,
   _attendue: (v) => (v === "retard" ? "Livraison en retard" : "À livrer"),
+  _a_envoyer: () => "Bon à envoyer",
   _peremption: (v) => (v === "perime" ? "Périmés" : `Périment dans les ${moisAlerte()} mois`),
   _rupture: (v) => `En rupture : ${(lieuDuMagasin(v) || {}).nom || v}`,
   _a_remplir: (v) => `À réapprovisionner par : ${(lieuDuMagasin(v) || {}).nom || v}`,
@@ -118,7 +119,7 @@ function actionListe(nom, f) {
 
 /** Étapes du parcours : ce qu'on y fait (fichiers et outils). Le reste va dans les référentiels ou les réglages. */
 const ETAPES = {
-  Commander: ["achats", "commande", "tarifs"],
+  Commander: ["achats", "commande", "achat", "tarifs"],
   Recevoir: ["receptionner", "attendues", "reception", "retour_fournisseur"],
   Stocker: ["vue_stock", "stock", "lot", "mouvement", "transfert", "deplacement", "inventaire", "destruction", "article_magasin"],
   Distribuer: ["sortie", "retour_service", "armoires", "distributions"],
@@ -157,6 +158,7 @@ function travailDuLieu(l) {
     Commander: {
       compteurs: [["article à commander", "articles à commander", "#achats"],
         ["commande à valider", "commandes à valider", "#commande?etape=Commander&statut=brouillon"],
+        ...(suivreEnvoi() ? [["bon de commande à envoyer", "bons de commande à envoyer", "#commande?etape=Commander&_a_envoyer=oui", true]] : []),
         ["tarif à vérifier", "tarifs à vérifier", "#tarifs?ecarts=oui"]],
       actions: [["Préparer des commandes", "#achats"]],
     },

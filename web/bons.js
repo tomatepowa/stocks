@@ -80,6 +80,7 @@ async function filDocuments(document, id) {
   const suite = [...ch.receptions.map((r) => ({ ...r, doc: "reception" })), ...ch.retours.map((b) => ({ ...b, doc: "bon" }))]
     .sort((a, b) => new Date(a.le) - new Date(b.le) || a.id - b.id);
   const noeuds = [
+    ...(ch.achats || []).map((a) => noeud("achat", a, "Achat groupé", `${jour(a.le)} · ${pluriel(a.commandes, "commande")}`)),
     ...ch.commandes.map((k) => noeud("commande", k, "Commande", `${k.le ? `${jour(k.le)} · ` : ""}${esc(choixLibelle("commande", "statut", k.statut))}`)),
     ...suite.map((d) => d.doc === "reception"
       ? noeud("reception", d, d.remplacement ? "Remplacement" : "Réception", `${jour(d.le)} · ${pluriel(d.articles, "article")}${d.document ? ` · BL ${esc(d.document)}` : ""}`)
@@ -92,15 +93,19 @@ async function filDocuments(document, id) {
 /** Fiche d'une réception : ses lignes (lots, péremptions, rangement) et les commandes qu'elle sert. */
 async function dessinerReception(r) {
   const zone = $("#bloc-reception");
-  const [lignes, attendues, fil] = await Promise.all([api(`/api/e/mouvement?reception_id=${r.id}&limit=1000`),
-    r.commandes ? api("/api/commandes/attendues") : [], filDocuments("reception", r.id)]);
+  const codes = r.commandes ? r.commandes.split(", ") : [];
+  const [lignes, commandes, fil] = await Promise.all([api(`/api/e/mouvement?reception_id=${r.id}&limit=1000`),
+    Promise.all(codes.map(async (code) => api(`/api/commandes/${(await api(`/api/e/commande/${encodeURIComponent(code)}`)).id}`))),
+    filDocuments("reception", r.id)]);
   if (!zone || !zone.isConnected) return;
-  const codes = (r.commandes || "").split(", "), restent = attendues.filter((c) => codes.includes(c.code));
+  const restent = commandes.filter(commandeAttendue);
+  // Où en est chaque commande servie par ce colis.
+  const frises = commandes.map((c) => `${commandes.length > 1 ? `<div class="frise-titre">Commande <a href="#commande/${c.id}">${codeHtml(c.code)}</a></div>` : ""}${friseCommande(c, r.id)}`).join("");
   // Close : tout est renvoyé, ou plus rien n'est attendu des commandes qu'elle sert.
   const toutRenvoye = !lignes.some((m) => Number(m.renvoye) < Number(m.quantite));
   marquerClos(zone, toutRenvoye || (!!r.commandes && !restent.length));
-  zone.innerHTML = `<div class="prix-connus-tete cd-tete"><strong>${pluriel(lignes.length, "ligne")} · ${euros(r.montant)} HT</strong>
-      ${fil ? "" : r.commandes ? `<span>Commande${r.commandes.includes(",") ? "s" : ""} : ${r.commandes.split(", ").map((c) => `<a href="#commande/${c}">${codeHtml(c)}</a>`).join(", ")}</span>` : `<span class="discret">Sans commande</span>`}<span class="espace"></span>
+  zone.innerHTML = `${frises}<div class="prix-connus-tete cd-tete"><strong>${pluriel(lignes.length, "ligne")} · ${euros(r.montant)} HT</strong>
+      ${fil ? "" : r.commandes ? `<span>Commande${r.commandes.includes(",") ? "s" : ""} : ${r.commandes.split(", ").map((c) => `<a href="#commande/${c}">${codeHtml(c)}</a>`).join(", ")}</span>` : `<span class="discret">Réception directe, sans commande</span>`}<span class="espace"></span>
       <a class="bouton" href="#receptionner?copie=${r.code}" title="Nouveau colis avec le même fournisseur, les mêmes articles et quantités, à modifier avant d'enregistrer">Réceptionner la même chose</a>
       ${!toutRenvoye ? `<a class="bouton" href="#preparer?type=retour_fournisseur&amp;reception=${r.code}" title="Reprend tout ce qui a été reçu et se trouve encore en stock">Renvoyer au fournisseur</a>` : `<span class="badge petit gris">Entièrement renvoyée</span>`}</div>
     ${fil}${restent.map((c) => `<div class="rc-commande" data-commande="${c.id}"><span>${codeHtml(c.code)} : il reste ${pluriel(resteALivrer(c), "article")} à livrer</span><span class="espace"></span>

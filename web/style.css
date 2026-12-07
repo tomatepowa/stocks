@@ -798,11 +798,13 @@ a.bouton.principal:hover { background: var(--accent-fonce); }
 .bon td { white-space: normal; }
 .bon th.num, .bon td.num { text-align: right; white-space: nowrap; }
 .bon tfoot td { font-weight: 650; border-bottom: 0; }
+.bon + .bon { margin-top: 18px; }
 @page bon { size: A4 portrait; margin: 14mm; }
 @media print {
   .bon { page: bon; max-width: none; padding: 0; border: 0; }
   .bon thead { display: table-header-group; }
   .bon tr { break-inside: avoid; }
+  .bon + .bon { margin-top: 0; break-before: page; }
 }
 
 /* ================================================================== Barre du haut : espaces et « Aller à… » */
@@ -1069,6 +1071,9 @@ body.defile .sommaire { padding: 5px 0 6px; }
 .frise li:not(:last-child)::after { content: ""; position: absolute; left: 16px; right: 0; top: 9px; height: 2px; background: var(--trait); }
 .frise b { display: inline-block; position: relative; z-index: 1; background: var(--fond); padding-right: 8px; font-size: 13.5px; font-weight: 550; line-height: 20px; }
 .frise span { display: block; font-size: 12px; line-height: 1.3; }
+.frise em { display: block; font-style: normal; font-weight: 650; color: var(--fg); }
+.cd-lignes td.nowrap { white-space: nowrap; }
+.frise-titre { margin: 2px 0 4px; font-size: 12.5px; color: var(--fg-doux); }
 .frise .fait::before { content: "✓"; background: var(--ok); border-color: var(--ok); }
 .frise .fait::after { background: var(--ok) !important; }
 .frise .cours b { color: var(--accent); font-weight: 700; }

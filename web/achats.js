@@ -1,5 +1,6 @@
-// Achats : préparer des commandes (#achats), fiche d'une commande (lignes et actions) et bon imprimable
-// (#bon_commande/ID). On remplit un seul panier ; il donne une commande par fournisseur.
+// Achats : préparer des commandes (#achats), fiche d'une commande (lignes et actions), achat groupé (#achat/ACH…)
+// et bons imprimables (#bon_commande/CDE… ou ACH…). On remplit un seul panier ; il donne une commande par fournisseur,
+// et plusieurs commandes passées d'un coup forment un achat groupé.
 "use strict";
 
 const euros = (n) => `${Number(n || 0).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
@@ -24,6 +25,9 @@ function ecartPrix(prix, connu, contenance = 1, quoi = "Tarif") {
 }
 
 const pluriel = (n, mot) => `${nf.format(n)} ${mot}${n > 1 ? "s" : ""}`;
+
+/** Réglage : une commande validée attend d'être envoyée au fournisseur (sinon validée vaut envoyée). */
+const suivreEnvoi = () => parametre("commande_suivre_envoi", "oui") === "oui";
 
 // ------------------------------------------------------------------ Préparer des commandes
 
@@ -305,6 +309,42 @@ function majMontantAchat(tr, l) {
   $(".ac-ecart", tr).innerHTML = ecartAchat(l);
 }
 
+/** Panier regroupé par fournisseur : fournisseur → { o (offre), lignes, total, articles (désignations) }. */
+function panierParFournisseur() {
+  const parFour = new Map();
+  for (const x of etat.achats.panier.values()) {
+    const f = parFour.get(x.offre.fournisseur_id) || { o: x.offre, lignes: 0, total: 0, articles: [], stup: 0 };
+    f.lignes++; f.total += montantAchat(x); f.articles.push(x.article.designation); f.stup += x.article.stupefiant ? 1 : 0;
+    parFour.set(x.offre.fournisseur_id, f);
+  }
+  return parFour;
+}
+
+/** Minimum de commande ou franco de port pas atteint. */
+const alerteFranco = (f) => (Number(f.o.minimum) > f.total ? `minimum ${euros(f.o.minimum)}` : Number(f.o.franco) > f.total ? `franco à ${euros(f.o.franco)}` : "");
+
+/** Relecture avant de commander chez plusieurs fournisseurs d'un coup : vrai si on confirme. */
+function relireCommandes(parFour) {
+  const fours = [...parFour.values()].sort((x, y) => x.o.fournisseur.localeCompare(y.o.fournisseur));
+  const total = fours.reduce((n, f) => n + f.total, 0);
+  // Stupéfiants commandés à part (réglage) : deux commandes chez un même fournisseur.
+  const aPart = parametre("commande_stupefiants_a_part", "oui") === "oui";
+  const n = fours.reduce((k, f) => k + (aPart && f.stup && f.stup < f.lignes ? 2 : 1), 0);
+  const articles = (f) => `${f.articles.slice(0, 3).map(esc).join(", ")}${f.articles.length > 3 ? ` <span class="discret">et ${f.articles.length - 3} de plus</span>` : ""}`;
+  return recapituler({
+    titre: `Commander chez ${fours.length} fournisseurs ?`,
+    colonnes: ["Fournisseur", "Articles", "Conditions", "Lignes"], compte: "fournisseur",
+    entete: [["Livrer à", avecCodes(texteCombo("ac-magasin"))]],
+    lignes: fours.map((f) => ({ article: `<b>${esc(f.o.fournisseur)}</b>`, lot: articles(f),
+      lieu: f.o.franco ? `franco ${euros(f.o.franco)}` : f.o.minimum ? `minimum ${euros(f.o.minimum)}` : "",
+      quantite: nf.format(f.lignes), montant: euros(f.total),
+      alerte: alerteFranco(f) && `${alerteFranco(f)} non atteint : frais de port ou refus possibles` })),
+    total: `${euros(total)} HT`,
+    notes: [`${n} commandes validées${n > fours.length ? " (stupéfiants à part)" : ""} : prix et quantités figés.`, suivreEnvoi() ? "Leurs bons seront ensuite à envoyer, rassemblés dans un achat groupé." : "Rassemblées dans un achat groupé."],
+    oui: `Valider les ${n} commandes`,
+  });
+}
+
 /** Bas de page : ce qui sera commandé, fournisseur par fournisseur. */
 function dessinerPanier() {
   const a = etat.achats, zone = $("#ac-panier");
@@ -312,16 +352,10 @@ function dessinerPanier() {
   etat.modifie = [...a.panier.values()].some((x) => !x.auto);
   zone.hidden = !a.panier.size;
   if (!a.panier.size) return;
-  const parFour = new Map();
-  for (const x of a.panier.values()) {
-    const f = parFour.get(x.offre.fournisseur_id) || { o: x.offre, lignes: 0, total: 0 };
-    f.lignes++; f.total += montantAchat(x);
-    parFour.set(x.offre.fournisseur_id, f);
-  }
+  const parFour = panierParFournisseur();
   const total = [...parFour.values()].reduce((n, f) => n + f.total, 0);
-  const alerte = (f) => (Number(f.o.minimum) > f.total ? `minimum ${euros(f.o.minimum)}` : Number(f.o.franco) > f.total ? `franco à ${euros(f.o.franco)}` : "");
   zone.innerHTML = `<div class="ac-fours">${[...parFour.values()].sort((x, y) => x.o.fournisseur.localeCompare(y.o.fournisseur)).map((f) => `<span class="ac-four">
-      <b>${esc(f.o.fournisseur)}</b> ${pluriel(f.lignes, "ligne")}, ${euros(f.total)}${alerte(f) ? ` <span class="badge petit attention">${alerte(f)}</span>` : ""}</span>`).join("")}</div>
+      <b>${esc(f.o.fournisseur)}</b> ${pluriel(f.lignes, "ligne")}, ${euros(f.total)}${alerteFranco(f) ? ` <span class="badge petit attention">${alerteFranco(f)}</span>` : ""}</span>`).join("")}</div>
     <div class="ac-valider"><strong>${euros(total)} HT</strong>
       ${a.commande ? `<button type="button" class="principal" data-creer="non">Ajouter à la commande</button>`
         : `<button type="button" data-creer="non" title="À relire ou à compléter plus tard">Garder en préparation</button>
@@ -333,6 +367,10 @@ function dessinerPanier() {
 async function creerCommandes(valider) {
   const a = etat.achats;
   if (valider && !(await confirmerPrix([...a.panier.values()].map((x) => ({ nom: x.article.designation, prix: prixAchat(x.article.id, x.offre), connu: tarifAchat(x.offre) })), "Commander à ces prix ?", "Commander"))) return;
+  if (valider && !a.commande) {
+    const parFour = panierParFournisseur();
+    if (parFour.size > 1 && !(await relireCommandes(parFour))) return;
+  }
   for (const b of $$("#ac-panier button")) b.disabled = true;
   const corps = {
     magasin_id: Number(a.magasin), etablissement_id: Number(a.etab), commande_id: a.commande ? a.commande.id : null, valider,
@@ -352,15 +390,8 @@ async function creerCommandes(valider) {
   viderPanier();
   etat.modifie = false;
   etat.nav.cle = null;
-  if (faites.length === 1) { location.hash = `#commande/${faites[0].id}`; return; }
-  $("#ac-panier").hidden = true;
-  $("#ac-liste").innerHTML = `<div class="prix-connus"><div class="prix-connus-tete"><strong>${faites.length} commandes ${valider ? "validées" : "en préparation"}</strong></div>
-    <table><thead><tr><th>Commande</th><th>Fournisseur</th><th class="num">Lignes</th><th class="num">Montant HT</th><th></th></tr></thead><tbody>
-    ${faites.map((c) => `<tr><td><a href="#commande/${c.id}">${codeHtml(c.code)}</a></td><td>${avecCodes(c.fournisseur)}</td><td class="num">${c.lignes}</td>
-      <td class="num">${euros(c.montant)}</td><td>${valider ? `<a href="#bon_commande/${c.code}">Bon de commande</a>` : ""}</td></tr>`).join("")}</tbody></table>
-    <div class="suite"><span>${valider ? "Bons à envoyer aux fournisseurs, puis :" : "À relire, puis à valider :"}</span>${valider
-      ? `<a class="bouton" href="${esc(OUTILS.attendues[3])}">Commandes à recevoir</a>`
-      : `<a class="bouton" href="#commande?etape=Commander&amp;statut=brouillon">Commandes à valider</a>`}</div></div>`;
+  // Plusieurs commandes : leur achat groupé les rassemble (bons à envoyer, avancement), même après être passé ailleurs.
+  location.hash = faites[0].achat ? `#achat/${faites[0].achat}` : `#commande/${faites[0].id}`;
 }
 
 // ------------------------------------------------------------------ Fiche d'une commande
@@ -369,11 +400,21 @@ const ACTIONS_COMMANDE = {
   valider: ["Valider la commande", ""],
   reprendre: ["Remettre en préparation", "Remettre la commande en préparation pour la modifier ?\nSi elle est déjà partie chez le fournisseur, prévenez-le."],
   annuler: ["Annuler la commande", "Annuler cette commande ? Elle ne pourra pas être rouverte."],
+  envoyer: ["Marquer envoyée", ""],
+  pas_envoyee: ["Pas encore envoyée", "Le bon de commande n'est pas encore parti ?\nLa commande redevient à envoyer."],
 };
 
-/** Étape en cours d'une commande, parmi : préparation, commandée, livraison, terminée (4 : tout est fait). */
-const ETAPE_COMMANDE = { brouillon: 0, validee: 2, partielle: 2, terminee: 4 };
+/** Étapes d'une commande (« Envoyée » si l'envoi est suivi) et rang de l'étape en cours (toutes faites : leur nombre).
+ *  Une commande déjà reçue a forcément été envoyée. */
+function etapesCommande(c) {
+  const envoi = suivreEnvoi();
+  const noms = ["prep", "commandee", ...(envoi ? ["envoi"] : []), "livraison", "fin"];
+  const cours = c.statut === "brouillon" ? "prep" : c.statut === "terminee" ? null
+    : c.statut === "validee" && envoi && !c.envoyee_le ? "envoi" : "livraison";
+  return { noms, ici: cours ? noms.indexOf(cours) : noms.length };
+}
 const commandeAttendue = (c) => ["validee", "partielle"].includes(c.statut);
+const commandeAEnvoyer = (c) => suivreEnvoi() && commandeAttendue(c) && !c.envoyee_le;
 const commandeEnRetard = (c) => commandeAttendue(c) && !!c.livraison_prevue && c.livraison_prevue < aujourdhuiIso();
 const resteALivrer = (c) => c.lignes.filter((l) => Number(l.reste) > 0).length;
 
@@ -387,26 +428,36 @@ async function nePlusAttendre(c) {
   return true;
 }
 
-/** Frise d'une commande : où elle en est, et quand. */
-function friseCommande(c) {
-  const ici = ETAPE_COMMANDE[c.statut], retard = commandeEnRetard(c), derniere = c.receptions[c.receptions.length - 1];
+/** Frise d'une commande : où elle en est, et quand. `colis` : réception d'où on la regarde, située dans la livraison. */
+function friseCommande(c, colis = null) {
+  const { noms, ici } = etapesCommande(c), retard = commandeEnRetard(c), derniere = c.receptions[c.receptions.length - 1];
   const solde = c.lignes.some((l) => l.soldee && Number(l.recu) < Number(l.quantite));
+  const rang = colis ? c.receptions.findIndex((r) => r.id === colis) : -1;
+  const ceColis = rang < 0 ? "" : `<em>ce colis : ${c.receptions.length > 1 ? `livraison ${rang + 1} sur ${c.receptions.length}` : "seule livraison"}</em>`;
   const livraison = c.statut === "partielle" ? `reste ${pluriel(resteALivrer(c), "article")}${retard ? ", en retard" : ""}`
     : c.statut === "terminee" ? (derniere ? `reçue le ${dateFr(derniere.le)}` : "rien reçu")
     : c.livraison_prevue ? `${retard ? "en retard, " : ""}prévue le ${dateFr(c.livraison_prevue)}` : "";
+  const detail = {
+    prep: ["En préparation", dateFr(c.cree_le)],
+    commandee: ["Commandée", dateFr(c.validee_le)],
+    envoi: ["Envoyée", c.envoyee_le ? dateFr(c.envoyee_le) : noms[ici] === "envoi" ? "bon à envoyer" : ""],
+    livraison: ["Livraison", livraison + ceColis],
+    fin: ["Terminée", solde && c.statut === "terminee" ? "reste soldé" : ""],
+  };
   const etapes = c.statut === "annulee"
-    ? [["En préparation", dateFr(c.cree_le), "fait"], ...(c.validee_le ? [["Commandée", dateFr(c.validee_le), "fait"]] : []), ["Annulée", "", "alerte"]]
-    : [["En préparation", dateFr(c.cree_le)], ["Commandée", dateFr(c.validee_le)], ["Livraison", livraison], ["Terminée", solde && c.statut === "terminee" ? "reste soldé" : ""]]
-      .map(([nom, detail], i) => [nom, detail, i < ici ? "fait" : i > ici ? "" : retard ? "cours retard" : "cours"]);
-  return `<ol class="frise">${etapes.map(([nom, detail, classe]) => `<li class="${classe}"${classe.startsWith("cours") ? ` aria-current="step"` : ""}>
-    <b>${nom}</b><span>${detail}</span></li>`).join("")}</ol>`;
+    ? [["En préparation", dateFr(c.cree_le), "fait"], ...(c.validee_le ? [["Commandée", dateFr(c.validee_le), "fait"]] : []),
+       ...(c.envoyee_le ? [["Envoyée", dateFr(c.envoyee_le), "fait"]] : []), ["Annulée", "", "alerte"]]
+    : noms.map((n, i) => [...detail[n], i < ici ? "fait" : i > ici ? "" : retard && n === "livraison" ? "cours retard" : "cours"]);
+  return `<ol class="frise">${etapes.map(([nom, d, classe]) => `<li class="${classe}"${classe.startsWith("cours") ? ` aria-current="step"` : ""}>
+    <b>${nom}</b><span>${d}</span></li>`).join("")}</ol>`;
 }
 
 /** La même en tout petit, pour les listes. */
 function avancementCommande(l) {
-  const ici = ETAPE_COMMANDE[l.statut], retard = commandeEnRetard(l);
-  return `${ici === undefined ? "" : `<span class="frise-mini${retard ? " retard" : ""}" aria-hidden="true">${[0, 1, 2, 3].map((i) =>
-    `<i class="${i < ici ? "fait" : i === ici ? "cours" : ""}"></i>`).join("")}</span>`}${esc(choixLibelle("commande", "statut", l.statut))}${retard ? ` <span class="badge petit alerte">en retard</span>` : ""}`;
+  const { noms, ici } = etapesCommande(l), retard = commandeEnRetard(l);
+  const libelle = commandeAEnvoyer(l) ? "À envoyer" : choixLibelle("commande", "statut", l.statut);
+  return `${l.statut === "annulee" ? "" : `<span class="frise-mini${retard ? " retard" : ""}" aria-hidden="true">${noms.map((n, i) =>
+    `<i class="${i < ici ? "fait" : i === ici ? "cours" : ""}"></i>`).join("")}</span>`}${esc(libelle)}${retard ? ` <span class="badge petit alerte">en retard</span>` : ""}`;
 }
 
 /** Ce qui s'est passé depuis la validation, dans l'ordre : réceptions, renvois, articles qu'on n'attend plus,
@@ -485,11 +536,13 @@ async function dessinerCommande(id) {
       <strong>${pluriel(c.lignes.length, "article")} · ${euros(total)} HT</strong><span class="espace"></span>
       ${prepa ? `<a class="bouton${c.lignes.length ? "" : " principal"}" href="#achats?commande=${c.id}">＋ Ajouter des articles</a>${c.lignes.length ? bouton("valider", "principal") : ""}` : ""}
       ${attendue && !recu ? bouton("annuler", "discret") + bouton("reprendre", "discret") : ""}
+      ${c.statut === "validee" && c.envoyee_le && suivreEnvoi() && !recu ? bouton("pas_envoyee", "discret") : ""}
       ${attendue && recu ? `<button type="button" id="cd-solder">Ne plus attendre le reste</button>` : ""}
       ${recu ? `<a class="bouton" href="#preparer?type=retour_fournisseur&amp;commande=${c.code}" title="Reprend tout ce qui a été reçu et se trouve encore en stock">Renvoyer au fournisseur</a>` : ""}
       ${prepa || c.statut === "annulee" ? "" : `<a class="bouton" href="#bon_commande/${c.code}">Bon de commande</a>`}
+      ${commandeAEnvoyer(c) ? bouton("envoyer", "principal") : ""}
       ${c.lignes.length ? `<a class="bouton" href="#achats?copie=${c.code}" title="Nouvelle commande avec les mêmes articles et quantités, à modifier avant de commander">Commander la même chose</a>` : ""}
-      ${attendue ? `<a class="bouton principal" href="#receptionner/${c.code}">${recu ? "Réceptionner le reste" : "Réceptionner"}</a>` : ""}</div>
+      ${attendue ? `<a class="bouton${commandeAEnvoyer(c) ? "" : " principal"}" href="#receptionner/${c.code}">${recu ? "Réceptionner le reste" : "Réceptionner"}</a>` : ""}</div>
     ${c.lignes.length ? `<table class="cd-lignes"><thead><tr><th>Article</th><th>Conditionnement</th><th class="num">Commandé</th>${prepa ? "" : `<th class="num">Reçu</th><th class="num">Reste</th>`}
       <th class="num">Prix HT</th><th class="num">Montant HT</th>${prepa ? "<th></th>" : ""}</tr></thead><tbody>${c.lignes.map((l) => `<tr data-ligne="${l.id}">
       <td><a href="#article/${l.article_id}">${codeHtml(l.code)} ${esc(l.designation)}</a>${l.reference ? ` <span class="discret">réf. ${esc(l.reference)}</span>` : ""}</td>
@@ -551,19 +604,64 @@ async function dessinerCommande(id) {
   }
 }
 
+// ------------------------------------------------------------------ Achat groupé
+
+/** Fiche d'un achat groupé : ses commandes, une par fournisseur, leur avancement, leurs bons à envoyer. */
+async function dessinerAchat(id) {
+  const zone = $("#bloc-achat");
+  const a = await api(`/api/achat/${id}`);
+  if (!zone || !zone.isConnected) return;
+  const actives = a.commandes.filter((c) => c.statut !== "annulee");
+  const prepa = actives.filter((c) => c.statut === "brouillon"), aEnvoyer = actives.filter(commandeAEnvoyer);
+  const imprimables = actives.filter((c) => c.statut !== "brouillon");
+  const total = actives.reduce((n, c) => n + Number(c.montant), 0);
+  const compte = (n, mot, classe = "") => (n ? `<span class="badge petit ${classe}">${pluriel(n, mot)}</span>` : "");
+  const enLivraison = actives.filter((c) => commandeAttendue(c) && !commandeAEnvoyer(c)).length;
+  const franco = (c) => alerteFranco({ o: c, total: Number(c.montant) });
+  marquerClos(zone, actives.every((c) => c.statut === "terminee"));
+  zone.innerHTML = `<div class="prix-connus-tete cd-tete">
+      <strong>${pluriel(actives.length, "commande")} · ${euros(total)} HT</strong>
+      ${compte(prepa.length, "en préparation")} ${compte(aEnvoyer.length, "à envoyer", "attention")} ${compte(enLivraison, "en livraison")}
+      ${compte(actives.filter((c) => c.statut === "terminee").length, "terminée", "gris")}<span class="espace"></span>
+      ${prepa.length ? `<button type="button" id="ach-valider"${aEnvoyer.length ? "" : ` class="principal"`}>Valider ${prepa.length > 1 ? `les ${prepa.length} commandes en préparation` : "la commande en préparation"}</button>` : ""}
+      ${imprimables.length ? `<a class="bouton" href="#bon_commande/${a.code}" title="Tous les bons de commande validés, un par page">Imprimer les bons</a>` : ""}
+      ${aEnvoyer.length ? `<button type="button" class="principal" id="ach-envoyer">${aEnvoyer.length > 1 ? `Marquer les ${aEnvoyer.length} envoyées` : "Marquer envoyée"}</button>` : ""}</div>
+    <table class="cd-lignes"><thead><tr><th>Commande</th><th>Fournisseur</th><th class="num">Lignes</th><th class="num">Montant HT</th><th>Avancement</th><th>Envoi</th></tr></thead><tbody>
+    ${a.commandes.map((c) => `<tr${c.statut === "annulee" ? ` class="discret"` : ""}>
+      <td><a href="#commande/${c.id}">${codeHtml(c.code)}</a>${c.stupefiants ? ` <span class="badge petit">stupéfiants</span>` : ""}</td>
+      <td><a href="#fournisseur/${c.fournisseur_id}">${avecCodes(c.fournisseur)}</a>${c.email || c.telephone ? `<div class="discret">${[c.email, c.telephone].filter(Boolean).map(esc).join(" · ")}</div>` : ""}</td>
+      <td class="num">${nf.format(c.lignes)}</td>
+      <td class="num">${euros(c.montant)}${c.statut === "brouillon" && franco(c) ? `<div><span class="badge petit attention">${franco(c)}</span></div>` : ""}</td>
+      <td class="nowrap"${commandeAttendue(c) && c.livraison_prevue ? ` title="Livraison prévue le ${dateFr(c.livraison_prevue)}"` : ""}>${avancementCommande(c)}</td>
+      <td>${["brouillon", "annulee"].includes(c.statut) ? "" : `<a href="#bon_commande/${c.code}">Bon</a> `}${c.envoyee_le ? `<span class="hc-ok">✓</span> ${dateFr(c.envoyee_le)}`
+        : commandeAEnvoyer(c) ? `<button type="button" class="petit" data-envoyer="${c.id}">Marquer envoyée</button>` : ""}</td></tr>`).join("")}</tbody></table>
+    <div id="ach-message"></div>`;
+  const faire = async (f) => {
+    try { await f(); } catch (err) { $("#ach-message").innerHTML = `<span class="message erreur">${esc(err.message)}</span>`; return; }
+    etat.nav.cle = null;
+    await dessinerAchat(id);
+  };
+  const envoyer = (liste) => faire(async () => { for (const c of liste) await api(`/api/commandes/${c.id}/envoyer`, { method: "POST", body: "{}" }); });
+  for (const b of $$("[data-envoyer]", zone)) b.addEventListener("click", () => envoyer(aEnvoyer.filter((c) => String(c.id) === b.dataset.envoyer)));
+  $("#ach-envoyer", zone)?.addEventListener("click", () => envoyer(aEnvoyer));
+  $("#ach-valider", zone)?.addEventListener("click", async () => {
+    const details = await Promise.all(prepa.map((c) => api(`/api/commandes/${c.id}`)));
+    const prixCond = (l, p) => (p === null ? null : +(Number(p) * Number(l.contenance)).toFixed(4));
+    if (!(await confirmerPrix(details.flatMap((c) => c.lignes.map((l) => ({ nom: `${c.code} · ${l.designation}`, prix: prixCond(l, l.prix_unitaire), connu: prixCond(l, l.tarif) }))),
+      "Valider à ces prix ?", "Valider"))) return;
+    if (!(await demander(`Valider ${prepa.length > 1 ? `les ${prepa.length} commandes` : "la commande"} en préparation ?\n${prepa.map((c) => `${c.code} · ${decouper(c.fournisseur)[1]} : ${euros(c.montant)}`).join("\n")}\nPrix et quantités seront figés.`, "Valider"))) return;
+    await faire(async () => { for (const c of prepa) await api(`/api/commandes/${c.id}/valider`, { method: "POST", body: "{}" }); });
+  });
+}
+
 // ------------------------------------------------------------------ Bon de commande (imprimer ou PDF)
 
-async function pageBonCommande() {
-  const { id, code } = await api(`/api/e/commande/${encodeURIComponent(codeAdresse())}`);
-  poserAdresse(`#bon_commande/${encodeURIComponent(code)}`);
-  const [c, fil] = await Promise.all([api(`/api/commandes/${id}`), filDocuments("commande", Number(id))]);
+/** Un bon de commande, prêt à imprimer. */
+function bonCommandeHtml(c) {
   const adresse = (x) => [x.adresse, [x.code_postal, x.commune].filter(Boolean).join(" ")].filter(Boolean).map(esc).join("<br>");
   const f = c.fournisseur, e = c.etablissement;
   const total = c.lignes.reduce((n, l) => n + l.quantite * l.prix_unitaire, 0);
-  $("#page").innerHTML = `
-    <div class="tete-liste sans-impression"><h1>Bon de commande ${codeHtml(c.code)}</h1><span class="espace"></span>
-      <a class="bouton" href="#commande/${c.id}">Retour à la commande</a><button type="button" class="principal" id="bon-imprimer">Imprimer ou PDF</button></div>
-    <article class="bon">
+  return `<article class="bon">
       <header><div><strong>${esc(e.raison_sociale)}</strong><br>${adresse(e)}${e.siret ? `<br>SIRET ${esc(e.siret)}` : ""}</div>
         <div class="bon-titre"><h2>Bon de commande</h2>${codeHtml(c.code)}${c.statut === "brouillon" ? " (en préparation)" : c.statut === "annulee" ? " (annulée)" : ""}<br>${dateFr(c.validee_le)}</div></header>
       <div class="bon-parties"><div><span>Fournisseur</span><strong>${esc(f.raison_sociale)}</strong><br>${adresse(f)}${f.telephone ? `<br>Tél. ${esc(f.telephone)}` : ""}${f.email ? `<br>${esc(f.email)}` : ""}</div>
@@ -576,5 +674,39 @@ async function pageBonCommande() {
         <tfoot><tr><td colspan="5">Total HT</td><td class="num">${euros(total)}</td></tr></tfoot></table>
       ${c.observations ? `<p>${esc(c.observations).replace(/\n/g, "<br>")}</p>` : ""}
     </article>`;
+}
+
+/** #bon_commande/CDE… : le bon d'une commande ; #bon_commande/ACH… : ceux d'un achat groupé (validés), un par page. */
+async function pageBonCommande() {
+  const cle = codeAdresse();
+  let commandes, retour, titre;
+  const k = await api(`/api/e/commande/${encodeURIComponent(cle)}`).catch(() => null);
+  if (k) {
+    poserAdresse(`#bon_commande/${encodeURIComponent(k.code)}`);
+    commandes = [await api(`/api/commandes/${k.id}`)];
+    [retour, titre] = [`<a class="bouton" href="#commande/${k.id}">Retour à la commande</a>`, `Bon de commande ${codeHtml(k.code)}`];
+  } else {
+    const a = await api(`/api/e/achat/${encodeURIComponent(cle)}`);
+    poserAdresse(`#bon_commande/${encodeURIComponent(a.code)}`);
+    const groupe = await api(`/api/achat/${a.id}`);
+    commandes = await Promise.all(groupe.commandes.filter((c) => !["brouillon", "annulee"].includes(c.statut)).map((c) => api(`/api/commandes/${c.id}`)));
+    [retour, titre] = [`<a class="bouton" href="#achat/${a.id}">Retour à l'achat groupé</a>`, `Bons de commande de ${codeHtml(a.code)} <span class="compte">${pluriel(commandes.length, "bon")}, un par page</span>`];
+  }
+  const aEnvoyer = commandes.filter(commandeAEnvoyer);
+  $("#page").innerHTML = `
+    <div class="tete-liste sans-impression"><h1>${titre}</h1><span class="espace"></span>${retour}
+      ${aEnvoyer.length ? `<button type="button" id="bon-envoye" title="Le bon est parti chez le fournisseur (courriel, fax, portail…)">${aEnvoyer.length > 1 ? `Marquer les ${aEnvoyer.length} envoyées` : "Marquer envoyée"}</button>` : ""}
+      <button type="button" class="principal" id="bon-imprimer">Imprimer ou PDF</button></div>
+    <div id="message" class="sans-impression"></div>
+    ${commandes.length ? commandes.map(bonCommandeHtml).join("") : `<p class="vide">Aucune commande validée.</p>`}`;
   $("#bon-imprimer").addEventListener("click", () => window.print());
+  const bouton = $("#bon-envoye");
+  if (bouton) bouton.addEventListener("click", async () => {
+    try {
+      for (const c of aEnvoyer) await api(`/api/commandes/${c.id}/envoyer`, { method: "POST", body: "{}" });
+      etat.nav.cle = null;
+      bouton.hidden = true;
+      message(`${aEnvoyer.length > 1 ? `${aEnvoyer.length} commandes marquées envoyées` : `${aEnvoyer[0].code} marquée envoyée`} : attendue${aEnvoyer.length > 1 ? "s" : ""} en livraison.`, "ok");
+    } catch (err) { message(err.message, "erreur"); }
+  });
 }

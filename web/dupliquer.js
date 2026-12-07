@@ -14,7 +14,7 @@ const CHAMP_A_CHANGER = { article_fournisseur: ["fournisseur_id", "l'autre fourn
   article_magasin: ["magasin_id", "l'autre magasin"], risque_service: ["service_id", "l'autre service"], magasin_partage: ["etablissement_id", "l'autre établissement"],
   etablissement_referentiel: ["etablissement_id", "l'autre établissement"], code_barre: ["valeur", "l'autre code-barres"], article_code_externe: ["code_externe", "l'autre code"] };
 /** Fiches liées qui ne se recopient pas : identifiants d'un produit précis, documents, historique, calculs. */
-const LIES_NON_COPIES = new Set(["code_barre", "article_code_externe", "article_provenance", "catalogue_produit", "commande", "commande_ligne",
+const LIES_NON_COPIES = new Set(["code_barre", "article_code_externe", "article_provenance", "catalogue_produit", "achat", "commande", "commande_ligne",
   "reception", "bon", "mouvement", "journal", "import_catalogue", "compteur"]);
 /** Fiches liées cochées d'office : celles sans lesquelles la copie ne sert pas (un article sans prix ni conditionnement…). */
 const LIES_COCHES = { article: ["conditionnement", "article_fournisseur", "article_site", "article_magasin", "risque_service"] };
