@@ -185,32 +185,102 @@ async fn importer_par_paquets(etat: Arc<Etat>, table: &str, etape: &str, corps: 
     };
     let (cols_dates, maj_dates) = if suivi { (", ajoute_le, modifie_le", ", modifie_le = excluded.modifie_le") } else { ("", "") };
     let maj = donnees.iter().map(|x| format!("{x} = excluded.{x}")).collect::<Vec<_>>().join(", ");
-    // Seules les lignes touchées sont écrites, verrouillées une à une : la lecture du référentiel continue pendant ce temps.
-    let tx = c.transaction().await?;
-    let retirees = tx
-        .execute(&format!("delete from {table} t where not exists (select from {neuf} n where ({n}) = ({t}))",
-            n = cle.split(", ").map(|x| format!("n.{x}")).collect::<Vec<_>>().join(", "),
-            t = cle.split(", ").map(|x| format!("t.{x}")).collect::<Vec<_>>().join(", ")), &[])
-        .await? as i32;
-    let ajoutees: i64 = tx.query_one(&format!("select count(*) from {diff} where nouveau"), &[]).await?.get(0);
-    let modifiees: i64 = tx.query_one(&format!("select count(*) from {diff} where not nouveau"), &[]).await?.get(0);
-    tx.batch_execute(&format!(
-        "insert into {table} ({cle}, {liste}{cols_dates}) select {cle}, {liste}{dates} from {diff}
-         on conflict ({cle}) do update set {maj}{maj_dates}"
-    ))
-    .await?;
+    let egal = |a: &str, b: &str| cle.split(", ").map(|x| format!("{a}.{x} = {b}.{x}")).collect::<Vec<_>>().join(" and ");
+    let ajoutees: i64 = c.query_one(&format!("select count(*) from {diff} where nouveau"), &[]).await?.get(0);
+    let modifiees: i64 = c.query_one(&format!("select count(*) from {diff} where not nouveau"), &[]).await?.get(0);
+    let retirees: i64 = c
+        .query_one(&format!("select count(*) from {table} t where not exists (select from {neuf} n where {})", egal("n", "t")), &[])
+        .await?
+        .get(0);
+    // Beaucoup de changements (premier chargement, refonte du fichier) : écrire ligne à ligne dans une table indexée serait
+    // très long. La nouvelle version est construite à côté, indexée d'un coup, puis échangée avec l'ancienne en un instant.
+    let reconstruire = (ajoutees + modifiees + retirees) * 10 > avant.max(total) * 3;
+    if reconstruire {
+        let neuve = format!("{table}_neuve");
+        let index: Vec<(String, String, bool)> = c
+            .query(
+                "select i.indexname::text, i.indexdef, x.indisprimary from pg_indexes i
+                   join pg_class k on k.relname = i.indexname join pg_index x on x.indexrelid = k.oid
+                  where i.schemaname = current_schema() and i.tablename = $1",
+                &[&table],
+            )
+            .await?
+            .iter()
+            .map(|r| (r.get(0), r.get(1), r.get(2)))
+            .collect();
+        let dates_neuves = if suivi {
+            format!(
+                ", coalesce(t.ajoute_le, case when {mise_a_jour} and d.nouveau then current_date end),
+                   case when {mise_a_jour} and d.nouveau = false then current_date else t.modifie_le end"
+            )
+        } else {
+            String::new()
+        };
+        c.batch_execute(&format!(
+            "set maintenance_work_mem = '512MB';
+             drop table if exists {neuve};
+             create table {neuve} (like {table} including defaults including generated including constraints including comments);
+             insert into {neuve} ({cle}, {liste}{cols_dates})
+               select {cle_n}, {n}{dates_neuves} from {neuf} n left join {table} t on {e1} left join {diff} d on {e2};",
+            cle_n = cle.split(", ").map(|x| format!("n.{x}")).collect::<Vec<_>>().join(", "),
+            n = de("n"),
+            e1 = egal("t", "n"),
+            e2 = egal("d", "n"),
+        ))
+        .await?;
+        for (nom, def, primaire) in &index {
+            let def = def
+                .replacen(&format!("INDEX {nom} ON "), &format!("INDEX {nom}_neuve ON "), 1)
+                .replacen(&format!(".{table} USING"), &format!(".{neuve} USING"), 1);
+            c.batch_execute(&def).await?;
+            if *primaire {
+                c.batch_execute(&format!("alter table {neuve} add constraint {nom}_neuve primary key using index {nom}_neuve"))
+                    .await?;
+            }
+        }
+        c.batch_execute(&format!("analyze {neuve}; reset maintenance_work_mem")).await?;
+        // Échange : un instant de verrou, le temps que finissent les lectures en cours.
+        let tx = c.transaction().await?;
+        let mut echange = format!("set local lock_timeout = '60s'; drop table {table}; alter table {neuve} rename to {table};");
+        for (nom, _, _) in &index {
+            echange += &format!(" alter index {nom}_neuve rename to {nom};");
+        }
+        tx.batch_execute(&echange).await?;
+        noter_import(&tx, table, &libelle, &version, &fichier, total, ajoutees, modifiees, retirees).await?;
+        tx.commit().await?;
+    } else {
+        // Seules les lignes touchées sont écrites, verrouillées une à une : la lecture continue pendant ce temps.
+        let tx = c.transaction().await?;
+        tx.batch_execute(&format!(
+            "delete from {table} t where not exists (select from {neuf} n where {e});
+             insert into {table} ({cle}, {liste}{cols_dates}) select {cle}, {liste}{dates} from {diff}
+             on conflict ({cle}) do update set {maj}{maj_dates}",
+            e = egal("n", "t"),
+        ))
+        .await?;
+        noter_import(&tx, table, &libelle, &version, &fichier, total, ajoutees, modifiees, retirees).await?;
+        tx.commit().await?;
+    }
+    c.batch_execute(&format!("drop table {neuf}; drop table {diff}")).await?;
+    imports(State(etat)).await
+}
+
+/// Version importée d'un référentiel et bilan de la mise à jour par différence.
+#[allow(clippy::too_many_arguments)]
+async fn noter_import(
+    tx: &deadpool_postgres::Transaction<'_>, table: &str, libelle: &str, version: &Option<String>, fichier: &Option<String>,
+    total: i64, ajoutees: i64, modifiees: i64, retirees: i64,
+) -> Result<(), Erreur> {
     tx.execute(
         "insert into ref_import (source, libelle, version, fichier, lignes, ajoutees, modifiees, retirees)
          values ($1, $2, $3, $4, $5, $6, $7, $8)
          on conflict (source) do update set libelle = excluded.libelle, version = excluded.version, fichier = excluded.fichier,
             lignes = excluded.lignes, ajoutees = excluded.ajoutees, modifiees = excluded.modifiees,
             retirees = excluded.retirees, importe_le = now()",
-        &[&table, &libelle, &version, &fichier, &(total as i32), &(ajoutees as i32), &(modifiees as i32), &retirees],
+        &[&table, &libelle, version, fichier, &(total as i32), &(ajoutees as i32), &(modifiees as i32), &(retirees as i32)],
     )
     .await?;
-    tx.commit().await?;
-    c.batch_execute(&format!("drop table {neuf}; drop table {diff}")).await?;
-    imports(State(etat)).await
+    Ok(())
 }
 
 /// `GET /api/officiel` : chaque référentiel officiel importé, sa version et sa date.

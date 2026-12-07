@@ -1,6 +1,7 @@
 """Mise à jour d'EUDAMED par différence : seuls les dispositifs ajoutés, modifiés ou disparus du fichier sont écrits, datés
 (nouveau le…, modifié le…) ; le bilan de l'import est noté. Rejoue l'extrait réel : un dispositif disparaît puis revient,
-un autre passe de sa déclaration au règlement à celle à la directive (ligne réelle d'EUDAMED) puis revient."""
+un autre passe de sa déclaration au règlement à celle à la directive (ligne réelle d'EUDAMED) puis revient ; un gros
+changement (la moitié du fichier) reconstruit la table à côté avant de l'échanger."""
 import gzip
 import json
 import pathlib
@@ -55,7 +56,16 @@ def verifier(S, R):
     assert revenu["ajoute_le"] and revenu["modifie_le"] is None, revenu
     assert change["legislation"].startswith("MDD") and change["modifie_le"] and change["ajoute_le"] is None, change
 
-    # Retour à l'extrait : la déclaration au règlement revient.
+    # Gros changement (la moitié du fichier disparaît) : nouvelle table construite à côté, indexée, puis échangée avec
+    # l'ancienne ; les dates des dispositifs restants sont gardées.
+    partis = [l["primary_di"] for l in lignes if l["primary_di"] not in (DISPARU, CHANGE, "05600434540209")][:4]
+    b = importer(entete, [doublon if l["primary_di"] == CHANGE else l for l in lignes if l["primary_di"] not in partis])
+    assert (b["lignes"], b["ajoutees"], b["modifiees"], b["retirees"]) == (len(lignes) - 4, 0, 0, 4), b
+    assert identifier(partis[0]) is None
+    assert identifier(DISPARU)["ajoute_le"] == revenu["ajoute_le"] and identifier(CHANGE)["modifie_le"] == change["modifie_le"]
+    assert [x["primary_di"] for x in ok("/officiel/recherche?type=eudamed&q=OFB010210G")] == ["05600434540209"], "index refaits"
+
+    # Retour à l'extrait : les dispositifs partis reviennent, la déclaration au règlement aussi.
     b = importer(entete, lignes)
-    assert (b["ajoutees"], b["modifiees"], b["retirees"]) == (0, 1, 0), b
-    assert identifier(CHANGE)["legislation"].startswith("MDR")
+    assert (b["lignes"], b["ajoutees"], b["modifiees"], b["retirees"]) == (len(lignes), 4, 1, 0), b
+    assert identifier(partis[0])["ajoute_le"] and identifier(CHANGE)["legislation"].startswith("MDR")
