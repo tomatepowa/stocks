@@ -160,14 +160,24 @@ async function comboHtml(col, cible, valeur, { id = "", placeholder = "Recherche
  *  `enTete` : titre (ou fonction qui le rend) des fiches proposées en premier (contexte `_d_abord`), séparées des autres. */
 function activerCombo(div, contexte = () => ({}), surChoix = null, { enTete = "" } = {}) {
   const texte = $(".combo-texte", div), cache = $("input[type=hidden]", div), liste = $(".combo-liste", div);
-  let options = [], courant = -1, minuterie, libelle = texte.value;
+  let options = [], courant = -1, minuterie, libelle = texte.value, erreur = "";
+  enTete = enTete || EN_TETE_COMBO[div.dataset.cible] || "";
   const fermer = () => { liste.hidden = true; courant = -1; };
-  // Création à la volée (ex. : un conditionnement depuis un code-barres) : seulement quand le contexte
-  // fournit le rattachement obligatoire (l'article).
-  const aReprendre = CREATION_VOLEE[div.dataset.cible];
-  const creable = () => aReprendre && aReprendre.every((k) => Number(contexte()[k]) > 0);
+  // Création à la volée : dans une petite fenêtre, quand le contexte fournit le rattachement obligatoire
+  // (CREATION_VOLEE) ; ou directement d'après le texte tapé (CREATION_TEXTE : « boîte de 14 »).
+  const aReprendre = CREATION_VOLEE[div.dataset.cible], parTexte = CREATION_TEXTE[div.dataset.cible];
+  const tape = () => (texte.value.trim() && texte.value !== libelle ? texte.value.trim() : "");
+  const creable = () => (parTexte ? /\d/.test(tape()) : aReprendre && aReprendre.every((k) => Number(contexte()[k]) > 0));
   const nb = () => options.length + (creable() ? 1 : 0);
   const creer = async () => {
+    if (parTexte) {
+      try {
+        const cree = await api(parTexte, { method: "POST", body: JSON.stringify({ texte: tape() }) });
+        oublierEtiquettes(div.dataset.cible);
+        choisir(cree);
+      } catch (err) { erreur = err.message; dessiner(0); }
+      return;
+    }
     fermer();
     const ctx = contexte(), initiales = {};
     for (const k of aReprendre) initiales[k] = ctx[k];
@@ -189,7 +199,10 @@ function activerCombo(div, contexte = () => ({}), surChoix = null, { enTete = ""
         + `<div class="combo-option${i === courant ? " active" : ""}" data-i="${i}">${avecCodes(o._etiquette)}</div>`).join("")
         + (total > options.length ? `<div class="combo-pied">${options.length} sur ${nf.format(total)} : précisez la recherche</div>` : "")
       : `<div class="combo-pied">Aucune fiche</div>`)
-      + (creable() ? `<div class="combo-option combo-creer${courant === options.length ? " active" : ""}" data-creer="1">＋ Nouveau ${esc(etat.entites[div.dataset.cible].libelle.toLowerCase())}…</div>` : "");
+      + (creable() ? `<div class="combo-option combo-creer${courant === options.length ? " active" : ""}" data-creer="1">${parTexte
+        ? `＋ « ${esc(tape())} » <span class="discret">retrouvé ou créé</span>` : `＋ Nouveau ${esc(etat.entites[div.dataset.cible].libelle.toLowerCase())}…`}</div>` : "")
+      + (erreur ? `<div class="combo-pied message erreur">${esc(erreur)}</div>` : "");
+    erreur = "";
     liste.hidden = false;
   };
   const chercher = async () => {
@@ -230,7 +243,11 @@ function activerCombo(div, contexte = () => ({}), surChoix = null, { enTete = ""
 }
 
 /** Fichiers qu'on peut créer depuis une liste de choix, avec les champs repris du contexte (obligatoires). */
-const CREATION_VOLEE = { conditionnement: ["article_id"] };
+const CREATION_VOLEE = {};
+/** Fichiers créés (ou retrouvés) directement d'après le texte tapé dans une liste de choix : adresse de l'API. */
+const CREATION_TEXTE = { conditionnement: "/api/conditionnement" };
+/** Titre des fiches proposées en premier, par fichier (sinon « Proposés en premier »). */
+const EN_TETE_COMBO = { conditionnement: "Déjà utilisés pour cet article" };
 
 /** Petite fenêtre de création (champs saisissables du fichier), pré-remplie ; rend la fiche créée
  *  (avec son étiquette) ou null si on ferme. */
@@ -306,29 +323,7 @@ function creerALaVolee(nom, initiales) {
 }
 
 /** Aperçu de ce qui sera créé, calculé comme le fait la base. */
-const APERCU_VOLEE = {
-  async conditionnement(form) {
-    const val = (k) => (form.elements[k] ? form.elements[k].value : "");
-    const forme = val("forme_id") && $(`.combo[data-col="forme_id"] .combo-texte`, form).value;
-    const n = Number(String(val("nombre")).replace(",", "."));
-    if (!forme || !(n > 0)) return "Choisissez la forme et ce qu'elle contient.";
-    const pluriel = (t) => (/[sxz]$/i.test(t) ? t : t + "s");
-    const a = await api(`/api/e/article/${val("article_id")}`).catch(() => null);
-    const u = (a && a.unite_stock) || "unité";
-    let suite = `${nf.format(n)} ${n > 1 ? pluriel(u) : u}`, total = n;
-    if (val("contenu_id")) {
-      const k = await api(`/api/e/conditionnement/${val("contenu_id")}`).catch(() => null);
-      if (k) {
-        const lib = k.libelle.replace(/ \(.*\)$/, "");
-        const [tete, ...reste] = lib.split(" de ");
-        suite = `${nf.format(n)} ${(n > 1 ? pluriel(tete) : tete).toLowerCase()} de ${reste.join(" de ")}`;
-        total = n * Number(k.quantite);
-      }
-    }
-    const comp = val("complement").trim();
-    return `Sera créé : « ${forme} de ${suite}${comp ? ` (${comp})` : ""} », soit ${nf.format(total)} ${total > 1 ? pluriel(u) : u}.`;
-  },
-};
+const APERCU_VOLEE = {};
 
 /** Filtres de contexte d'un champ de lien dans un formulaire : les champs de la fiche cible qui
  *  existent aussi dans le formulaire (même nom) la restreignent ; ex. le service d'une UF est pris
@@ -336,10 +331,6 @@ const APERCU_VOLEE = {
 function contexteFormulaire(form, c, source = etat.courant) {
   const cible = etat.entites[c.extra];
   const p = {};
-  // Carton de 5 boîtes : la boîte est un conditionnement du même article.
-  if (source.nom === "conditionnement" && c.col === "contenu_id") {
-    return { actif: "true", article_id: form.elements.article_id && form.elements.article_id.value ? form.elements.article_id.value : 0 };
-  }
   // Lien vers le même fichier (ex. : magasin d'approvisionnement, souvent sur un autre site) :
   // pas de filtre de contexte, la base vérifie la règle.
   if (c.extra === source.nom) return cible.champs.some((x) => x.col === "actif") ? { actif: "true" } : {};
@@ -365,8 +356,12 @@ function contexteFormulaire(form, c, source = etat.courant) {
       if (el && el.value) p[tc.col] = el.value;
     }
   }
-  // Conditionnements choisis sur la fiche article : ceux de cet article.
-  if (c.extra === "conditionnement" && source.nom === "article") p.article_id = etat.fiche ? etat.fiche.id : 0;
+  // Conditionnements, communs à tout le groupe : ceux dont l'article se sert déjà, en premier.
+  if (c.extra === "conditionnement") {
+    const article = form.elements.article_id && form.elements.article_id.value ? form.elements.article_id.value
+      : source.nom === "article" && etat.fiche ? etat.fiche.id : "";
+    if (article) p._d_abord_article = article;
+  }
   if (c.extra === "article" && form.elements.etablissement_id && form.elements.etablissement_id.value) {
     p._utilisable_par = form.elements.etablissement_id.value;
   }
@@ -447,7 +442,7 @@ const OUTILS = {
   societes: ["Sociétés des référentiels", "◎", "Titulaires CIP et fabricants LPP, à reprendre comme fournisseurs."],
   achats: ["Préparer des commandes", "＋", "Articles à commander et catalogues, une commande par fournisseur."],
   tarifs: ["Tarifs des fournisseurs", "€", "Tous les prix d'un fournisseur, à mettre à jour ensemble."],
-  a_verifier: ["Conditionnements à vérifier", "?", "Boîtes déduites de la BDPM.", "#conditionnement?origine=bdpm"],
+  a_verifier: ["Codes-barres à vérifier", "?", "CIP posés sur la boîte que dit la BDPM.", "#code_barre?origine=bdpm"],
   receptionner: ["Réceptionner un colis", "▤", "Plusieurs références d'un même bon de livraison, en une fois."],
   vue_stock: ["Vue du stock", "▦", "Stock par établissement, magasin et lot, valorisé, péremptions."],
   plan: ["Plan de la structure", "⌗", "Établissements, PUI, magasins et circuits, d'un coup d'œil."],
@@ -2131,7 +2126,7 @@ const IDENTITE = {
   article_magasin: ["#00695c", "SEU", "Stock mini, stock maxi et point de commande d'un article dans un magasin, avec son emplacement habituel."],
   risque_service: ["#c62828", "RISQ", "Médicament à risque dans un service, en plus de la liste de la PUI."],
   article_code_externe: ["#00838f", "CODE", "Code d'un article chez une centrale ou une autre source."],
-  conditionnement: ["#558b2f", "COND", "Boîte, carton… d'un produit, et son contenu en unités de stock."],
+  conditionnement: ["#558b2f", "COND", "Boîte, carton… commun à tous les articles, et son contenu en unités de stock."],
   code_barre: ["#00796b", "CB", "Code-barres d'un produit : GTIN ou EAN d'une boîte ou de l'unité, IUD-ID d'un dispositif."],
   commande: ["#ef6c00", "CDE", "Commande à un fournisseur : en préparation, attendue, reçue en partie ou terminée."],
   bon: ["#9d174d", "BON", "Sortie, transfert, retour, destruction ou inventaire : un numéro et ses lignes."],
@@ -2174,9 +2169,8 @@ async function titreLisible(e, l) {
     };
     case "risque_service": return { titre: `${await article()} à risque en ${await nom("service", l.service_id)}` };
     case "conditionnement": return {
-      titre: `${l.libelle} — ${await article()}`,
-      sous: [`${nf.format(Number(l.quantite))} × ${l.unite_stock || "unité de stock"}`, l.delivrance ? "délivré aux services" : "",
-        l.origine === "bdpm" ? "déduit de la BDPM, à vérifier" : ""].filter(Boolean).join(" · "),
+      titre: l.libelle,
+      sous: [`${nf.format(Number(l.quantite))} unités de stock`, l.articles ? `${pluriel(Number(l.articles), "article")} s'en ${Number(l.articles) > 1 ? "servent" : "sert"}` : ""].filter(Boolean).join(" · "),
     };
     case "article_code_externe": return { titre: `${await article()} chez ${await nom("source_externe", l.source_id)} : ${l.code_externe}` };
     case "etablissement_referentiel": return {
@@ -2256,20 +2250,18 @@ async function dessinerChaineUnites(form) {
     .sort((a, b) => Number(b.quantite) - Number(a.quantite));
   if (form !== $("#formulaire") || $(".chaine-unites", bloc)) return;
   const achat = String(etat.fiche.conditionnement_achat_id || ""), deliv = String(etat.fiche.conditionnement_delivrance_id || "");
-  const role = (k) => [String(k.id) === achat ? "achat" : "", String(k.id) === deliv ? "délivrance" : "",
-    k.origine === "bdpm" ? "BDPM, à vérifier" : ""].filter(Boolean).join(" · ");
+  const role = (k) => [String(k.id) === achat ? "achat" : "", String(k.id) === deliv ? "délivrance" : ""].filter(Boolean).join(" · ");
   // Le libellé dit déjà la composition (carton de 5 boîtes de 10 compresses) ; un conditionnement
   // d'autres conditionnements montre en plus son total en unités de stock.
   const maillon = (k) => {
     const total = k.contenu_id ? ` = ${nf.format(Number(k.quantite))} × ${esc(us)}` : "";
-    return `<a class="maillon${k.origine === "bdpm" ? " a-verifier" : ""}" href="#conditionnement/${k.id}"><b>${esc(k.libelle)}</b>${total}<small>${esc(role(k))}</small></a>`;
+    return `<a class="maillon" href="#conditionnement/${k.id}"><b>${esc(k.libelle)}</b>${total}<small>${esc(role(k))}</small></a>`;
   };
   // L'unité de stock d'abord, à part : c'est elle qui compte le stock, le PUMP, les cessions et le registre.
   const html = `<span class="maillon unite-stock" title="Le stock, le PUMP, les cessions et le registre se comptent dans cette unité ; elle ne change plus après le premier mouvement">`
       + `${esc(us)}<small>unité de stock${deliv ? "" : " · délivrance"}</small></span>`
     + `<span class="chaine-sep">${conds.length ? "Conditionnements" : "Aucun conditionnement"}</span>`
-    + conds.map(maillon).join("")
-    + `<a class="bouton petit discret" href="#conditionnement/nouveau?article_id=${etat.fiche.id}">＋ Conditionnement</a>`;
+    + conds.map(maillon).join("");
   bloc.insertAdjacentHTML("beforeend", `<div class="chaine-unites" title="Conditionnements de l'article">${html}</div>`);
 }
 

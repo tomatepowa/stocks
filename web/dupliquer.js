@@ -1,6 +1,6 @@
 // Dupliquer : partout, refaire « la même chose », à relire et modifier avant d'enregistrer.
 // - Toute fiche (article, fournisseur, UF, magasin, prix…) : #fichier/nouveau?copie=ID ouvre une nouvelle fiche remplie
-//   comme celle d'origine ; ses fiches liées (conditionnements, prix, sites, magasins d'un article…) se reprennent au choix.
+//   comme celle d'origine ; ses fiches liées (prix, sites, magasins d'un article…) se reprennent au choix.
 // - Commande : #achats?copie=CDE… remplit le panier avec les mêmes articles et quantités, au tarif du jour.
 // - Réception : #receptionner?copie=REC… prépare le même colis (articles, quantités, magasins), sans lot ni BL.
 // - Bon : #preparer?type=…&copie=SOR… prépare le même bon (destinataire, articles, quantités), lots repris au premier périmé.
@@ -16,8 +16,8 @@ const CHAMP_A_CHANGER = { article_fournisseur: ["fournisseur_id", "l'autre fourn
 /** Fiches liées qui ne se recopient pas : identifiants d'un produit précis, documents, historique, calculs. */
 const LIES_NON_COPIES = new Set(["code_barre", "article_code_externe", "article_provenance", "catalogue_produit", "commande", "commande_ligne",
   "reception", "bon", "mouvement", "journal", "import_catalogue", "compteur"]);
-/** Fiches liées cochées d'office : celles sans lesquelles la copie ne sert pas (un article sans prix ni conditionnement…). */
-const LIES_COCHES = { article: ["conditionnement", "article_fournisseur", "article_site", "article_magasin", "risque_service"] };
+/** Fiches liées cochées d'office : celles sans lesquelles la copie ne sert pas (un article sans prix…). */
+const LIES_COCHES = { article: ["article_fournisseur", "article_site", "article_magasin", "risque_service"] };
 /** Au-delà, la reprise des fiches liées serait trop longue : à faire autrement (« Référencer des articles »…). */
 const LIES_MAXI = 300;
 
@@ -43,7 +43,7 @@ async function pageCopie(e, initiales) {
   if (etat.hash !== adresse) return;
   const enfants = new Set(fichiersEnfants(e.nom).map((x) => x.nom));
   const valeurs = { _copie: true };
-  // Lien vers une fiche liée de l'original (conditionnement d'achat d'un article…) : reposé une fois les liées recopiées.
+  // Lien vers une fiche liée de l'original : reposé une fois les liées recopiées.
   for (const c of e.champs) if (copiable(e, c) && !(c.genre === "ref" && enfants.has(c.extra))) valeurs[c.col] = source[c.col];
   const [aChanger, quoi] = CHAMP_A_CHANGER[e.nom] || [];
   if (aChanger) delete valeurs[aChanger];
@@ -92,13 +92,13 @@ async function recopierLies(nouvelle) {
   const choisis = $$("#copie-lies input:checked").map((x) => copie.liens[Number(x.dataset.lie)]);
   const correspondances = new Map();  // fichier → (ancien id → nouvel id)
   const erreurs = [];
-  // Les fiches liées qui en désignent d'autres (prix → conditionnement) passent après elles.
+  // Les fiches liées qui en désignent d'autres (prix → produit) passent après elles.
   const rang = (l) => choisis.filter((x) => x !== l && l.autre.champs.some((c) => c.genre === "ref" && c.extra === x.autre.nom)).length;
   for (const l of [...choisis].sort((a, b) => rang(a) - rang(b))) {
     let lignes = (await api(`/api/e/${l.autre.nom}?${l.col}=${copie.source.id}&limit=${LIES_MAXI}`));
     const vus = correspondances.get(l.autre.nom) || new Map();
     correspondances.set(l.autre.nom, vus);
-    // Une fiche qui en désigne une autre du même fichier (conditionnement dans un conditionnement) attend qu'elle soit recopiée.
+    // Une fiche qui en désigne une autre du même fichier attend qu'elle soit recopiée.
     for (let tour = 0; lignes.length && tour < 10; tour++) {
       const reste = [];
       for (const x of lignes) {
@@ -119,7 +119,7 @@ async function recopierLies(nouvelle) {
       lignes = reste;
     }
   }
-  // Liens de la fiche vers ses propres fiches liées (conditionnement d'achat…) : vers les copies.
+  // Liens de la fiche vers ses propres fiches liées : vers les copies.
   const liens = {};
   for (const c of copie.e.champs) {
     const v = copie.source[c.col];

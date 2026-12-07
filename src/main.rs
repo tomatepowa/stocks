@@ -63,6 +63,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("002_couleur_nature", include_str!("../migrations/002_couleur_nature.sql")),
     ("003_references", include_str!("../migrations/003_references.sql")),
     ("004_article_unifie", include_str!("../migrations/004_article_unifie.sql")),
+    ("005_conditionnements_communs", include_str!("../migrations/005_conditionnements_communs.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {
@@ -115,6 +116,7 @@ async fn main() -> Result<()> {
         .route("/api/e/{entite}/{id}", get(crud::lire).put(crud::modifier).delete(crud::supprimer))
         .route("/api/e/{entite}/valeurs/{col}", get(crud::valeurs))
         .route("/api/journal/{entite}/{id}", get(crud::journal))
+        .route("/api/conditionnement", post(crud::conditionnement_texte))
         .route("/api/etablissement/{id}/referencer", post(crud::referencer))
         .route("/api/article/{id}/sources", get(referentiels::sources))
         .route("/api/article/{id}/reprendre", post(referentiels::reprendre))

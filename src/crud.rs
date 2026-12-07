@@ -358,6 +358,8 @@ pub async fn lister(
                           and (s.peremption is null or s.peremption >= current_date)), 0) <= coalesce(t.point_commande, t.stock_mini))",
             ),
             ("_depuis", "mouvement") => Some("t.le >= $::text::date"),
+            // Conditionnements (communs à tout le groupe) dont se sert un article : prix, codes-barres, commandes, mouvements.
+            ("article_id", "conditionnement") => Some("t.id in (select conditionnements_article($::text::bigint))"),
             // Articles dont une référence porte ce code (CIP, UCD, GTIN, code-barres) ou ce code LPP ; ou ce laboratoire.
             ("_code", "article") => Some(
                 "(t.id in (select ac.article_id from article_code ac where ac.code like $::text || '%')
@@ -433,13 +435,15 @@ pub async fn lister(
         e.etiquette.to_string()
     };
     // Fiches proposées en tête, marquées `_d_abord` : `_d_abord=1,2,3` (ex. : fournisseurs des articles affichés) ;
-    // `_d_abord_article=id` (magasins) : ceux où l'article a un seuil ou du stock ;
+    // `_d_abord_article=id` (magasins) : ceux où l'article a un seuil ou du stock ; (conditionnements) : ceux dont il se sert ;
     // `_d_abord_fournisseur=id` (magasins) : ceux où un article ayant un prix actif chez ce fournisseur a un seuil ou du stock.
     let nombres = |k: &str| {
         params.get(k).map(|v| v.trim_matches(',')).filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == ','))
     };
     let d_abord = if let Some(v) = nombres("_d_abord") {
         format!("t.id = any('{{{v}}}'::bigint[])")
+    } else if let Some(v) = nombres("_d_abord_article").filter(|_| e.table == "conditionnement") {
+        format!("t.id in (select conditionnements_article({v}))")
     } else if let Some(v) = nombres("_d_abord_article").filter(|_| e.table == "magasin") {
         format!(
             "(exists (select 1 from article_magasin am where am.magasin_id = t.id and am.article_id = {v} and am.actif)
@@ -607,6 +611,14 @@ pub async fn lire(
     };
     let ligne = c.query_opt(&sql, &[&id]).await?.ok_or_else(introuvable)?;
     Ok(json_brut(ligne.get(0), StatusCode::OK))
+}
+
+/// `POST /api/conditionnement` `{ texte: "boîte de 14" }` (ou « 14 », « carton de 10 boîtes de 14 ») : le
+/// conditionnement commun ainsi décrit, retrouvé ou créé par la base, comme le rend `GET /api/e/conditionnement/{id}`.
+pub async fn conditionnement_texte(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
+    let texte = corps.get("texte").and_then(Value::as_str).unwrap_or("").to_string();
+    let id: i64 = etat.pool.get().await?.query_one("select conditionnement_texte($1)", &[&texte]).await?.get(0);
+    lire(State(etat), Path(("conditionnement".into(), id.to_string()))).await
 }
 
 /// Garde les clés connues de l'entité ; une chaîne vide devient nulle.

@@ -127,9 +127,9 @@ const OUTILS_REFERENTIELS = { Articles: ["codes", "import", "a_verifier"], Fourn
 const RUBRIQUES = { referentiel: "Articles", magasin_partage: "Structure" };
 const PREMIERS = ["article", "fournisseur", "etablissement"];
 // Fichiers sans entrée de menu : ils se gèrent depuis la fiche de leur parent (ex. : les sites qui utilisent
-// un référentiel, sur la fiche du référentiel ; les prix, conditionnements et codes d'un article, sur la fiche de l'article).
+// un référentiel, sur la fiche du référentiel ; les prix et codes d'un article, sur la fiche de l'article).
 // Les bons se retrouvent par l'historique du stock, ou par leur numéro.
-const HORS_MENU = new Set(["bon", "etablissement_referentiel", "commande_ligne", "article_fournisseur", "article_site", "conditionnement", "code_barre", "article_code_externe"]);
+const HORS_MENU = new Set(["bon", "etablissement_referentiel", "commande_ligne", "article_fournisseur", "article_site", "code_barre", "article_code_externe"]);
 
 function groupesMenu() {
   const entree = (nom) => (etat.entites[nom] ? etat.entites[nom] : entreeOutil(nom));

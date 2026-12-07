@@ -1,4 +1,4 @@
-"""Essai des règles de la fiche article unifiée (migration 004), par l'API."""
+"""Essai des règles de la fiche article unifiée (migrations 004 et 005 : conditionnements communs), par l'API."""
 import json
 import urllib.error
 import urllib.request
@@ -35,7 +35,6 @@ def un(chemin):
 
 eco = un("/e/article?nature=economat&limit=1")
 dmi = un("/e/article?nature=dmi&limit=1")
-forme = un("/e/forme_conditionnement?limit=1")["id"]
 four = un("/e/fournisseur?limit=1")["id"]
 
 print("1. Un article naît avec un produit vierge")
@@ -44,33 +43,42 @@ refs = ok(f"/e/reference?article_id={a['id']}")
 assert len(refs) == 1 and refs[0]["laboratoire"] is None and refs[0]["rang"] == 1, refs
 vierge = refs[0]["id"]
 
-print("2. Boîte et prix donnés par l'article seul : rattachés au produit vierge")
-k1 = ok("/e/conditionnement", {"article_id": a["id"], "forme_id": forme, "nombre": 10})
-assert k1["reference_id"] == vierge, k1
+print("2. Prix donné par l'article seul : rattaché au produit vierge ; la boîte se tape en toutes lettres")
+k1 = ok("/conditionnement", {"texte": "boîte de 10"})
+assert ok("/conditionnement", {"texte": "Boîte 10"})["id"] == k1["id"], "même description : même boîte"
+assert ok("/conditionnement", {"texte": "10"})["id"] == k1["id"], "un nombre seul : une boîte"
 p = ok("/e/article_fournisseur", {"article_id": a["id"], "fournisseur_id": four, "conditionnement_id": k1["id"], "rang": 1, "prix_unitaire_ht": 2})
 assert p["reference_id"] == vierge, p
 assert ok(f"/e/article/{a['id']}")["conditionnement_achat_id"] == k1["id"], "boîte d'achat = celle du prix principal"
+assert k1["id"] in [k["id"] for k in ok(f"/e/conditionnement?article_id={a['id']}")], "boîtes de l'article : celles de ses prix"
 
-print("3. Le premier produit précis remplace le vierge (boîtes, prix, rang)")
+print("3. Le premier produit précis remplace le vierge (prix, rang)")
 r1 = ok("/e/reference", {"article_id": a["id"], "laboratoire": "Fabricant essai A"})
 refs = ok(f"/e/reference?article_id={a['id']}")
 assert [x["id"] for x in refs] == [r1["id"]] and refs[0]["rang"] == 1, refs
-assert ok(f"/e/conditionnement/{k1['id']}")["reference_id"] == r1["id"]
 assert ok(f"/e/article_fournisseur/{p['id']}")["reference_id"] == r1["id"]
 
-print("4. Un deuxième produit s'ajoute à côté ; ses prix ne prennent pas les boîtes du premier")
+print("4. Un deuxième produit, chez un autre fournisseur, reprend la même boîte commune")
 r2 = ok("/e/reference", {"article_id": a["id"], "laboratoire": "Fabricant essai B"})
 assert len(ok(f"/e/reference?article_id={a['id']}")) == 2 and r2["rang"] == 2
-refuse("autre produit", "/e/article_fournisseur", {"reference_id": r2["id"], "fournisseur_id": four, "conditionnement_id": k1["id"], "rang": 2, "prix_unitaire_ht": 2})
-refuse("autre produit", "/e/conditionnement", {"reference_id": r2["id"], "forme_id": forme, "nombre": 3, "contenu_id": k1["id"]})
-refuse("autre article", "/e/conditionnement", {"article_id": eco["id"], "reference_id": r2["id"], "forme_id": forme, "nombre": 3})
+p2 = ok("/e/article_fournisseur", {"reference_id": r2["id"], "fournisseur_id": four, "conditionnement_id": k1["id"], "rang": 2, "prix_unitaire_ht": 2})
+assert p2["conditionnement_id"] == k1["id"]
+p3 = ok("/e/article_fournisseur", {"article_id": eco["id"], "fournisseur_id": four, "conditionnement_id": k1["id"], "rang": 3, "prix_unitaire_ht": 1})
+assert p3["conditionnement_id"] == k1["id"], "un autre article se sert de la même boîte"
+ok(f"/e/article_fournisseur/{p3['id']}", methode="DELETE")
 
-print("5. Une seule boîte délivrée aux services par produit")
-k2 = ok("/e/conditionnement", {"reference_id": r1["id"], "forme_id": forme, "nombre": 5, "delivrance": True})
-k3 = ok("/e/conditionnement", {"reference_id": r1["id"], "forme_id": forme, "nombre": 2, "delivrance": True})
-assert not ok(f"/e/conditionnement/{k2['id']}")["delivrance"] and ok(f"/e/conditionnement/{k3['id']}")["delivrance"]
-assert ok(f"/e/article/{a['id']}")["conditionnement_delivrance_id"] == k3["id"]
-refuse("déjà ce conditionnement", "/e/conditionnement", {"reference_id": r1["id"], "forme_id": forme, "nombre": 10})
+print("5. Conditionnements composés, fixes une fois créés")
+carton = ok("/conditionnement", {"texte": "carton de 5 boîtes de 10"})
+assert carton["contenu_id"] == k1["id"] and float(carton["quantite"]) == 50 and carton["libelle"] == "Carton de 5 boîtes de 10", carton
+assert ok("/conditionnement", {"texte": "carton de 5 x 10"})["id"] == carton["id"]
+refuse("ne change pas", f"/e/conditionnement/{k1['id']}", {"nombre": 12}, "PUT")
+refuse("existe déjà", "/e/conditionnement", {"forme_id": k1["forme_id"], "nombre": 10})
+refuse("Forme de conditionnement inconnue", "/conditionnement", {"texte": "bocal de 3"})
+refuse("Décrivez le conditionnement", "/conditionnement", {"texte": "boîte"})
+
+print("5 bis. Délivrance : une par article")
+ok(f"/e/article/{a['id']}", {"conditionnement_delivrance_id": k1["id"]}, "PUT")
+assert ok(f"/e/article/{a['id']}")["conditionnement_delivrance_id"] == k1["id"]
 
 print("6. DMI : le produit précis remplace le vierge, un deuxième est refusé")
 d = ok("/e/article", {"referentiel_id": dmi["referentiel_id"], "nature": "dmi", "designation": "DMI essai unifié", "famille_id": dmi["famille_id"],

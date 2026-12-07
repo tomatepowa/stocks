@@ -83,7 +83,7 @@ assert cde["id"] in [c["id"] for c in ok("/commandes/attendues")]
 
 if l1["conditionnement_id"]:
     k = ok(f"/e/conditionnement/{l1['conditionnement_id']}")
-    refuse("ne change plus", f"/e/conditionnement/{k['id']}", {"nombre": float(k["nombre"]) + 5}, "PUT")
+    refuse("ne change pas", f"/e/conditionnement/{k['id']}", {"nombre": float(k["nombre"]) + 5}, "PUT")
     ok(f"/e/conditionnement/{k['id']}", {"actif": True}, "PUT")
 refuse("ne changent plus", f"/e/article/{l1['article_id']}", {"unite_stock": "essai"}, "PUT")
 

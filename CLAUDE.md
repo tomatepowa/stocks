@@ -138,7 +138,7 @@ référentiels officiels dans [README.md](README.md).
   référence (`reference`, PRD…) est le produit précis d'un fabricant (CIP, UCD, LPP, laboratoire). Plusieurs références
   interchangeables partagent un article ; une référence n'appartient qu'à un article (codes uniques dans le référentiel).
   **Un seul parent par table** : tout article a au moins une référence (créée vierge avec lui ; le premier produit précis
-  ajouté la remplace tant qu'elle n'a servi à rien) ; conditionnements, codes-barres et prix appartiennent à une référence,
+  ajouté la remplace tant qu'elle n'a servi à rien) ; codes-barres et prix appartiennent à une référence,
   leur `article_id` est déduit par la base (`deduire_article`). Lignes de commande, lots et mouvements désignent leur
   référence (déduite du code lu, du lot, de la commande ou du prix). Une seule si `references_multiples` (article, sinon type : non pour les DMI) l'exige,
   une seule UCD pour un médicament en sus ; une unité différente ou un produit que la BDPM ne dit pas équivalent (répertoire
@@ -147,13 +147,16 @@ référentiels officiels dans [README.md](README.md).
   péremption se remplit. Traçabilité (lot, série, péremption) obligatoire ou non selon le type de produit,
   en entrée et en sortie ; obligatoire pour les DMI.
 - **Unités** : une seule unité de stock par article (stock, PUMP, cessions, registre), figée après le premier
-  mouvement ou la première commande. Les **conditionnements** (table `conditionnement` : boîte d'une référence, contenu en unités
-  de stock ; au plus une cochée `delivrance` par référence) changent tant qu'ils ne sont pas commandés (ensuite : en créer un autre et désactiver l'ancien) ; chaque mouvement saisi en conditionnements fige leur contenu
-  (`contenance`). Un conditionnement se décrit (forme paramétrable `forme_conditionnement`, nombre, contenu :
-  unité de stock ou autre conditionnement) ; libellé et unités contenues sont calculés par la base.
-  Les listes de choix de conditionnements permettent d'en créer un à la volée (`CREATION_VOLEE`). Boîte des médicaments déduite de la présentation BDPM du CIP (origine « bdpm », à vérifier),
-  jamais imposée. Boîte d'achat : celle du prix (du fournisseur, sinon le principal) ; de délivrance : celle cochée
-  (`conditionnement_defaut`).
+  mouvement ou la première commande. Les **conditionnements** (table `conditionnement`) sont **communs à tout le groupe** :
+  « Boîte de 14 » n'existe qu'une fois, sans article, produit ni fournisseur ; son contenu se compte en unités de stock de
+  l'article qui s'en sert. Il se décrit (forme paramétrable `forme_conditionnement`, nombre, contenu : unité de stock ou autre
+  conditionnement), libellé et unités contenues calculés par la base, et **ne change plus** une fois créé (on en choisit un
+  autre). On le tape dans les listes de choix (« boîte de 14 », « 14 », « carton de 10 boîtes de 14 ») : retrouvé ou créé
+  (`conditionnement_texte`, `POST /api/conditionnement`, `CREATION_TEXTE` dans `app.js`). Ceux d'un article
+  (`conditionnements_article`, filtre `article_id`) : de ses prix, codes-barres, commandes, mouvements et délivrance.
+  Chaque commande et mouvement recopie le contenu (`contenance`). Boîte des médicaments : le CIP posé, comme code-barres,
+  sur la boîte de la présentation BDPM (`code_barre.origine` « bdpm », à vérifier), jamais imposée. Boîte d'achat : celle
+  du prix (du fournisseur, sinon le principal) ; de délivrance : `article.conditionnement_delivrance_id` (`conditionnement_defaut`).
 - **Valorisation** : PUMP par propriétaire du stock (établissement ou PUI centrale), avec verrous
   `pg_advisory_xact_lock`. Cessions valorisées au PUMP de celui qui cède.
 - **Organisation** : entité juridique → établissement → pôle (facultatif) → service → UF ; PUI (une par

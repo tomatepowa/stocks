@@ -475,52 +475,45 @@ def article_eco(ref, fam):
             for nom, f in economat_liste()]
 
 
-# Conditionnements d'essai des DM et de l'économat, selon l'unité de stock : (forme, nombre, rang du
-# conditionnement contenu ou None pour l'unité de stock, délivré aux services). Le libellé est composé par la
-# base ; chaque boîte appartient au produit retenu de l'article. Ex. : compresses en boîte de 10 (délivrée aux
-# services), en carton de 5 boîtes de 10, en sachet de 100. ACHAT dit la boîte que vend le fournisseur.
+# Conditionnements d'essai des DM et de l'économat, selon l'unité de stock, décrits comme on les tape (communs à
+# tout le groupe : la base les retrouve ou les crée). Le premier est celui que vend le fournisseur, DELIVRANCE celui
+# délivré aux services. Ex. : compresses achetées en carton de 5 boîtes de 10, délivrées en boîte de 10.
 CONDITIONNEMENTS = {
-    "compresse": [("Boîte", 10, None, True), ("Carton", 5, 0, False), ("Sachet", 100, None, False)],
-    "seringue": [("Boîte", 100, None, False), ("Carton", 10, 0, False)],
-    "aiguille": [("Boîte", 100, None, False), ("Carton", 20, 0, False)],
-    "cathéter": [("Boîte", 50, None, False), ("Carton", 4, 0, False)],
-    "sonde": [("Boîte", 10, None, False)],
-    "sachet": [("Boîte", 25, None, True), ("Carton", 12, 0, False)],
-    "boîte": [("Carton", 10, None, False)],
-    "paire": [("Boîte", 50, None, False)],
+    "compresse": "carton de 5 boîtes de 10",
+    "seringue": "boîte de 100",
+    "aiguille": "carton de 20 boîtes de 100",
+    "cathéter": "boîte de 50",
+    "sonde": "boîte de 10",
+    "sachet": "carton de 12 boîtes de 25",
+    "boîte": "carton de 10",
+    "paire": "boîte de 50",
 }
-ACHAT = {"compresse": 1, "sachet": 1}  # rang du conditionnement d'achat (0 par défaut)
-_formes = {}
+DELIVRANCE = {"compresse": "boîte de 10", "sachet": "boîte de 25"}
 
 
-def forme(libelle):
-    if not _formes:
-        with urllib.request.urlopen(f"{BASE}/e/forme_conditionnement?limit=500") as r:
-            _formes.update({f["libelle"]: f["id"] for f in json.loads(r.read().decode("utf-8"))})
-    return _formes[libelle]
+def conditionnement(texte):
+    """Conditionnement commun décrit en toutes lettres (« boîte de 10 ») : son identifiant."""
+    return appeler("/conditionnement", {"texte": texte})["id"]
 
 
 def conditionner(a, contenu):
-    """Crée les conditionnements d'essai d'un article ; rend celui que vend le fournisseur (ou None)."""
+    """Conditionnement que vend le fournisseur d'un article (ou None) ; pose celui de délivrance."""
     if contenu in ("med", "dmi"):
         return None  # médicaments : boîte déduite de la BDPM ; DMI : à l'unité
     if contenu.startswith("dm"):
-        liste = CONDITIONNEMENTS.get(a["unite_stock"], [("Boîte", 10, None, False)])
+        achat = CONDITIONNEMENTS.get(a["unite_stock"], "boîte de 10")
     else:
-        liste = [("Carton", hasard.choice([6, 10, 12, 20, 50]), None, False)]
-    crees = []
-    for nom, n, dans, delivre in liste:
-        crees.append(creer("conditionnement", {"article_id": a["id"], "forme_id": forme(nom), "nombre": n,
-                                               "contenu_id": crees[dans]["id"] if dans is not None else None,
-                                               "delivrance": delivre}))
-    return crees[ACHAT.get(a["unite_stock"], 0) if contenu.startswith("dm") else 0]["id"]
+        achat = f"carton de {hasard.choice([6, 10, 12, 20, 50])}"
+    if contenu.startswith("dm") and a["unite_stock"] in DELIVRANCE:
+        modifier("article", a["id"], {"conditionnement_delivrance_id": conditionnement(DELIVRANCE[a["unite_stock"]])})
+    return conditionnement(achat)
 
 
 def boite_bdpm(reference_id):
-    """Boîte d'un produit déduite de la BDPM (None si la présentation ne se compte pas dans l'unité de stock)."""
-    with urllib.request.urlopen(f"{BASE}/e/conditionnement?reference_id={reference_id}&origine=bdpm&limit=1") as r:
+    """Boîte d'un produit déduite de la BDPM : celle de son CIP (None si la présentation ne se compte pas dans l'unité de stock)."""
+    with urllib.request.urlopen(f"{BASE}/e/code_barre?reference_id={reference_id}&origine=bdpm&limit=1") as r:
         l = json.loads(r.read().decode("utf-8"))
-    return l[0]["id"] if l else None
+    return l[0]["conditionnement_id"] if l else None
 
 
 def prix(a, contenu, f, tarifs):
