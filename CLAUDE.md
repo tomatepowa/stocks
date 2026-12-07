@@ -88,6 +88,7 @@ référentiels officiels dans [README.md](README.md).
 | `outils/historique_test.sql` | Un an de mouvements d'essai, pour voir évoluer le stock |
 | `outils/essai_commandes.py` | Essai de bout en bout des commandes par l'API |
 | `outils/essai_article.py` | Essai des règles de l'article unifié (produit vierge, boîtes, prix, délivrance, livret) |
+| `outils/essai_ecrans.py` | Essai des écrans qui lisent l'article : recherche, codes, commandes, tarifs, réception, bons, rapports |
 | `outils/import_officiel.py` | Import des fichiers officiels téléchargés |
 
 ### Ajouter un champ ou une entité

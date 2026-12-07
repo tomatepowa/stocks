@@ -273,12 +273,13 @@ pub async fn lister(
             for (col, ce) in &liees {
                 ou.push(format!("t.{col} in (select t.id from {} t where ({}) ilike '%' || ${n} || '%')", ce.table, ce.etiquette));
             }
-            // Un article se trouve aussi par ses références (laboratoire, nom commercial, CIP, UCD, LPP, GTIN).
+            // Un article se trouve aussi par ses références (laboratoire, nom commercial, CIP, UCD, LPP) et ses codes-barres.
             if e.table == "article" {
                 ou.push(format!(
                     "t.id in (select r.article_id from reference r where concat_ws(' ', r.designation, r.laboratoire, r.reference_fabricant,
-                                r.cip13, r.cip7, r.ucd13, r.ucd7, r.lpp, r.gtin) ilike '%' || ${n} || '%')"
+                                r.cip13, r.cip7, r.ucd13, r.ucd7, r.lpp) ilike '%' || ${n} || '%')"
                 ));
+                ou.push(format!("t.id in (select b.article_id from code_barre b where b.valeur ilike '%' || ${n} || '%')"));
             }
             conds.push(format!("({})", ou.join(" or ")));
         }

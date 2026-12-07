@@ -58,7 +58,7 @@ pub async fn lister(
                join article a on a.id = f.article_id and a.actif
                join fournisseur x on x.id = f.fournisseur_id
                left join verif v on v.tarif_id = f.id
-               left join conditionnement k on k.id = coalesce(f.conditionnement_id, conditionnement_defaut(f.article_id, f.etablissement_id, f.fournisseur_id, false))
+               left join conditionnement k on k.id = f.conditionnement_id
               where f.actif and ($1::bigint is null or f.fournisseur_id = $1) and (not $3 or v.tarif_id is not null)",
             &[&fournisseur, &magasin, &ecarts],
         )

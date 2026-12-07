@@ -108,7 +108,7 @@ pub async fn a_commander(
                             order by o.rang, f.raison_sociale), '[]')
                          from offre o join fournisseur f on f.id = o.fournisseur_id
                          left join conditionnement k on k.actif
-                              and k.id = coalesce(o.conditionnement_id, conditionnement_defaut(o.article_id, $2, o.fournisseur_id, false))
+                              and k.id = o.conditionnement_id  -- pas de boîte : vendu à l'unité
                         where o.article_id = l.id))
                     order by l.designation, l.id), '[]') from choisies l))::text",
             &[&magasin, &etab, &fournisseur, &q, &catalogue, &limite, &panier],
