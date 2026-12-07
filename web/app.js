@@ -161,18 +161,24 @@ async function comboHtml(col, cible, valeur, { id = "", placeholder = "Recherche
 function activerCombo(div, contexte = () => ({}), surChoix = null, { enTete = "" } = {}) {
   const texte = $(".combo-texte", div), cache = $("input[type=hidden]", div), liste = $(".combo-liste", div);
   let options = [], courant = -1, minuterie, libelle = texte.value, erreur = "";
-  enTete = enTete || EN_TETE_COMBO[div.dataset.cible] || "";
   const fermer = () => { liste.hidden = true; courant = -1; };
   // Création à la volée : dans une petite fenêtre, quand le contexte fournit le rattachement obligatoire
-  // (CREATION_VOLEE) ; ou directement d'après le texte tapé (CREATION_TEXTE : « boîte de 14 »).
+  // (CREATION_VOLEE) ; ou directement d'après le texte tapé (CREATION_TEXTE : « boîte de 14 », avec le rattachement
+  // du contexte, ex. le produit ou l'article).
   const aReprendre = CREATION_VOLEE[div.dataset.cible], parTexte = CREATION_TEXTE[div.dataset.cible];
   const tape = () => (texte.value.trim() && texte.value !== libelle ? texte.value.trim() : "");
-  const creable = () => (parTexte ? /\d/.test(tape()) : aReprendre && aReprendre.every((k) => Number(contexte()[k]) > 0));
+  const rattachement = () => {
+    const ctx = contexte(), r = {};
+    for (const k of parTexte.cles) { const v = ctx[k] || ctx[`~${k}`]; if (Number(v) > 0) r[k] = Number(v); }
+    return r;
+  };
+  const creable = () => (parTexte ? /\d/.test(tape()) && Object.keys(rattachement()).length > 0
+    : aReprendre && aReprendre.every((k) => Number(contexte()[k]) > 0));
   const nb = () => options.length + (creable() ? 1 : 0);
   const creer = async () => {
     if (parTexte) {
       try {
-        const cree = await api(parTexte, { method: "POST", body: JSON.stringify({ texte: tape() }) });
+        const cree = await api(parTexte.api, { method: "POST", body: JSON.stringify({ texte: tape(), ...rattachement() }) });
         oublierEtiquettes(div.dataset.cible);
         choisir(cree);
       } catch (err) { erreur = err.message; dessiner(0); }
@@ -244,10 +250,9 @@ function activerCombo(div, contexte = () => ({}), surChoix = null, { enTete = ""
 
 /** Fichiers qu'on peut créer depuis une liste de choix, avec les champs repris du contexte (obligatoires). */
 const CREATION_VOLEE = {};
-/** Fichiers créés (ou retrouvés) directement d'après le texte tapé dans une liste de choix : adresse de l'API. */
-const CREATION_TEXTE = { conditionnement: "/api/conditionnement" };
-/** Titre des fiches proposées en premier, par fichier (sinon « Proposés en premier »). */
-const EN_TETE_COMBO = { conditionnement: "Déjà utilisés pour cet article" };
+/** Fichiers créés (ou retrouvés) directement d'après le texte tapé dans une liste de choix : adresse de l'API, et
+ *  rattachements repris du contexte (au moins un). Ex. : « carton de 10 » ajoute le carton du produit. */
+const CREATION_TEXTE = { conditionnement: { api: "/api/conditionnement", cles: ["reference_id", "article_id"] } };
 
 /** Petite fenêtre de création (champs saisissables du fichier), pré-remplie ; rend la fiche créée
  *  (avec son étiquette) ou null si on ferme. */
@@ -356,12 +361,8 @@ function contexteFormulaire(form, c, source = etat.courant) {
       if (el && el.value) p[tc.col] = el.value;
     }
   }
-  // Conditionnements, communs à tout le groupe : ceux dont l'article se sert déjà, en premier.
-  if (c.extra === "conditionnement") {
-    const article = form.elements.article_id && form.elements.article_id.value ? form.elements.article_id.value
-      : source.nom === "article" && etat.fiche ? etat.fiche.id : "";
-    if (article) p._d_abord_article = article;
-  }
+  // Conditionnements choisis sur la fiche article : ceux de ses produits.
+  if (c.extra === "conditionnement" && source.nom === "article") p.article_id = etat.fiche ? etat.fiche.id : 0;
   if (c.extra === "article" && form.elements.etablissement_id && form.elements.etablissement_id.value) {
     p._utilisable_par = form.elements.etablissement_id.value;
   }
@@ -378,7 +379,7 @@ function afficher(c, v, liees) {
   switch (c.genre) {
     case "booleen": return v ? "✓" : "";
     case "ref": return liees || `#${v}`;
-    case "choix": { const o = c.extra.find(([k]) => k === v); return o ? o[1] : v; }
+    case "choix": { const o = c.extra.find(([k]) => k === String(v)); return o ? o[1] : v; }
     case "decimal": case "entier": return nf.format(Number(v));
     case "date": return new Date(v + "T00:00:00").toLocaleDateString("fr-FR");
     case "horodatage": return new Date(v).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
@@ -2126,7 +2127,7 @@ const IDENTITE = {
   article_magasin: ["#00695c", "SEU", "Stock mini, stock maxi et point de commande d'un article dans un magasin, avec son emplacement habituel."],
   risque_service: ["#c62828", "RISQ", "Médicament à risque dans un service, en plus de la liste de la PUI."],
   article_code_externe: ["#00838f", "CODE", "Code d'un article chez une centrale ou une autre source."],
-  conditionnement: ["#558b2f", "COND", "Boîte, carton… commun à tous les articles, et son contenu en unités de stock."],
+  conditionnement: ["#558b2f", "COND", "Niveau de conditionnement d'un produit (boîte, carton, palette) et son contenu en unités de stock."],
   code_barre: ["#00796b", "CB", "Code-barres d'un produit : GTIN ou EAN d'une boîte ou de l'unité, IUD-ID d'un dispositif."],
   commande: ["#ef6c00", "CDE", "Commande à un fournisseur : en préparation, attendue, reçue en partie ou terminée."],
   bon: ["#9d174d", "BON", "Sortie, transfert, retour, destruction ou inventaire : un numéro et ses lignes."],
@@ -2169,8 +2170,8 @@ async function titreLisible(e, l) {
     };
     case "risque_service": return { titre: `${await article()} à risque en ${await nom("service", l.service_id)}` };
     case "conditionnement": return {
-      titre: l.libelle,
-      sous: [`${nf.format(Number(l.quantite))} unités de stock`, l.articles ? `${pluriel(Number(l.articles), "article")} s'en ${Number(l.articles) > 1 ? "servent" : "sert"}` : ""].filter(Boolean).join(" · "),
+      titre: `${l.libelle} — ${await article()}`,
+      sous: [`niveau ${l.niveau}`, `${nf.format(Number(l.quantite))} × ${l.unite_stock || "unité de stock"}`].join(" · "),
     };
     case "article_code_externe": return { titre: `${await article()} chez ${await nom("source_externe", l.source_id)} : ${l.code_externe}` };
     case "etablissement_referentiel": return {
@@ -2246,7 +2247,7 @@ async function dessinerChaineUnites(form) {
   if (ancienne) ancienne.outerHTML = "";
   const us = el("unite_stock").value;
   if (!us || !etat.fiche) return;
-  const conds = (await api(`/api/e/conditionnement?article_id=${etat.fiche.id}&actif=true&limit=50`).catch(() => []))
+  const conds = (await api(`/api/e/conditionnement?article_id=${etat.fiche.id}&limit=50`).catch(() => []))
     .sort((a, b) => Number(b.quantite) - Number(a.quantite));
   if (form !== $("#formulaire") || $(".chaine-unites", bloc)) return;
   const achat = String(etat.fiche.conditionnement_achat_id || ""), deliv = String(etat.fiche.conditionnement_delivrance_id || "");
@@ -2261,7 +2262,8 @@ async function dessinerChaineUnites(form) {
   const html = `<span class="maillon unite-stock" title="Le stock, le PUMP, les cessions et le registre se comptent dans cette unité ; elle ne change plus après le premier mouvement">`
       + `${esc(us)}<small>unité de stock${deliv ? "" : " · délivrance"}</small></span>`
     + `<span class="chaine-sep">${conds.length ? "Conditionnements" : "Aucun conditionnement"}</span>`
-    + conds.map(maillon).join("");
+    + conds.map(maillon).join("")
+    + `<a class="bouton petit discret" href="#conditionnement/nouveau?article_id=${etat.fiche.id}">＋ Conditionnement</a>`;
   bloc.insertAdjacentHTML("beforeend", `<div class="chaine-unites" title="Conditionnements de l'article">${html}</div>`);
 }
 

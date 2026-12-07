@@ -304,7 +304,7 @@ async function ajouterLigneBon(form, init = {}) {
 }
 
 async function poserArticleBon(form, tr, { article, quantite = "", lots = null, note = "" }) {
-  const conds = await api(`/api/e/conditionnement?article_id=${article.id}&actif=true`);
+  const conds = await api(`/api/e/conditionnement?article_id=${article.id}`);
   const recues = form._origine ? form._origine.lignes.filter((m) => m.article_id === article.id) : [];
   tr._p = { article, lots, note, stock: [], recues: recues.length ? recues : null };
   $(".rc-article", tr).innerHTML = `<a href="#article/${article.id}" target="_blank">${codeHtml(article.code)} ${esc(article.designation)}</a>${

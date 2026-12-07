@@ -475,9 +475,9 @@ def article_eco(ref, fam):
             for nom, f in economat_liste()]
 
 
-# Conditionnements d'essai des DM et de l'économat, selon l'unité de stock, décrits comme on les tape (communs à
-# tout le groupe : la base les retrouve ou les crée). Le premier est celui que vend le fournisseur, DELIVRANCE celui
-# délivré aux services. Ex. : compresses achetées en carton de 5 boîtes de 10, délivrées en boîte de 10.
+# Conditionnements d'essai des DM et de l'économat, selon l'unité de stock, décrits comme on les tape : la base crée
+# les niveaux du produit retenu de l'article (boîte, carton). C'est celui que vend le fournisseur ; DELIVRANCE dit le
+# niveau délivré aux services. Ex. : compresses achetées en carton de 5 boîtes de 10, délivrées à la boîte.
 CONDITIONNEMENTS = {
     "compresse": "carton de 5 boîtes de 10",
     "seringue": "boîte de 100",
@@ -488,16 +488,16 @@ CONDITIONNEMENTS = {
     "boîte": "carton de 10",
     "paire": "boîte de 50",
 }
-DELIVRANCE = {"compresse": "boîte de 10", "sachet": "boîte de 25"}
+DELIVRANCE = {"compresse": 1, "sachet": 1}
 
 
-def conditionnement(texte):
-    """Conditionnement commun décrit en toutes lettres (« boîte de 10 ») : son identifiant."""
-    return appeler("/conditionnement", {"texte": texte})["id"]
+def conditionnement(texte, article_id):
+    """Niveau de conditionnement du produit retenu d'un article, décrit en toutes lettres (« boîte de 10 ») : son identifiant."""
+    return appeler("/conditionnement", {"texte": texte, "article_id": article_id})["id"]
 
 
 def conditionner(a, contenu):
-    """Conditionnement que vend le fournisseur d'un article (ou None) ; pose celui de délivrance."""
+    """Conditionnement que vend le fournisseur d'un article (ou None) ; pose le niveau délivré."""
     if contenu in ("med", "dmi"):
         return None  # médicaments : boîte déduite de la BDPM ; DMI : à l'unité
     if contenu.startswith("dm"):
@@ -505,8 +505,8 @@ def conditionner(a, contenu):
     else:
         achat = f"carton de {hasard.choice([6, 10, 12, 20, 50])}"
     if contenu.startswith("dm") and a["unite_stock"] in DELIVRANCE:
-        modifier("article", a["id"], {"conditionnement_delivrance_id": conditionnement(DELIVRANCE[a["unite_stock"]])})
-    return conditionnement(achat)
+        modifier("article", a["id"], {"niveau_delivrance": DELIVRANCE[a["unite_stock"]]})
+    return conditionnement(achat, a["id"])
 
 
 def boite_bdpm(reference_id):

@@ -187,10 +187,10 @@ pub async fn trouver(
                     'referentiel', (select coalesce(r.abrege, r.code) from referentiel r where r.id = a.referentiel_id),
                     'conditionnement', (select jsonb_build_object('id', k.id, 'libelle', k.libelle, 'quantite', k.quantite)
                                          from code_barre b join conditionnement k on k.id = b.conditionnement_id
-                                        where b.article_id = a.id and k.actif and b.actif
+                                        where b.article_id = a.id and b.actif
                                           and cle_code(b.type, b.valeur) in (cle_code('gtin', $1), cle_code('autre', $1)) limit 1),
                     'quantite', coalesce((select k.quantite from code_barre b join conditionnement k on k.id = b.conditionnement_id
-                                          where b.article_id = a.id and k.actif and b.actif
+                                          where b.article_id = a.id and b.actif
                                             and cle_code(b.type, b.valeur) in (cle_code('gtin', $1), cle_code('autre', $1)) limit 1), 1),
                     'reference_id', ac.reference_id,
                     'reference', (select r.code || coalesce(' – ' || r.laboratoire, '') from reference r where r.id = ac.reference_id),

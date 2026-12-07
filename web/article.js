@@ -1,7 +1,7 @@
 // Fiche d'un article, en trois questions, rien d'affiché deux fois :
 // - « Article » : ce que l'on gère, en une carte compacte (lecture ; « Modifier » ouvre le formulaire complet) ;
 // - « Produits et prix » : chaque produit (référence) → ses boîtes et leurs codes-barres → les prix des fournisseurs.
-//   Les boîtes sont communes à tout le groupe (« boîte de 14 ») : celles d'un produit sont celles de ses codes-barres et prix.
+//   Chaque produit a ses niveaux de conditionnement (boîte de 14, carton de 10 boîtes, palette), un par niveau.
 //   Un seul produit sans laboratoire ni code (produit vierge) : ce niveau disparaît, on voit directement les boîtes ;
 // - « Établissements et magasins » : ceux qui ont du stock ou un seuil, en lignes ; les autres sur une ligne.
 // En tête, le parcours (acheter, en commande, en stock, distribué) ; à la fin, sur une ligne, le reste (mouvements,
@@ -9,7 +9,7 @@
 "use strict";
 
 /** Fichiers qui sont des morceaux d'un article, et la section de sa fiche qui les montre. */
-const MORCEAUX_ARTICLE = { reference: "s-produits", article_fournisseur: "s-produits", code_barre: "s-produits",
+const MORCEAUX_ARTICLE = { reference: "s-produits", article_fournisseur: "s-produits", conditionnement: "s-produits", code_barre: "s-produits",
   article_site: "s-sites", article_magasin: "s-sites", valorisation: "s-sites" };
 
 /** Parcours de l'article dans le lieu de travail (ou l'économat, la pharmacie du même établissement s'il n'y est pas géré). */
@@ -80,7 +80,8 @@ function carteArticleHtml(a) {
   const cases = [];
   const ajouter = (lib, val, classe = "") => { if (val) cases.push(`<div class="${classe}"><label>${esc(lib)}</label><span>${val}</span></div>`); };
   ajouter("Unité de stock", esc(u));
-  ajouter("Délivrance", a.conditionnement_delivrance_id ? avecCodes(a._l_conditionnement_delivrance_id || "") : `à l'unité (${esc(u)})`);
+  ajouter("Délivrance", a.niveau_delivrance ? { 1: "à la boîte (1er niveau)", 2: "au carton (2e niveau)", 3: "à la palette (3e niveau)" }[a.niveau_delivrance] || ""
+    : `à l'unité (${esc(u)})`);
   if (sante) ajouter("Conservation", v("conservation") + (a.photosensible ? " · craint la lumière" : ""));
   if (med) ajouter("Prescription", a.prescription_restreinte === "aucune" ? "Aucune restriction" : v("prescription_restreinte"));
   if (med) {
@@ -152,7 +153,6 @@ async function sectionsArticle(a) {
   const codeOff = (lib, v) => (v ? `<span class="discret">${lib}</span> <span class="code-officiel">${esc(v)}</span>` : "");
   const scans = (refId, condId) => codes.filter((c) => c.reference_id === refId && (c.conditionnement_id || null) === condId)
     .map((c) => `<a class="code-officiel${c.actif ? "" : " inactif"}" href="#code_barre/${c.id}">${esc(c.valeur)}</a>${c.origine === "bdpm" ? badge("BDPM, à vérifier", "attention") : ""}`).join(" · ");
-  const boite = new Map(conds.map((k) => [k.id, k]));
   const lignePrix = (p, k, niveau) => {
     const coef = k ? Number(k.quantite) : 1;
     const expire = p.date_fin && p.date_fin < jour, futur = p.date_debut && p.date_debut > jour;
@@ -166,13 +166,13 @@ async function sectionsArticle(a) {
   const n1 = masquerProduit ? "" : "fa-n1", n2 = masquerProduit ? "fa-n1" : "fa-n2";
   const lignesProduits = refsTriees.map((r) => {
     const sesPrix = prix.filter((p) => p.reference_id === r.id);
-    const sesBoites = [...new Set([...codes.filter((c) => c.reference_id === r.id), ...sesPrix].map((x) => x.conditionnement_id).filter(Boolean))]
-      .map((id) => boite.get(id)).filter(Boolean).sort((x, y) => Number(y.quantite) - Number(x.quantite));
+    const sesBoites = conds.filter((k) => k.reference_id === r.id).sort((x, y) => y.niveau - x.niveau);
     let html = masquerProduit ? "" : `<tr class="fa-produit${r.actif ? "" : " inactif"}" data-lien="reference/${r.id}">
         <td>${codeHtml(r.code)} <b>${esc(r.designation || a.designation)}</b>${r.rang === 1 && r.actif && actives.length > 1 ? badge("Retenu") : ""}${r.actif ? "" : badge("Inactif", "gris")}${produitVierge(r) ? badge("produit non précisé", "gris") : ""}</td>
         <td>${esc(r.laboratoire || "")}${r.reference_fabricant ? ` <span class="discret">réf. ${esc(r.reference_fabricant)}</span>` : ""}</td>
         <td>${[codeOff("CIP", r.cip13), codeOff("UCD", r.ucd7), codeOff("LPP", r.lpp)].filter(Boolean).join(" · ")}</td>
-        <td class="num">${stockRef.has(r.id) ? `${nombre(stockRef.get(r.id))} ${esc(stockRef.get(r.id) > 1 ? pluriel_(u) : u)}` : ""}</td></tr>`;
+        <td class="num">${stockRef.has(r.id) ? `${nombre(stockRef.get(r.id))} ${esc(stockRef.get(r.id) > 1 ? pluriel_(u) : u)}` : ""}${r.actif && sesBoites.length < 3
+          ? ` <button type="button" class="petit discret" data-niveau="${r.id}" title="Boîte, carton ou palette de ce produit">＋ Conditionnement</button>` : ""}</td></tr>`;
     // À l'unité : ses codes-barres d'unité et ses prix sans boîte.
     const scanUnite = scans(r.id, null), prixUnite = sesPrix.filter((p) => !p.conditionnement_id).sort(triPrix);
     if (scanUnite || prixUnite.length) {
@@ -181,21 +181,21 @@ async function sectionsArticle(a) {
     }
     for (const k of sesBoites) {
       const ses = sesPrix.filter((p) => p.conditionnement_id === k.id).sort(triPrix), scan = scans(r.id, k.id);
-      html += `<tr class="fa-boite" data-lien="conditionnement/${k.id}"><td class="${n1}">${esc(k.libelle)}${k.id === a.conditionnement_delivrance_id ? badge("Délivrance") : ""}</td>
+      html += `<tr class="fa-boite" data-lien="conditionnement/${k.id}"><td class="${n1}">${esc(k.libelle)}${k.niveau === a.niveau_delivrance ? badge("Délivrance") : ""}</td>
           <td class="discret">${nombre(k.quantite)} ${esc(Number(k.quantite) > 1 ? pluriel_(u) : u)}</td>
           <td>${scan ? `<span class="discret">scan</span> ${scan}` : ""}</td>
           <td class="num"><button type="button" class="petit discret" data-prix="${k.id}" data-ref="${r.id}" title="Prix d'un fournisseur pour cette boîte">＋ Prix</button></td></tr>`
         + ses.map((p) => lignePrix(p, k, n2)).join("");
     }
     if (r.actif && !sesPrix.some((p) => p.actif)) {
-      html += `<tr class="fa-rien"><td class="${n1} discret" colspan="4">aucun prix : ${masquerProduit ? "l'article" : "ce produit"} ne peut pas être commandé (ajoutez un prix : sa boîte se tape avec, « boîte de 14 »)</td></tr>`;
+      html += `<tr class="fa-rien"><td class="${n1} discret" colspan="4">aucun prix : ${masquerProduit ? "l'article" : "ce produit"} ne peut pas être commandé${sesBoites.length ? "" : " (ajoutez sa boîte, ou un prix à l'unité)"}</td></tr>`;
     }
     return html;
   }).join("");
   const med = natureCorrespond(["@medicament"], a.nature);
   const multi = a.references_multiples === null ? ((etat.natures || []).find((n) => n.code === a.nature) || {}).references_multiples !== false : a.references_multiples;
   const actionsProduits = (multi || !actives.length || masquerProduit ? ajout("reference", masquerProduit ? "Préciser le produit" : "Produit") : "")
-    + ajout("code_barre", "Code-barres") + ajout("article_fournisseur", "Prix");
+    + (masquerProduit ? ajout("conditionnement", "Conditionnement") : "") + ajout("code_barre", "Code-barres") + ajout("article_fournisseur", "Prix");
   const piedProduits = `<div class="fa-pied">${med ? `<button type="button" class="petit discret" id="voir-equivalents">Équivalents dans la BDPM ▸</button>` : ""}
       <span class="discret">${masquerProduit ? "Un seul produit, sans fabricant précisé : le niveau « produit » apparaît dès qu'on le précise ou qu'on en ajoute un autre."
         : "Les produits (laboratoires, fabricants) partagent le stock, les seuils et le PUMP de l'article."}</span></div><div id="equivalents-bdpm" hidden></div>`;
@@ -253,6 +253,11 @@ function lierSectionsArticle(zone, a) {
       }
       if (nom === "article_fournisseur") initiales.rang = (await api(`/api/e/article_fournisseur?article_id=${a.id}&rang=1&actif=true`)).length ? 2 : 1;
       if (await creerALaVolee(nom, initiales)) await recharger();
+    });
+  }
+  for (const b of $$("[data-niveau]", zone)) {
+    b.addEventListener("click", async () => {
+      if (await creerALaVolee("conditionnement", { article_id: a.id, reference_id: Number(b.dataset.niveau) })) await recharger();
     });
   }
   for (const b of $$("[data-prix]", zone)) {

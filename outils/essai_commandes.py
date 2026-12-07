@@ -83,8 +83,10 @@ assert cde["id"] in [c["id"] for c in ok("/commandes/attendues")]
 
 if l1["conditionnement_id"]:
     k = ok(f"/e/conditionnement/{l1['conditionnement_id']}")
-    refuse("ne change pas", f"/e/conditionnement/{k['id']}", {"nombre": float(k["nombre"]) + 5}, "PUT")
-    ok(f"/e/conditionnement/{k['id']}", {"actif": True}, "PUT")
+    # Le contenu d'un niveau peut changer : la commande validée garde celui qu'elle a utilisé.
+    ok(f"/e/conditionnement/{k['id']}", {"nombre": float(k["nombre"]) + 5}, "PUT")
+    assert ok(f"/e/commande_ligne/{l1['id']}")["contenance"] == l1["contenance"], "contenance figée à la validation"
+    ok(f"/e/conditionnement/{k['id']}", {"nombre": float(k["nombre"])}, "PUT")
 refuse("ne changent plus", f"/e/article/{l1['article_id']}", {"unite_stock": "essai"}, "PUT")
 
 # Remise en préparation possible tant que rien n'est reçu.

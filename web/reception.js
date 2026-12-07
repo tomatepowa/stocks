@@ -490,7 +490,7 @@ async function preparerLigneReception(form, tr, uniteVoulue, magasinFixe = false
   // Conditionnements des produits de l'article.
   const fournisseur = form.elements.fournisseur_id.value;
   const [a, lots, conds, tarifs] = await Promise.all([articleDuSite(article, etab), api(`/api/e/lot?article_id=${article}&limit=500`),
-    api(`/api/e/conditionnement?article_id=${article}&actif=true&limit=50`),
+    api(`/api/e/conditionnement?article_id=${article}&limit=50`),
     api(`/api/e/article_fournisseur?article_id=${article}&actif=true&limit=50${fournisseur ? `&fournisseur_id=${fournisseur}` : "&rang=1"}`)]);
   // Prix : celui du fournisseur du colis, sinon du fournisseur principal (qui devient celui du colis).
   const jour = aujourdhuiIso();
