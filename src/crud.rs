@@ -627,7 +627,7 @@ pub async fn conditionnement_texte(State(etat): State<Arc<Etat>>, Json(corps): J
 }
 
 /// Garde les clés connues de l'entité ; une chaîne vide devient nulle.
-fn nettoyer(e: &Entite, corps: Value) -> Result<Map<String, Value>, Erreur> {
+pub(crate) fn nettoyer(e: &Entite, corps: Value) -> Result<Map<String, Value>, Erreur> {
     let Value::Object(obj) = corps else {
         return Err(Erreur(StatusCode::BAD_REQUEST, "Objet JSON attendu".into()));
     };

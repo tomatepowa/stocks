@@ -10,7 +10,7 @@ const PAGES = {
   import: () => pageImport(), admin_pui: () => pageAdminPui(), registre: () => pageRegistre(),
   rappel: () => pageRappel(), cessions: () => pageCessions(), plan: () => pagePlan(),
   vue_stock: () => pageVueStock(), parametres: () => pageParametres(), codes: () => pageCodes(),
-  societes: () => pageSocietes(), receptionner: () => pageReception(),
+  societes: () => pageSocietes(), receptionner: () => pageReception(), creer: () => pageCreer(),
   achats: () => pageAchats(), tarifs: () => pageTarifs(), preparer: () => pagePreparer(), bon_commande: () => pageBonCommande(),
 };
 

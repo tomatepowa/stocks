@@ -308,8 +308,22 @@ async function articleScanne(barre, lu, dire, { magasin, stock, sortie, attendus
   if (!articles.length && magasin) articles = await api(url);
   if (!articles.length) {
     const entree = $("input", barre);
-    dire(`Code ${lu.code} : aucun article ne le porte. Ajoutez-le sur la fiche article (section Codes-barres).`, "erreur");
-    identifierEnBref(lu.texte || lu.code).then((t) => { if (t) dire(t, "erreur"); });
+    dire(`Code ${lu.code} : aucun article ne le porte. Ajoutez-le sur la fiche article (section Codes-barres)${sortie || etat.lectureSeule ? "" : ", ou créez l'article"}.`, "erreur");
+    const boutonCreer = () => {
+      if (sortie || etat.lectureSeule) return;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "petit";
+      b.textContent = "Créer l'article…";
+      b.title = "Assistant de création d'après les référentiels ; le code est ensuite relu";
+      b.addEventListener("click", () => ouvrirAssistantCreation({ code: lu.texte || lu.code, surCreation: () => {
+        entree.value = lu.texte || lu.code;
+        entree.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      } }));
+      $(".scan-message", barre).append(" ", b);
+    };
+    boutonCreer();
+    identifierEnBref(lu.texte || lu.code).then((t) => { if (t) { dire(t, "erreur"); boutonCreer(); } });
     if (!entree.value) { entree.value = lu.texte; entree.select(); }
     return null;
   }
@@ -514,13 +528,10 @@ function natureProposee(champs, implantable) {
   return t ? t.code : "";
 }
 
-/** Adresse d'une nouvelle fiche article préremplie d'après la proposition d'une source. */
-function lienCreerArticle(p) {
+/** Assistant de création ouvert sur le code lu : l'article naît avec ses produits et ses codes (CIP, IUD-ID, EAN). */
+function lienCreerArticle(p, texte) {
   if (!p) return "";
-  const v = { designation: p.designation, nature: natureProposee(p.champs, p.implantable), classe_dm: p.classe_dm,
-              sterile: p.sterile === true ? "true" : null, usage_unique: p.usage_unique === true ? "true" : null };
-  const q = new URLSearchParams(Object.entries(v).filter(([, x]) => x));
-  return `<a class="bouton petit" href="#article/nouveau?${q}">＋ Créer l'article</a>`;
+  return `<a class="bouton petit" href="#creer?${new URLSearchParams({ code: texte.trim() })}">＋ Créer l'article</a>`;
 }
 
 /** Ce que l'on sait d'un code (texte lu par la douchette) : lecture GS1, BDPM, EUDAMED, sources en ligne. */
@@ -554,7 +565,7 @@ async function ficheIdentite(texte, enLigne = "auto") {
   const p = r.proposition;
   return `<section class="code-groupe identite">${l.join("")}
     ${p && !articles.length ? `<div class="identite-pied"><span class="discret">D'après ${esc(p.source)} : ${esc(p.designation || "")}${p.laboratoire ? `, ${esc(p.laboratoire)}` : ""}${p.reference_fabricant ? `, réf. ${esc(p.reference_fabricant)}` : ""}</span>
-      ${etat.lectureSeule ? "" : lienCreerArticle(p)}</div>` : ""}
+      ${etat.lectureSeule ? "" : lienCreerArticle(p, texte)}</div>` : ""}
     ${!p && !articles.length ? `<div class="discret">Aucune source ne connaît ce code.</div>` : ""}</section>`;
 }
 
@@ -563,7 +574,7 @@ async function identifierEnBref(texte) {
   try {
     const r = await api(`/api/identifier?code=${encodeURIComponent(texte)}`);
     const p = r.proposition;
-    return p ? `C'est « ${p.designation}${p.laboratoire ? `, ${p.laboratoire}` : ""} » d'après ${p.source} (page Codes pour créer l'article).` : null;
+    return p ? `C'est « ${p.designation}${p.laboratoire ? `, ${p.laboratoire}` : ""} » d'après ${p.source}.` : null;
   } catch { return null; }
 }
 

@@ -440,6 +440,7 @@ async function demarrer() {
 /** Pages outils : nom → [titre, signe, ce qu'on y fait, adresse si ce n'est pas #nom]. */
 const OUTILS = {
   parametres: ["Back-office", "⚙", "Types de produits, réglages globaux, compteurs."],
+  creer: ["Créer depuis les référentiels", "✚", "Médicament, DM, DMI, économat, fournisseur : préremplis d'après la BDPM, EUDAMED, la LPP."],
   societes: ["Sociétés des référentiels", "◎", "Titulaires CIP et fabricants LPP, à reprendre comme fournisseurs."],
   achats: ["Préparer des commandes", "＋", "Articles à commander et catalogues, une commande par fournisseur."],
   tarifs: ["Tarifs des fournisseurs", "€", "Tous les prix d'un fournisseur, à mettre à jour ensemble."],
