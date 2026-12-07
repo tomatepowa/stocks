@@ -1285,7 +1285,7 @@ async function pageFiche(id, valeursInitiales = {}) {
       <div id="message"></div>
     </div>
     <div id="impacts" class="impacts" hidden></div>
-    ${e.nom === "article" && !nouveau ? `<div id="parcours-article" class="parcours-article" hidden></div>` : ""}
+    ${e.nom === "article" && !nouveau ? `<div id="parcours-article" class="parcours-article" hidden></div>${carteArticleHtml(ligne)}` : ""}
     ${["commande", "reception", "bon"].includes(e.nom) ? `<div id="bloc-${e.nom}" class="prix-connus"></div>` : ""}
     ${e.nom === "article_fournisseur" ? `<div id="prix-connus" class="prix-connus" hidden></div>` : ""}
     <form id="formulaire" class="sections feuille" novalidate style="--teinte: ${teinte(e)}">${themes}</form>
@@ -1343,6 +1343,11 @@ async function pageFiche(id, valeursInitiales = {}) {
     });
   }
   if (e.nom === "article" && ligne) {
+    completerAtc(ligne);
+    if (!etat.lectureSeule) {
+      $("#ca-modifier")?.addEventListener("click", () => passerEnSaisie());
+      $("#carte-article")?.addEventListener("dblclick", () => passerEnSaisie());
+    }
     dessinerParcoursArticle(ligne).then(() => { if (etat.fiche === ligne && $("#parcours-article") && $("#parcours-article").hidden) dessinerResumeStock(); });
   }
   if (e.nom === "commande") dessinerCommande(ligne.id);
@@ -1385,7 +1390,7 @@ function suivreHauteurTete() {
 function dessinerSommaire() {
   const nav = $("#sommaire");
   if (!nav) return;
-  const sections = $$("#page [data-sommaire]").filter((s) => !s.hidden && !s.classList.contains("vide-lecture"));
+  const sections = $$("#page [data-sommaire]").filter((s) => !s.closest("[hidden]") && !s.classList.contains("vide-lecture"));
   let themes = "", lies = "";
   for (const s of sections) {
     const lie = s.classList.contains("lie");
@@ -2273,6 +2278,7 @@ function passerEnLecture() {
   if (!form) return;
   dessinerLecture();
   form.classList.add("lecture");
+  basculerCarteArticle(true);
   for (const [id, visible] of [["#modifier", true], ["#annuler", false], ["#enregistrer", false]]) { const b = $(id); if (b) b.hidden = !visible; }
   dessinerSommaire();
 }
@@ -2281,6 +2287,7 @@ function passerEnSaisie(champ = null) {
   const form = $("#formulaire");
   if (!form || etat.lectureSeule || !form.classList.contains("lecture")) return;
   form.classList.remove("lecture");
+  basculerCarteArticle(false);
   for (const [id, visible] of [["#modifier", false], ["#annuler", true], ["#enregistrer", true]]) { const b = $(id); if (b) b.hidden = !visible; }
   dessinerSommaire();
   const el = champ && ($(".combo-texte", champ) || $("input:not([type=hidden]):not([readonly]), select, textarea", champ));
@@ -2740,7 +2747,7 @@ async function chargerLies(ligne) {
     html += `<section class="lie" id="s-structure" data-sommaire="Structure"><header class="lie-tete">
       <h2>Structure</h2><span class="compte">pôles, services, UF et magasins</span></header><div class="lie-corps" id="lie-structure"><p class="vide">…</p></div></section>`;
   }
-  for (const b of pleins) {
+  for (const b of e.nom === "article" ? [] : pleins) {
     const plus = b.total > b.lignes.length;
     html += `<section class="lie" id="${idSection(b)}" data-sommaire="${esc(b.titre)}" data-nombre="${b.total}" data-teinte="${teinte(b.autre)}" style="--teinte: ${teinte(b.autre)}">
       <header class="lie-tete">${pastille(b.autre, "petite")}<h2>${esc(b.titre)}</h2><span class="lie-nombre">${nf.format(b.total)}</span>
@@ -2750,15 +2757,25 @@ async function chargerLies(ligne) {
         ${b.autre.mode === "lecture" || b.autre.nom === "mouvement" || (e.nom === "article" && b.autre.nom === "commande_ligne") ? "" : `<a class="bouton petit" href="#${b.autre.nom}/nouveau?${b.col}=${ligne.id}">＋ Ajouter</a>`}</header>
       <div class="lie-corps" data-cle="${b.cle}">${await tableau(b.autre, b.lignes.slice(0, LIGNES_VISIBLES), b.col)}</div></section>`;
   }
-  if (vides.length) {
+  if (e.nom === "article") {
+    html += resteArticleHtml(etat.blocs.filter((b) => !regroupe(b)), ligne);
+  } else if (vides.length) {
     html += `<div class="lie-vides"><span>Rien de lié pour l'instant :</span>${vides.map((b) =>
       `<a href="#${b.autre.nom}/nouveau?${b.col}=${ligne.id}" style="--teinte: ${teinte(b.autre)}" title="Ajouter : ${esc(b.autre.libelle)}">＋ ${esc(b.titre)}</a>`).join("")}</div>`;
   }
-  html += `<section class="lie" id="s-historique" data-sommaire="Modifications"><header class="lie-tete"><h2>Modifications</h2>
+  if (e.nom !== "article") {
+    html += `<section class="lie" id="s-historique" data-sommaire="Modifications"><header class="lie-tete"><h2>Modifications</h2>
     <span class="compte">qui a créé ou modifié la fiche, et quoi</span></header><div class="lie-corps" id="lie-historique"><p class="vide">…</p></div></section>`;
+  }
   const zone = $("#lies");
   zone.innerHTML = html;
   if (groupees) lierSectionsArticle(zone, ligne);
+  $("#voir-historique", zone)?.addEventListener("click", (ev) => {
+    const h = $("#s-historique", zone);
+    h.hidden = !h.hidden;
+    ev.target.textContent = h.hidden ? "Historique des modifications ▸" : "Historique des modifications ▾";
+    if (!h.hidden) h.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
 
   const filtrer = (b) => { etat.memo[b.autre.nom] = { filtres: { [b.col]: String(ligne.id) }, q: "", tri: null, panneau: false }; };
   for (const corps of $$(".lie-corps[data-cle]", zone)) {

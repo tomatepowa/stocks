@@ -82,5 +82,5 @@ Trois blocs, chacun répond à une question, rien n'est affiché deux fois :
 ## Étapes suivantes
 
 2. ~~Base~~ : faite en migration `004` (le regroupement dans `001_schema.sql` pourra se faire à part).
-3. Page article réécrite comme une page à part entière (`web/article.js`). Un commit.
+3. ~~Page article~~ : réécrite (`web/article.js`) : carte Article, arbre produits → boîtes → prix, établissements et magasins, le reste sur une ligne.
 4. Écrans qui lisent ces tables : réception, commandes, tarifs, codes, préparation, dupliquer. Essai de chacun.
