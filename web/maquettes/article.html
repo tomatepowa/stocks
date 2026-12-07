@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Maquette · fiche article unifiée</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  /* Maquette autonome : les variables, les codes et les badges viennent de style.css, le reste est ici. */
+  body { overflow-x: hidden; }
+  .mq-barre { height: var(--barre-h); display: flex; align-items: center; gap: 10px; padding: 0 12px; background: var(--panneau); border-bottom: 1px solid var(--trait); }
+  .mq-barre .bouton-ex { border: 1px solid var(--trait-fort); background: var(--fond); border-radius: var(--rayon-petit); padding: 3px 10px; cursor: pointer; font: inherit; }
+  .mq-barre .bouton-ex.actif { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .mq-avis { font-size: 12px; color: #8a5300; background: var(--attention-fond); padding: 2px 8px; border-radius: var(--rayon-petit); }
+  .mq-cadre { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: calc(100vh - var(--barre-h)); }
+  .mq-liste { background: var(--fond-doux); border-right: 1px solid var(--trait); padding: 10px; color: var(--fg-pale); font-size: 12px; }
+  .mq-liste div { padding: 5px 6px; border-radius: var(--rayon-petit); }
+  .mq-liste .actif { background: var(--accent); color: #fff; }
+  .mq-fiche { min-width: 0; padding: 0 18px 40px; }
+
+  .mq-tete { position: sticky; top: 0; z-index: 5; background: var(--fond-page); padding: 8px 0 0; border-bottom: 1px solid var(--trait); }
+  .mq-l1 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .mq-sigle { background: #2e7d32; color: #fff; font-weight: 700; font-size: 11px; padding: 2px 6px; border-radius: 4px; letter-spacing: .05em; }
+  .mq-l1 h1 { font-size: 18px; margin: 0; font-weight: 650; }
+  .mq-puce { font-size: 12px; color: var(--fg-doux); background: var(--fond); border: 1px solid var(--trait); border-radius: 99px; padding: 1px 8px; }
+  .mq-actions { margin-left: auto; display: flex; gap: 6px; }
+  .mq-actions button, .mq-petit { font: inherit; font-size: 13px; border: 1px solid var(--trait-fort); background: var(--fond); border-radius: var(--rayon-petit); padding: 3px 10px; cursor: pointer; color: var(--fg); }
+  .mq-actions .principal { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .mq-petit { font-size: 12px; padding: 1px 8px; }
+  .mq-l2 { display: flex; align-items: flex-end; gap: 8px; margin-top: 4px; padding-bottom: 4px; }
+  .mq-onglets { display: flex; gap: 2px; }
+  .mq-note { margin: 0; }
+  .mq-onglets a { padding: 4px 12px; font-size: 13px; color: var(--fg-doux); text-decoration: none; border-bottom: 2px solid transparent; }
+  .mq-onglets a:first-child { color: var(--fg); border-bottom-color: var(--accent); }
+  .mq-onglets a b { font-weight: 600; color: var(--fg-pale); margin-left: 3px; }
+
+  .mq-bandeau { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+  .mq-bandeau div { background: var(--fond); border: 1px solid var(--trait); border-radius: var(--rayon); padding: 5px 10px; line-height: 1.3; }
+  .mq-bandeau span { display: block; font-size: 11px; color: var(--fg-doux); }
+  .mq-bandeau b { font-size: 15px; }
+  .mq-bandeau small { display: block; color: var(--fg-doux); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .mq-bloc { background: var(--fond); border: 1px solid var(--trait); border-radius: var(--rayon); margin-bottom: 10px; }
+  .mq-bloc > header { display: flex; align-items: baseline; gap: 10px; padding: 7px 12px; border-bottom: 1px solid var(--trait); }
+  .mq-bloc > header h2 { margin: 0; font-size: 14px; }
+  .mq-bloc > header .q { font-size: 12px; color: var(--fg-doux); }
+  .mq-bloc > header .espace { flex: 1; }
+
+  .mq-carte { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 16px; padding: 8px 12px; }
+  .mq-carte div { min-width: 0; }
+  .mq-carte label { display: block; font-size: 11px; color: var(--fg-doux); }
+  .mq-carte .large { grid-column: span 2; }
+  .mq-carte .entier { grid-column: 1 / -1; }
+
+  .mq-arbre td { white-space: normal; }
+  .mq-arbre { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .mq-arbre td { padding: 4px 8px; border-top: 1px solid var(--fond-doux); vertical-align: middle; }
+  .mq-arbre tr.ref td { background: #f6f9fa; border-top: 1px solid var(--trait); }
+  .mq-arbre tr.ref td:first-child { border-left: 4px solid #3e7b8c; }
+  .mq-arbre td.num { text-align: right; white-space: nowrap; }
+  .mq-arbre .n1 { padding-left: 26px; }
+  .mq-arbre .n2 { padding-left: 48px; }
+  .mq-arbre .n1::before { content: "▸ "; color: var(--fg-pale); }
+  .mq-arbre .n2::before { content: "└ "; color: var(--fg-pale); }
+  .mq-arbre .bouton-lien { font-size: 12px; }
+  .discret { color: var(--fg-doux); font-size: 12px; }
+  .code-off { font-family: var(--mono); font-size: 12px; }
+  .mq-pied { display: flex; gap: 8px; align-items: center; padding: 6px 12px; border-top: 1px solid var(--trait); flex-wrap: wrap; }
+  .mq-etab td:first-child { font-weight: 600; }
+  .mq-bas { color: var(--alerte); font-weight: 600; }
+  .mq-note { font-size: 12px; color: var(--fg-doux); padding: 6px 12px; }
+  .mq-plus { display: flex; gap: 8px; font-size: 12.5px; color: var(--fg-doux); align-items: center; }
+</style>
+</head>
+<body>
+<div class="mq-barre">
+  <strong>Maquette · fiche article</strong>
+  <span class="mq-avis">Données figées, rien n'est enregistré</span>
+  <span class="espace"></span>
+  <span class="discret">Exemple :</span>
+  <button class="bouton-ex actif" data-ex="med">Médicament, deux produits</button>
+  <button class="bouton-ex" data-ex="eco">Économat, produit unique</button>
+</div>
+<div class="mq-cadre">
+  <aside class="mq-liste" id="liste"></aside>
+  <main class="mq-fiche" id="fiche"></main>
+</div>
+
+<script>
+"use strict";
+const code = (c, type) => `<b class="cell-code${type ? ` type-${type}` : ""}">${c}</b>`;
+const badge = (t, cls = "") => `<span class="badge petit ${cls}">${t}</span>`;
+
+const EXEMPLES = {
+  med: {
+    liste: ["MED000003 Paracétamol 1 g", "MED000004 Ibuprofène 400 mg", "MED000005 Tramadol 50 mg", "MED000006 Morphine 10 mg", "MED000007 Oxycodone 5 mg"],
+    actif: 2, type: "bleu", code: "MED000005", titre: "Tramadol 50 mg gélule",
+    puces: ["Médicament", "Liste I", `${code("REF001")} MED-GRP`, `${code("FAM0001")} Antalgiques`],
+    actions: ["Commander", "Réceptionner", "Délivrer", "Autre bon ▾"],
+    onglets: [["Article", ""], ["Produits et prix", "2"], ["Établissements et magasins", "4"]],
+    bandeau: [["Acheter", "33,30 €", "Boîte de 30 gélules · HCS (BELGIQUE)"], ["En commande", "Rien d'attendu", "pas de besoin d'après les seuils"],
+      ["En stock · PUI Clinique des Pins", "0 gélule", "aucun seuil"], ["Distribué en 30 jours", "0 gélule", "aucune sortie"]],
+    carte: [["Unité de stock", "gélule"], ["Délivrance", "à la gélule"], ["Conservation", "Température ambiante"], ["Prescription", "Aucune restriction"],
+      ["DCI", "Tramadol"], ["Dosage · forme", "50 mg · gélule"], ["Voie", "Orale"], ["ATC", `<span class="code-off">N02AX02</span> Tramadol`],
+      ["Traçabilité", "Lot et péremption obligatoires à la réception, facultatifs à la sortie · pas de n° de série", "large"],
+      ["Comptabilité", `<span class="discret">compte de la famille</span>`], ["Plusieurs produits", "Oui (réglage du type)"]],
+    produits: `
+      <tr class="ref"><td>${code("PRD000007")} <b>TRAMADOL HCS 50 mg, gélule</b> ${badge("Retenue")}</td><td>HCS (BELGIQUE)</td>
+        <td><span class="discret">CIP</span> <span class="code-off">3400930151921</span> · <span class="discret">UCD</span> <span class="code-off">9454777</span></td><td class="num">0 gélule</td><td></td></tr>
+      <tr><td class="n1">Boîte de 30 gélules ${badge("BDPM, à vérifier", "attention")}</td><td class="discret">30 gélules</td><td><span class="discret">scan</span> <span class="code-off">3400930151921</span></td><td></td><td class="num"><button class="mq-petit">＋ Prix</button></td></tr>
+      <tr><td class="n2">${code("FRN00014")} HCS (BELGIQUE) ${badge("Principal")}</td><td><b>33,30 €</b> <span class="discret">la boîte</span></td><td class="discret">1,1101 € / gélule · tout le groupe</td><td></td><td class="num"><a class="bouton-lien" href="#">Changer le prix</a></td></tr>
+      <tr><td class="n2">${code("FRN00034")} Grossiste-répartiteur Test 1</td><td><b>35,21 €</b> <span class="discret">la boîte</span></td><td class="discret">1,1737 € / gélule · tout le groupe</td><td></td><td class="num"><a class="bouton-lien" href="#">Changer le prix</a></td></tr>
+      <tr class="ref"><td>${code("PRD······")} <b>TRAMADOL BIOGARAN 50 mg, gélule</b> <span class="discret">(ajoutée pour l'exemple)</span></td><td>BIOGARAN</td>
+        <td><span class="discret">CIP</span> <span class="code-off">3400935248442</span></td><td class="num"></td><td></td></tr>
+      <tr><td class="n1">Boîte de 30 gélules ${badge("BDPM, à vérifier", "attention")}</td><td class="discret">30 gélules</td><td><span class="discret">scan</span> <span class="code-off">3400935248442</span></td><td></td><td class="num"><button class="mq-petit">＋ Prix</button></td></tr>
+      <tr><td class="n2 discret" colspan="5">aucun prix : ce produit ne peut pas encore être commandé</td></tr>`,
+    piedProduits: `<button class="mq-petit">＋ Produit</button><button class="mq-petit">15 équivalents dans la BDPM ▸</button>
+      <span class="discret">Un produit = un laboratoire ou un fabricant ; ils partagent le stock de l'article.</span>`,
+    sites: `<p class="mq-note">Utilisé par ${code("ETB001")} Clinique des Pins · ${code("ETB002")} Clinique des Chênes · ${code("ETB003")} Centre SMR des Oliviers · ${code("ETB004")} HAD de la Garrigue — aucun stock ni seuil pour l'instant.
+      <button class="mq-petit">＋ Seuil dans un magasin</button></p>`,
+  },
+  eco: {
+    liste: ["ECO000001 Détergent sols 5 L", "ECO000002 Détergent surfaces", "ECO000003 Liquide vaisselle", "ECO000004 Sacs poubelle 50 L", "ECO000005 Essuie-mains"],
+    actif: 0, type: "ocre", code: "ECO000001", titre: "Détergent sols 5 L",
+    puces: ["Économat", `${code("REF004")} ECO-GRP`, `${code("FAM0027")} Entretien des sols`],
+    actions: ["Commander", "Réceptionner", "Sortir", "Autre bon ▾"],
+    onglets: [["Article", ""], ["Produit et prix", "1"], ["Établissements et magasins", "4"]],
+    bandeau: [["Acheter", "55,94 €", "Carton de 10 unités · Fournisseur hygiène Test 3"], ["En commande", "Rien d'attendu", "pas de besoin d'après les seuils"],
+      ["En stock · Économat Clinique des Pins", "27 unités", "mini 5 · commander à 10 · maxi 40"], ["Distribué en 30 jours", "—", "d'après les sorties"]],
+    carte: [["Unité de stock", "unité"], ["Délivrance", "à l'unité"], ["Conservation", "Température ambiante"], ["Comptabilité", `<span class="discret">compte de la famille</span>`],
+      ["Traçabilité", "Lot et péremption facultatifs · pas de n° de série", "large"], ["Plusieurs produits", "Oui (réglage du type)"]],
+    produits: `
+      <tr><td>Carton de 10 unités</td><td class="discret">10 unités</td><td class="discret">aucun code-barres · <a href="#">＋ scanner</a></td><td></td><td class="num"><button class="mq-petit">＋ Prix</button></td></tr>
+      <tr><td class="n1">${code("FRN00054")} Fournisseur hygiène Test 3 ${badge("Principal")}</td><td><b>55,94 €</b> <span class="discret">le carton</span></td><td class="discret">5,594 € / unité · tout le groupe</td><td></td><td class="num"><a class="bouton-lien" href="#">Changer le prix</a></td></tr>`,
+    piedProduits: `<button class="mq-petit">＋ Conditionnement</button><button class="mq-petit">＋ Distinguer un autre produit</button>
+      <span class="discret">Un seul produit, sans fabricant précisé : le niveau « produit » n'apparaît qu'à partir du deuxième.</span>`,
+    tableau: true,
+    sites: ["ETB001|Clinique des Pins|PIN-MAG05|27|ESSAI37", "ETB002|Clinique des Chênes|CHE-MAG05|21|ESSAI85", "ETB003|Centre SMR des Oliviers|OLI-MAG05|30|ESSAI133", "ETB004|HAD de la Garrigue|GAR-MAG05|18|ESSAI181"]
+      .map((l) => { const [e, nom, m, q, lot] = l.split("|"); return `
+      <tr class="mq-etab"><td>${code(e)} ${nom} ${badge("Au livret", "gris")}</td><td class="num"><b>${q}</b></td><td></td><td></td><td></td><td class="num discret">PUMP 5,594 €</td></tr>
+      <tr><td class="n1">${code(m)} Magasin de l'économat</td><td class="num">${q}</td><td class="num">5</td><td class="num">10</td><td class="num">40</td><td class="num discret">10/01/2028 · lot ${lot}</td></tr>`; }).join(""),
+  },
+};
+
+function dessiner(nom) {
+  const x = EXEMPLES[nom];
+  document.querySelectorAll(".bouton-ex").forEach((b) => b.classList.toggle("actif", b.dataset.ex === nom));
+  document.getElementById("liste").innerHTML = x.liste.map((l, i) => `<div class="${i === x.actif ? "actif" : ""}">${l}</div>`).join("");
+  const teteSites = !x.tableau ? "" : `<tr class="discret"><td>Établissement · magasin</td><td class="num">Stock</td><td class="num">Mini</td><td class="num">Commander à</td><td class="num">Maxi</td><td class="num">Prochain à périmer</td></tr>`;
+  document.getElementById("fiche").innerHTML = `
+    <div class="mq-tete">
+      <div class="mq-l1"><span class="mq-sigle">ART</span><h1>${code(x.code, x.type)} ${x.titre}</h1>${x.puces.map((p) => `<span class="mq-puce">${p}</span>`).join("")}</div>
+      <div class="mq-l2"><nav class="mq-onglets">${x.onglets.map(([t, n]) => `<a href="#">${t}${n ? `<b>${n}</b>` : ""}</a>`).join("")}</nav>
+        <div class="mq-actions">${x.actions.map((a, i) => `<button class="${i === 0 ? "principal" : ""}">${a}</button>`).join("")}<button>Modifier</button><button title="Historique, risques par service, codes externes, dupliquer">⋯</button></div></div>
+    </div>
+    <div class="mq-bandeau">${x.bandeau.map(([t, f, d]) => `<div><span>${t}</span><b>${f}</b><small>${d}</small></div>`).join("")}</div>
+
+    <section class="mq-bloc"><header><h2>Article</h2><span class="q">ce que l'on gère</span></header>
+      <div class="mq-carte">${x.carte.map(([l, v, c]) => `<div class="${c || ""}"><label>${l}</label>${v}</div>`).join("")}</div></section>
+
+    <section class="mq-bloc"><header><h2>${x.onglets[1][0]}</h2><span class="q">quel produit, en quelles boîtes, chez qui et à quel prix</span></header>
+      <table class="mq-arbre"><tbody>${x.produits}</tbody></table>
+      <div class="mq-pied">${x.piedProduits}</div></section>
+
+    <section class="mq-bloc"><header><h2>Établissements et magasins</h2><span class="q">qui l'utilise, où il est rangé, quand le commander</span><span class="espace"></span><button class="mq-petit">＋ Établissement</button></header>
+      ${!x.tableau ? x.sites : `<table class="mq-arbre"><tbody>${teteSites}${x.sites}</tbody></table>`}</section>
+
+    <div class="mq-plus">⋯ ailleurs : historique des modifications · médicaments à risque des services · codes des sources externes</div>`;
+}
+document.querySelectorAll(".bouton-ex").forEach((b) => b.addEventListener("click", () => dessiner(b.dataset.ex)));
+dessiner("med");
+</script>
+</body>
+</html>
