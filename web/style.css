@@ -1493,3 +1493,18 @@ a.mg-tuile:hover { border-color: var(--trait-fort); }
 body.en-tunnel { --barre-h: 0px; }
 body.en-tunnel .barre, body.en-tunnel #navigation, body.en-tunnel #panneau-menu, body.en-tunnel #montrer-nav { display: none !important; }
 body.en-tunnel.mode-fiche .cadre { grid-template-columns: minmax(0, 1fr); }
+
+/* Fiche conditionnement : emboîtement du produit, codes-barres et prix côte à côte. */
+.cd-chaine { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 10px; }
+.cd-etape { display: inline-flex; align-items: center; padding: 3px 8px; border: 1px solid var(--trait); border-radius: 6px; background: var(--fond); }
+.cd-etape .fa-niv, .cd-bloc .fa-niv { display: inline-block; min-width: 22px; text-align: center; font-size: 10.5px; font-weight: 600; color: var(--fg-pale); border: 1px solid var(--trait); border-radius: 4px; padding: 0 3px; margin-right: 6px; }
+.cd-etape.cd-ici { border-color: var(--teinte); box-shadow: inset 0 0 0 1px var(--teinte); font-weight: 600; }
+.cd-etape.cd-unite { color: var(--fg-pale); border-style: dashed; }
+a.cd-etape { text-decoration: none; color: inherit; }
+a.cd-etape:hover { border-color: var(--teinte); }
+.cd-dans { color: var(--fg-pale); }
+.cd-deux { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 18px; }
+.cd-deux h3 { font-size: 13px; margin: 0 0 4px; display: flex; align-items: center; gap: 6px; }
+.cd-table { width: 100%; }
+.cd-table tr[data-lien] { cursor: pointer; }
+.cd-usages { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 10px 0 0; }

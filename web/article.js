@@ -406,3 +406,63 @@ async function dessinerEquivalents(a) {
 
 /** Pluriel d'une unité officielle (« comprimé » → « comprimés »). */
 const pluriel_ = (u) => (/[sxz]$/.test(u) ? u : `${u}s`);
+
+/** Fiche conditionnement, en une section : sa place dans l'emboîtement de son produit (les autres niveaux cliquables),
+ *  ses codes-barres et ses prix (ajoutés par-dessus), et ce qui l'utilise (commandes, mouvements, article). */
+async function sectionsConditionnement(k, blocs) {
+  const [freres, codes, prix] = await Promise.all([api(`/api/e/conditionnement?reference_id=${k.reference_id}`),
+    api(`/api/e/code_barre?conditionnement_id=${k.id}`), api(`/api/e/article_fournisseur?conditionnement_id=${k.id}`)]);
+  const u = k.unite_stock || "unité", nf2 = (v) => nf.format(Number(v));
+  const badge = (t, cls = "") => ` <span class="badge petit ${cls}">${t}</span>`;
+  const niv = (x) => `<span class="fa-niv" title="Niveau ${x.niveau} de ce produit">N${x.niveau}</span>`;
+  freres.sort((x, y) => x.niveau - y.niveau);
+  const etapes = [`<span class="cd-etape cd-unite" title="Unité de stock">${esc(u)}</span>`, ...freres.map((f) => f.id === k.id
+    ? `<span class="cd-etape cd-ici">${niv(f)}${esc(f.libelle)}</span>`
+    : `<a class="cd-etape" href="#conditionnement/${f.id}">${niv(f)}${esc(f.libelle)}</a>`)];
+  const pris = new Set(freres.map((f) => f.niveau));
+  const actions = !etat.lectureSeule && freres.length < 3
+    ? `<button type="button" class="petit" data-cd-niveau="${niveauSuivant(freres)}" title="Autre niveau de ce produit (sachet, boîte, carton…)">＋ Niveau</button>` : "";
+  const ligneCode = (c) => `<tr data-lien="code_barre/${c.id}" class="${c.actif ? "" : "inactif"}"><td><span class="code-officiel">${esc(c.valeur)}</span>${c.actif ? "" : badge("Inactif", "gris")}</td>
+      <td class="discret">${esc({ gtin: "GTIN / EAN", iud_id: "IUD-ID", autre: "Autre code" }[c.type] || c.type)}${c.origine === "bdpm" ? " · d'après la BDPM" : ""}</td></tr>`;
+  const lignePrix = (p) => {
+    const pu = p.prix_unitaire_ht === null ? null : Number(p.prix_unitaire_ht);
+    return `<tr data-lien="article_fournisseur/${p.id}" class="${p.actif ? "" : "inactif"}"><td>${avecCodes(p._l_fournisseur_id)}${p.rang === 1 && p.actif ? badge("Principal") : ""}${p.actif ? "" : badge("Inactif", "gris")}
+        ${[p.reference_fournisseur ? `réf. ${esc(p.reference_fournisseur)}` : "", p.etablissement_id ? `pour ${avecCodes(p._l_etablissement_id)}` : ""].filter(Boolean).map((t) => `<span class="discret">${t}</span>`).join(" · ")}</td>
+      <td class="num">${pu === null ? "<b>à saisir</b>" : `<b>${(pu * Number(k.quantite)).toLocaleString("fr-FR", { style: "currency", currency: "EUR" })}</b> <span class="discret">/ ${esc(k.libelle.split(" de ")[0].toLowerCase())} · ${pu.toLocaleString("fr-FR", { maximumFractionDigits: 4 })} € / ${esc(u)}</span>`}</td></tr>`;
+  };
+  // Ce qui l'utilise : nombres cliquables (la liste filtrée), et son rôle pour l'article.
+  const bloc = (cle) => blocs.find((b) => b.cle === cle) || { total: 0 };
+  const usages = [["commande_ligne.conditionnement_id", "ligne de commande", "lignes de commande"], ["mouvement.conditionnement_id", "mouvement", "mouvements"]]
+    .filter(([cle]) => bloc(cle).total).map(([cle, s, p]) => `<a class="voir-tout" href="#${cle.split(".")[0]}" data-cle="${cle}">${nf2(bloc(cle).total)} ${bloc(cle).total > 1 ? p : s}</a>`);
+  if (bloc("article.conditionnement_achat_id").total) usages.push("boîte d'achat de l'article (prix principal)");
+  if (bloc("article.conditionnement_delivrance_id").total) usages.push("délivré aux services");
+  const unCode = codes.some((c) => c.actif);
+  return `<section class="lie fa-bloc cd-bloc" id="s-emboitement" data-sommaire="Emboîtement, codes et prix" style="--teinte: ${teinte(etat.entites.conditionnement)}">
+      <header class="lie-tete"><h2>Emboîtement du produit</h2><span class="compte">chaque niveau contient celui de gauche</span><span class="espace"></span>${actions}</header>
+      <div class="lie-corps"><p class="cd-chaine">${etapes.join(' <span class="cd-dans">›</span> ')}</p>
+      <div class="cd-deux">
+        <div><h3>Code-barres <span class="discret">scanné sur ${esc(k.libelle.split(" de ")[0].toLowerCase())}</span>${etat.lectureSeule || unCode ? "" : ` <button type="button" class="petit discret" data-cd-ajouter="code_barre">＋ Code-barres</button>`}</h3>
+          ${codes.length ? `<table class="sa-table cd-table"><tbody>${codes.map(ligneCode).join("")}</tbody></table>` : `<p class="vide">Aucun : un scan de ce conditionnement ne le reconnaîtra pas.</p>`}</div>
+        <div><h3>Prix des fournisseurs${etat.lectureSeule ? "" : ` <button type="button" class="petit discret" data-cd-ajouter="article_fournisseur">＋ Prix</button>`}</h3>
+          ${prix.length ? `<table class="sa-table cd-table"><tbody>${prix.sort((x, y) => y.actif - x.actif || x.rang - y.rang).map(lignePrix).join("")}</tbody></table>` : `<p class="vide">Aucun fournisseur ne le vend.</p>`}</div>
+      </div>
+      <p class="cd-usages"><span class="discret">${usages.length ? "Utilisé : " : "Pas encore utilisé (ni commande ni mouvement)."}</span>${usages.join(" · ")}
+        <span class="espace"></span><button type="button" class="petit discret" id="voir-historique">Historique des modifications ▸</button></p></div></section>`;
+}
+
+function lierSectionsConditionnement(zone, k) {
+  for (const tr of $$("tr[data-lien]", zone)) tr.addEventListener("click", (ev) => { if (!ev.target.closest("a, button")) location.hash = `#${tr.dataset.lien}`; });
+  // Une création peut déplacer les niveaux (un sachet glissé sous la boîte) : la fiche se redessine entière.
+  const apres = (cree) => { if (cree && etat.fiche === k) pageFiche(k.id); };
+  const base = { article_id: k.article_id, reference_id: k.reference_id };
+  for (const b of $$("[data-cd-niveau]", zone)) {
+    b.addEventListener("click", async () => apres(await creerALaVolee("conditionnement", { ...base, niveau: Number(b.dataset.cdNiveau) })));
+  }
+  for (const b of $$("[data-cd-ajouter]", zone)) {
+    b.addEventListener("click", async () => {
+      const nom = b.dataset.cdAjouter, initiales = { ...base, conditionnement_id: k.id };
+      if (nom === "article_fournisseur") initiales.rang = (await api(`/api/e/article_fournisseur?article_id=${k.article_id}&rang=1&actif=true`)).length ? 2 : 1;
+      apres(await creerALaVolee(nom, initiales));
+    });
+  }
+}

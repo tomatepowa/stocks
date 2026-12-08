@@ -2833,11 +2833,14 @@ async function chargerLies(ligne) {
     return { cle: `${autre.nom}.${col}`, autre, col, titre, ...resultats[i] };
   });
   // Fiche article : prix, conditionnements, sites et magasins sont regroupés (voir article.js) ; les lots se lisent dans le stock.
-  const regroupe = (b) => e.nom === "article" && (b.autre.nom in MORCEAUX_ARTICLE || b.autre.nom === "lot");
+  // Fiche conditionnement : tout se lit dans sa section (emboîtement, codes-barres, prix, ce qui l'utilise).
+  const regroupe = (b) => (e.nom === "article" && (b.autre.nom in MORCEAUX_ARTICLE || b.autre.nom === "lot")) || e.nom === "conditionnement";
+  // Un lien calculé par la base (le conditionnement d'achat d'un article…) ne se pose pas à la main : rien à y ajouter.
+  const calcule = (b) => !!(b.autre.champs.find((c) => c.col === b.col) || {}).calcule;
   const pleins = etat.blocs.filter((b) => b.total > 0 && !regroupe(b));
-  const vides = etat.blocs.filter((b) => b.total === 0 && b.autre.mode !== "lecture" && !regroupe(b) && !["commande_ligne", "mouvement"].includes(b.autre.nom));
+  const vides = etat.blocs.filter((b) => b.total === 0 && b.autre.mode !== "lecture" && !regroupe(b) && !calcule(b) && !["commande_ligne", "mouvement"].includes(b.autre.nom));
   const idSection = (b) => `s-${b.cle.replace(/[^a-z0-9]/gi, "-")}`;
-  const groupees = e.nom === "article" ? await sectionsArticle(ligne) : "";
+  const groupees = e.nom === "article" ? await sectionsArticle(ligne) : e.nom === "conditionnement" ? await sectionsConditionnement(ligne, etat.blocs) : "";
   if (etat.fiche !== ligne) return;
 
   let html = groupees;
@@ -2854,22 +2857,30 @@ async function chargerLies(ligne) {
         <span class="espace"></span>
         ${b.lignes.length > LIGNES_VISIBLES ? `<button type="button" class="petit discret deplier">Afficher ${plus ? "les " + b.lignes.length + " premières" : "les " + b.lignes.length}</button>` : ""}
         ${plus ? `<a class="bouton petit voir-tout" href="#${b.autre.nom}" data-cle="${b.cle}">Ouvrir les ${nf.format(b.total)} dans la liste</a>` : ""}
-        ${b.autre.mode === "lecture" || b.autre.nom === "mouvement" || (e.nom === "article" && b.autre.nom === "commande_ligne") ? "" : `<a class="bouton petit" href="#${b.autre.nom}/nouveau?${b.col}=${ligne.id}">＋ Ajouter</a>`}</header>
+        ${b.autre.mode === "lecture" || b.autre.nom === "mouvement" || calcule(b) || (e.nom === "article" && b.autre.nom === "commande_ligne") ? "" : `<a class="bouton petit ajout-lie" href="#${b.autre.nom}/nouveau?${b.col}=${ligne.id}" title="S'ouvre par-dessus (Ctrl+clic : nouvel onglet)">＋ Ajouter</a>`}</header>
       <div class="lie-corps" data-cle="${b.cle}">${await tableau(b.autre, b.lignes.slice(0, LIGNES_VISIBLES), b.col)}</div></section>`;
   }
   if (e.nom === "article") {
     html += resteArticleHtml(etat.blocs.filter((b) => !regroupe(b)), ligne);
   } else if (vides.length) {
     html += `<div class="lie-vides"><span>Rien de lié pour l'instant :</span>${vides.map((b) =>
-      `<a href="#${b.autre.nom}/nouveau?${b.col}=${ligne.id}" style="--teinte: ${teinte(b.autre)}" title="Ajouter : ${esc(b.autre.libelle)}">＋ ${esc(b.titre)}</a>`).join("")}</div>`;
+      `<a class="ajout-lie" href="#${b.autre.nom}/nouveau?${b.col}=${ligne.id}" style="--teinte: ${teinte(b.autre)}" title="Ajouter : ${esc(b.autre.libelle)}">＋ ${esc(b.titre)}</a>`).join("")}</div>`;
   }
   if (e.nom !== "article") {
-    html += `<section class="lie" id="s-historique" data-sommaire="Modifications"><header class="lie-tete"><h2>Modifications</h2>
+    html += `<section class="lie" id="s-historique" data-sommaire="Modifications"${e.nom === "conditionnement" ? " hidden" : ""}><header class="lie-tete"><h2>Modifications</h2>
     <span class="compte">qui a créé ou modifié la fiche, et quoi</span></header><div class="lie-corps" id="lie-historique"><p class="vide">…</p></div></section>`;
   }
   const zone = $("#lies");
   zone.innerHTML = html;
-  if (groupees) lierSectionsArticle(zone, ligne);
+  if (groupees) (e.nom === "conditionnement" ? lierSectionsConditionnement : lierSectionsArticle)(zone, ligne);
+  // « ＋ Ajouter » d'une fiche liée : elle s'ouvre par-dessus, préremplie ; une fois créée, les sections se rechargent.
+  for (const a of $$("a.ajout-lie", zone)) {
+    a.addEventListener("click", (ev) => {
+      if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button !== 0) return;
+      ev.preventDefault();
+      ouvrirTunnel(a.getAttribute("href"), { surCreation: () => { if (etat.fiche === ligne) chargerLies(ligne); } });
+    });
+  }
   $("#voir-historique", zone)?.addEventListener("click", (ev) => {
     const h = $("#s-historique", zone);
     h.hidden = !h.hidden;
