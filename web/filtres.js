@@ -108,7 +108,7 @@ async function resoudreMorceau(e, m) {
 
 /** Pastille d'un filtre : « Laboratoire contient : zimmer ». Rien pour un filtre montré ailleurs (onglets). */
 async function libelleFiltre(e, col, v) {
-  if (col === "circuit") return null;
+  if (col === colOnglets(e)) return null;
   if (typeof FILTRES_SPECIAUX !== "undefined" && FILTRES_SPECIAUX[col]) return esc(FILTRES_SPECIAUX[col](v));
   if (col === "_fournisseur") {
     const f = (await api(`/api/e/fournisseur?${new URLSearchParams({ code: v, limit: "1" })}`).catch(() => []))[0];

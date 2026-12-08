@@ -91,6 +91,10 @@ def verifier(S, R):
     assert float(l1["recu"]) == float(l1["quantite"]) and float(l1["reste"]) == 0, l1
     assert l2["soldee"] and float(l2["recu"]) == float(l2["contenance"]) and float(l2["reste"]) == 0, l2
     assert len(d["retours"]) == 1, d["retours"]
+    # Liste des lignes de commande : reçue entière, ou soldée (« n'arrivera pas ») même si le reste à livrer vaut 0.
+    suivi = {l["id"]: l["suivi"] for l in lister("commande_ligne", commande_id=R["commande"])}
+    assert suivi == {R["l1"]: "recue", R["l2"]: "soldee"}, suivi
+    assert R["l2"] in [l["id"] for l in lister("commande_ligne", suivi="soldee")]
     assert R["commande"] not in [c["id"] for c in ok("/commandes/attendues")]
     assert appeler(f"/e/commande/{R['supprimee']}")[0] == 404, "la commande en préparation a été supprimée"
     # Stock : le lot A renvoyé, le lot B entier, le K reçu (une boîte).

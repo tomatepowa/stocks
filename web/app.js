@@ -646,6 +646,8 @@ function router(demandee = lireAdresse()) {
   // Une commande se prépare depuis les catalogues, pas sur une fiche vide.
   if (nom === "commande" && id === "nouveau") { poserAdresse(`#achats${requete ? `?${requete}` : ""}`); router(); return; }
   if (nom === "mouvement" && id) { ouvrirLigneStock(id); return; }
+  // Une ligne de commande n'a pas de fiche à elle : elle se lit dans sa commande.
+  if (nom === "commande_ligne" && id) { ouvrirLigneCommande(id); return; }
   if (!nom) { marquerMenu(null); pageAccueil(); return; }
   if (PAGES[nom]) {
     marquerMenu(nom);
@@ -683,7 +685,7 @@ const optionsFiltre = (c) => (c.genre === "booleen" ? [["true", "Oui"], ["false"
 async function filtresHtml(e, m) {
   // Les filtres les plus utiles d'abord : colonnes, rattachements, pastilles, actif.
   const principal = (c) => c.liste || (c.genre === "ref" && c.requis) || c.badge || c.col === "actif";
-  const champs = [...filtrables(e).filter(principal), ...filtrables(e).filter((c) => !principal(c))].filter((c) => c.col !== "circuit");
+  const champs = [...filtrables(e).filter(principal), ...filtrables(e).filter((c) => !principal(c))].filter((c) => c.col !== colOnglets(e));
   let html = "";
   for (const c of champs) {
     const actif = m.filtres[c.col] !== undefined;
@@ -703,7 +705,7 @@ async function filtresHtml(e, m) {
 async function dessinerPucesFiltres() {
   const e = etat.courant, m = memo(e);
   $("#puces-filtres").innerHTML = await pucesFiltresHtml(e, m);
-  const n = Object.keys(m.filtres).filter((k) => k !== "circuit").length;
+  const n = Object.keys(m.filtres).filter((k) => k !== colOnglets(e)).length;
   $("#bouton-filtres").textContent = n ? `Filtres (${n})` : "Filtres";
   $("#bouton-filtres").classList.toggle("actif", n > 0);
   for (const b of $$("#puces-filtres [data-retirer]")) {
@@ -711,13 +713,19 @@ async function dessinerPucesFiltres() {
   }
 }
 
-/** Onglets des circuits (mouvements) : approvisionnement, distribution, interne, tous. */
+/** Colonne présentée en onglets au-dessus de la liste : circuit des mouvements, suivi des lignes de commande. */
+const COL_ONGLETS = { commande_ligne: "suivi" };
+const colOnglets = (e) => COL_ONGLETS[e.nom] || "circuit";
+
+/** Onglets des circuits (mouvements : approvisionnement, distribution, interne, tous) ou du suivi
+ *  des lignes de commande (à livrer, reçues, n'arriveront pas, toutes). */
 function ongletsCircuit(e, m) {
-  const c = e.champs.find((x) => x.col === "circuit" && x.genre === "choix");
+  const col = colOnglets(e), c = e.champs.find((x) => x.col === col && x.genre === "choix");
   if (!c) return "";
-  const onglets = [...c.extra, ["", "Tous"]];
+  const choix = col === "suivi" ? c.extra.filter(([k]) => ["attendue", "recue", "soldee"].includes(k)) : c.extra;
+  const onglets = [...choix, ["", col === "suivi" ? "Toutes" : "Tous"]];
   return `<nav class="onglets-circuit" aria-label="${esc(c.libelle)}">${onglets.map(([k, lib]) =>
-    `<button type="button" data-circuit="${k}" class="${(m.filtres.circuit || "") === k ? "actif" : ""}">${esc(lib)}</button>`).join("")}
+    `<button type="button" data-circuit="${k}" class="${(m.filtres[col] || "") === k ? "actif" : ""}">${esc(lib)}</button>`).join("")}
     <span class="discret">${esc(c.aide)}</span></nav>`;
 }
 
@@ -738,7 +746,7 @@ async function pageListe() {
       ${e.nom === "stock" ? choixDuree() : ""}
       ${action ? `<a class="bouton principal" href="${action[1]}">${action[0]}</a>` : ""}
       ${e.nom === "reception" ? `<a class="bouton" href="#receptionner" title="Plusieurs produits d'un même bon de livraison">Réceptionner un colis</a>` : ""}
-      ${["reception", "bon", "mouvement"].includes(e.nom) ? "" : e.mode === "lecture" ? `<span class="compte">Calculé par la base</span>` : `<button type="button" class="${action ? "" : "principal"}" id="nouveau">Nouveau</button>`}
+      ${["reception", "bon", "mouvement", "commande_ligne"].includes(e.nom) ? "" : e.mode === "lecture" ? `<span class="compte">Calculé par la base</span>` : `<button type="button" class="${action ? "" : "principal"}" id="nouveau">Nouveau</button>`}
     </div>
     ${ongletsCircuit(e, m)}
     <div class="puces-filtres" id="puces-filtres"></div>
@@ -746,7 +754,8 @@ async function pageListe() {
     <div id="liste"></div>`;
   for (const b of $$("[data-circuit]")) {
     b.addEventListener("click", () => {
-      if (b.dataset.circuit) m.filtres.circuit = b.dataset.circuit; else delete m.filtres.circuit;
+      const col = colOnglets(e);
+      if (b.dataset.circuit) m.filtres[col] = b.dataset.circuit; else delete m.filtres[col];
       pageListe();
     });
   }
@@ -855,6 +864,7 @@ const FUSIONS = {
   reference: { designation: ["laboratoire", "reference_fabricant"], cip13: ["ucd13"] },
   article_fournisseur: { fournisseur_id: ["reference_fournisseur", "etablissement_id"] },
   article_magasin: { magasin_id: ["etablissement_id", "emplacement_principal_id"] },
+  commande_ligne: { commande_id: ["commande_statut", "livraison_prevue"], reference_id: ["conditionnement_id"] },
   commande: { fournisseur_id: ["montant"], magasin_id: ["etablissement_id"], validee_le: ["livraison_prevue"] },
   etablissement: { raison_sociale: ["commune"], entite_juridique_id: ["finess_geographique"] },
   pui: { libelle: ["pharmacien_gerant"], controle_stupefiants: ["cadre"] },
@@ -884,10 +894,27 @@ function celluleHtml(c, l) {
   if (pu) return esc(pu);
   if (EN_UNITES.includes(c.col) && l.unite_stock && l[c.col] !== null) return esc(enUnites(l[c.col], l.unite_stock));
   if (c.col === "statut" && "validee_le" in l) return avancementCommande(l);
+  if (c.col === "suivi" && "recu" in l) return suiviLigneCommande(l);
   const v = afficher(c, l[c.col], l[`_l_${c.col}`]);
   if (c.col === "code") return codeHtml(v, l.nature);
   if ((c.col === "nature" || c.col === "nature_principale") && l[c.col]) return typeProduitHtml(l[c.col]);
   return c.genre === "ref" && v ? `<span class="cell-ref" title="${esc(v)}">${avecCodes(v)}</span>` : avecCodes(v);
+}
+
+/** Où en est une ligne de commande : à livrer (tout ou le reste), reçue, ou le reste n'arrivera pas. */
+function suiviLigneCommande(l) {
+  const u = (q) => esc(enUnites(q, l.unite_stock)), recu = Number(l.recu), qte = Number(l.quantite);
+  const detail = (t) => `<span class="cell-sous">${t}</span>`;
+  switch (l.suivi) {
+    case "attendue": return recu > 0
+      ? `<b class="ac-bas">Reste ${u(l.reste)}</b>${detail(`reçu ${u(recu)} sur ${u(qte)}`)}`
+      : `<b class="ac-bas">À livrer : ${u(qte)}</b>${detail("rien de reçu")}`;
+    case "recue": return `<span class="suivi-ok">✓ Reçue</span>${detail(u(recu))}`;
+    case "soldee": return `<span class="badge petit gris">N'arrivera pas</span>${detail(`manque ${u(Math.max(qte - recu, 0))}`)}${detail(`reçu ${u(recu)} sur ${u(qte)}`)}`;
+    case "preparation": return `<span class="discret">En préparation</span>${detail(u(qte))}`;
+    case "annulee": return `<span class="discret">Annulée</span>`;
+    default: return esc(l.suivi || "");
+  }
 }
 
 async function tableau(e, lignes, sauf, tri = null, principal = false) {
@@ -1288,6 +1315,7 @@ async function pageFiche(id, valeursInitiales = {}) {
     ${["commande", "reception", "bon", "achat"].includes(e.nom) ? `<div id="bloc-${e.nom}" class="prix-connus"></div>` : ""}
     ${e.nom === "article_fournisseur" ? `<div id="prix-connus" class="prix-connus" hidden></div>` : ""}
     <form id="formulaire" class="sections feuille" novalidate style="--teinte: ${teinte(e)}">${themes}</form>
+    ${e.nom === "commande" ? `<div id="historique-commande" class="prix-connus"></div>` : ""}
     <div id="lies" class="lies"></div>`;
   suivreHauteurTete();
 

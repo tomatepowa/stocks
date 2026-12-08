@@ -629,18 +629,25 @@ pub static ENTITES: &[Entite] = &[
                     || ' – ' || (select a.code || ' ' || a.designation from article a where a.id = t.article_id)",
         champs: &[
             c("commande_id", "Commande", Ref("commande")).req().l().p(1),
+            c("commande_statut", "Avancement de la commande", Choix(&[("brouillon", "En préparation"), ("validee", "En attente de livraison"), ("partielle", "Reçue en partie"), ("terminee", "Terminée"), ("annulee", "Annulée")])).l().calc().derive("(select k.statut from commande k where k.id = t.commande_id)"),
+            c("livraison_prevue", "Livraison prévue", Date).l().calc().derive("(select k.livraison_prevue from commande k where k.id = t.commande_id)"),
+            c("suivi", "Où en est la ligne", Choix(&[("attendue", "À livrer"), ("recue", "Reçue"), ("soldee", "N'arrivera pas"), ("preparation", "En préparation"), ("annulee", "Annulée")])).l().calc()
+                .aide("À livrer : rien ou une partie seulement est arrivé. N'arrivera pas : le reste ne sera plus livré (ligne soldée).")
+                .derive("(select case when k.statut = 'brouillon' then 'preparation' when k.statut = 'annulee' then 'annulee' \
+                          when commande_recu(t.id) >= t.quantite then 'recue' when t.soldee then 'soldee' else 'attendue' end \
+                          from commande k where k.id = t.commande_id)"),
             c("article_id", "Article", Ref("article")).req().l(),
             c("reference_id", "Produit", Ref("reference")).l().aide("Produit précis commandé. Vide : celui du prix du fournisseur, sinon le produit retenu de l'article."),
             c("fournisseur_id", "Fournisseur", Ref("fournisseur")).derive("(select c.fournisseur_id from commande c where c.id = t.commande_id)"),
             c("reference_fournisseur", "Référence fournisseur", Texte),
             c("conditionnement_id", "Conditionnement", Ref("conditionnement")).l().aide("Vide : commandé en unités de stock."),
             c("nombre", "Nombre commandé", Decimal).req().l().aide("En conditionnements, ou en unités de stock si aucun n'est choisi."),
-            c("quantite", "Quantité (unité de stock)", Decimal).l().calc(),
+            c("quantite", "Quantité (unité de stock)", Decimal).calc(),
             c("unite_stock", "Unité de stock", Texte).calc().derive("(select a.unite_stock from article a where a.id = t.article_id)"),
             c("prix_unitaire", "Prix unitaire HT", Decimal).aide("Par unité de stock. Vide à la création : prix en vigueur chez le fournisseur."),
-            c("recu", "Reçu (unité de stock)", Decimal).l().derive("commande_recu(t.id)"),
-            c("reste", "Reste à livrer", Decimal).l().derive("commande_reste(t)"),
-            c("soldee", "Soldée", Booleen).l().badge("Soldée").aide("Le reste ne sera pas livré : la ligne n'est plus attendue."),
+            c("recu", "Reçu (unité de stock)", Decimal).derive("commande_recu(t.id)"),
+            c("reste", "Reste à livrer", Decimal).derive("commande_reste(t)"),
+            c("soldee", "Soldée", Booleen).aide("Le reste ne sera pas livré : la ligne n'est plus attendue."),
         ],
     },
     Entite {

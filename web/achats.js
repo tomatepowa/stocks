@@ -3,6 +3,18 @@
 // et plusieurs commandes passées d'un coup forment un achat groupé.
 "use strict";
 
+/** Une ligne de commande (#commande_ligne/ID ou adresse lisible) s'ouvre dans sa commande, mise en évidence. */
+async function ouvrirLigneCommande(cle) {
+  const adresse = etat.hash;
+  if (cle === "nouveau") { router("#achats"); return; }
+  let l;
+  try { l = await api(`/api/e/commande_ligne/${encodeURIComponent(cle)}`); }
+  catch (err) { $("#page").innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; return; }
+  if (etat.hash !== adresse) return;
+  etat.ligneCommandeVisee = l.id;
+  router(`#commande/${l.commande_id}`);
+}
+
 const euros = (n) => `${Number(n || 0).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 const dateFr = (v) => (v ? afficher({ genre: "date" }, v.slice(0, 10)) : "");
 /** Nombre saisi à la française (« 1 234,5 ») ; null si vide, NaN si illisible. */
@@ -514,7 +526,7 @@ function historiqueCommande(c) {
 
 /** Grise une fiche de document clos (zone du document, formulaire, objets liés) ; les boutons gardent leurs couleurs. */
 function marquerClos(zone, clos) {
-  for (const el of [zone, $("#formulaire"), $("#lies")]) if (el) el.classList.toggle("doc-clos", clos);
+  for (const el of [zone, $("#formulaire"), $("#historique-commande"), $("#lies")]) if (el) el.classList.toggle("doc-clos", clos);
 }
 
 /** Lignes et actions de la commande, en tête de sa fiche. */
@@ -548,7 +560,7 @@ async function dessinerCommande(id) {
       <td><a href="#article/${l.article_id}">${codeHtml(l.code)} ${esc(l.designation)}</a>${l.reference ? ` <span class="discret">réf. ${esc(l.reference)}</span>` : ""}</td>
       <td>${esc(l.conditionnement || l.unite)}</td>
       <td class="num">${prepa ? `<input type="text" inputmode="decimal" class="cd-qte" value="${unites(l, l.quantite)}" aria-label="Quantité">` : unites(l, l.quantite)}${soit(l, l.quantite)}</td>
-      ${prepa ? "" : `<td class="num">${Number(l.recu) ? `<a href="#commande_ligne/${l.id}" title="Voir les réceptions">${unites(l, l.recu)}</a>${soit(l, l.recu)}` : ""}${Number(l.renvoye_sans)
+      ${prepa ? "" : `<td class="num">${Number(l.recu) ? `${unites(l, l.recu)}${soit(l, l.recu)}` : ""}${Number(l.renvoye_sans)
           ? `<div class="ac-bas" title="Renvoyé au fournisseur sans attendre de remplacement (avoir) : la commande le compte comme reçu, mais il n'est plus en stock">dont avoir : ${esc(enUnites(l.renvoye_sans, l.unite))}</div>` : ""}</td>
         <td class="num">${l.soldee && Number(l.recu) < Number(l.quantite) ? `<span class="badge petit gris">n'arrivera pas</span><br><button type="button" class="petit" data-solder="non">Attendre de nouveau</button>`
           : Number(l.reste) ? `<b class="ac-bas">${unites(l, l.reste)}</b>${soit(l, l.reste)}${attendue ? `<button type="button" class="petit" data-solder="oui" title="Cet article n'arrivera pas">Ne plus attendre</button>` : ""}` : "✓"}</td>`}
@@ -556,7 +568,14 @@ async function dessinerCommande(id) {
         : `${l.prix_unitaire === null ? "" : euros(l.prix_unitaire * l.contenance)}${ecartRecu(l) ? `<br><span class="discret" title="Prix constaté à la réception">reçu à ${euros(l.valeur_recue * l.contenance)}</span> ${ecartRecu(l)}` : ""}`}</td>
       <td class="num">${euros(l.quantite * l.prix_unitaire)}</td>
       ${prepa ? `<td><button type="button" class="discret icone" title="Retirer de la commande">✕</button></td>` : ""}</tr>`).join("")}</tbody></table>`
-    : `<p class="vide">Commande vide.</p>`}<div id="cd-message"></div>${historiqueCommande(c)}`;
+    : `<p class="vide">Commande vide.</p>`}<div id="cd-message"></div>`;
+  // Historique sous les sections de la fiche (01, 02), pour qu'elles restent près des articles.
+  const histo = $("#historique-commande"), h = historiqueCommande(c);
+  if (histo) { histo.innerHTML = h; histo.hidden = !h; } else zone.insertAdjacentHTML("beforeend", h);
+  // Ouverte depuis la liste des lignes de commande : la ligne visée en évidence.
+  const visee = etat.ligneCommandeVisee && $(`tr[data-ligne="${etat.ligneCommandeVisee}"]`, zone);
+  etat.ligneCommandeVisee = null;
+  if (visee) { visee.classList.add("ligne-visee"); visee.scrollIntoView({ block: "center" }); }
   const faire = async (f) => {
     try { await f(); } catch (err) { $("#cd-message").innerHTML = `<span class="message erreur">${esc(err.message)}</span>`; }
   };

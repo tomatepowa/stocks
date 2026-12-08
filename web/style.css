@@ -1451,3 +1451,4 @@ a.mg-tuile:hover { border-color: var(--trait-fort); }
 .mg-emp.coffre .badge { background: var(--alerte-fond); color: var(--alerte); }
 .mg-emp.froid .badge { background: var(--accent-fond); color: var(--accent-fonce); }
 .mg-emps .bouton { margin-left: auto; }
+.suivi-ok { color: #2e7d32; font-weight: 600; }
