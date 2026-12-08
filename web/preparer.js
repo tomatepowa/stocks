@@ -54,14 +54,17 @@ async function suivreProprietaire(form) {
   if (!admis.some((e) => String(e.id) === el.value)) remplirCombo(PROPRIETAIRE[0], "", "", form);
 }
 
-/** Article à garder au froid rangé ailleurs qu'au frigo, ou l'inverse : simple alerte, la saisie reste possible. */
-async function alerteConservation(a, magasin) {
+/** Article à garder au froid rangé ailleurs qu'au frigo (ou au congélateur), ou l'inverse : simple alerte, la saisie
+ *  reste possible. Le froid est une propriété de l'emplacement d'arrivée (emplacement spécial frigo, congélateur). */
+async function alerteConservation(a, magasin, emplacement) {
   if (!magasin || parametre("alerte_conservation", "oui") !== "oui") return "";
   const m = await api(`/api/e/magasin/${magasin}`);
   if (m.type !== "pui") return "";
-  const froid = !!roleMagasin(m.role)?.refrigere;
+  const x = emplacement ? await api(`/api/e/emplacement/${emplacement}`) : null;
+  const froid = !!(typeEmplacement(x && x.type) || {}).conservation;
   const garde = { refrigere: "au réfrigérateur", congele: "congelé" }[a.conservation];
-  return garde && !froid ? `À garder ${garde} : ${m.code} n'est pas un frigo` : !garde && froid ? `À température ambiante : ${m.code} est un frigo` : "";
+  const ou = x ? x.code : m.code;
+  return garde && !froid ? `À garder ${garde} : ${ou} n'est pas un frigo` : !garde && froid ? `À température ambiante : ${ou} est un frigo` : "";
 }
 
 async function pagePreparer() {
@@ -323,7 +326,7 @@ async function chargerStockBon(form, tr) {
   if (recues) lignes = limiterAuRecu(recues, lignes);
   const autre = (l) => (form._etab && l.proprietaire_id !== form._etab ? 1 : 0);
   const rayon = form.elements.emplacement_destination_id && form.elements.emplacement_destination_id.value;
-  tr._p.froid = form._type === "transfert" ? await alerteConservation(tr._p.article, vers) : "";
+  tr._p.froid = ["transfert", "deplacement"].includes(form._type) ? await alerteConservation(tr._p.article, vers || depuis, rayon) : "";
   tr._p.stock = lignes.filter((l) => Number(l.quantite) > 0 && (form._type !== "transfert" || String(l.magasin_id) !== vers) && (!rayon || String(l.emplacement_id) !== rayon))
     .sort((a, b) => autre(a) - autre(b) || (a.peremption || "9999").localeCompare(b.peremption || "9999") || a.id - b.id);
 }

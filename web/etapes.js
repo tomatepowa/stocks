@@ -5,7 +5,7 @@
 // ------------------------------------------------------------------ Lieu de travail
 
 /** Listes ouvertes d'office sur le lieu de travail (filtre « Lieu », à retirer d'un clic). */
-const LISTES_DU_LIEU = new Set(["achat", "commande", "reception", "bon", "stock", "mouvement", "article_magasin"]);
+const LISTES_DU_LIEU = new Set(["achat", "commande", "reception", "bon", "stock", "mouvement", "article_magasin", "magasin"]);
 
 /** Lieux de travail : les magasins livrés par les fournisseurs, regroupés comme pour les commandes (réserve,
  *  frigo et coffre d'une même pharmacie font un seul lieu). `id` : magasin qui représente le lieu. */
@@ -48,7 +48,7 @@ function dessinerLieu() {
     delete etat.achats; delete etat.reception; delete etat.registre; delete etat.adminPui; delete etat.vueStock;
     // Une liste ou une commande de l'ancien lieu n'a plus de sens ici ; une fiche de référentiel, si.
     const [nom, id] = etat.hash.slice(1).split("?")[0].split("/");
-    const fiche = id && id !== "nouveau" && !LISTES_DU_LIEU.has(nom) && nom !== "receptionner";
+    const fiche = id && id !== "nouveau" && (!LISTES_DU_LIEU.has(nom) || nom === "magasin") && nom !== "receptionner";
     if (!fiche && (etat.hash.includes("?") || nom === "receptionner" || LISTES_DU_LIEU.has(nom))) {
       const but = `#${nom}`;
       if (etat.hash !== but) { location.hash = but; return; }

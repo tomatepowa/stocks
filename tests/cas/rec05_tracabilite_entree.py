@@ -19,7 +19,7 @@ def dmi(S, quantite=1, **ligne):
     prix = S["prix"]["DMI-PIN:tete_stryker:0"]
     l = {"article_id": prix["article_id"], "quantite": quantite, "prix_unitaire": float(prix["prix_unitaire_ht"]),
          "lot": f"{CODE}-L", "peremption": PEREMPTION, **ligne}
-    return {"magasin_destination_id": S["mag"]["PIN:DMI"]["id"], "fournisseur_id": prix["fournisseur_id"], "document": f"{CODE} BL",
+    return {"magasin_destination_id": S["mag"]["PIN:RES"]["id"], "fournisseur_id": prix["fournisseur_id"], "document": f"{CODE} BL",
             "lignes": [{k: v for k, v in l.items() if v is not None}]}
 
 

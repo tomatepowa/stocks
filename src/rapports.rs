@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 
@@ -161,10 +161,10 @@ pub async fn vue_stock(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur
             "select coalesce(json_agg(json_build_object(
                     'id', s.id, 'quantite', s.quantite, 'lot', s.lot, 'numero_serie', s.numero_serie, 'peremption', s.peremption,
                     'magasin_id', m.id, 'magasin', m.code, 'magasin_libelle', m.libelle, 'type', m.type, 'role', m.role,
-                    'securise', m.securise_stupefiants,
                     'etablissement_id', e.id, 'etablissement', e.code, 'etablissement_nom', coalesce(e.nom_usuel, e.raison_sociale),
                     'pui_id', p.id, 'pui', p.code, 'pui_libelle', p.libelle,
                     'emplacement_id', em.id, 'emplacement', em.code, 'emplacement_libelle', em.libelle,
+                    'emplacement_special', (select te.libelle from type_emplacement te where te.code = em.type),
                     'proprietaire_id', pe.id, 'proprietaire', pe.code, 'proprietaire_nom', coalesce(pe.nom_usuel, pe.raison_sociale),
                     'article_id', a.id, 'article', a.code, 'designation', a.designation, 'nature', a.nature, 'liste', a.liste,
                     'unite', a.unite_stock, 'pump', v.pump)
@@ -179,6 +179,47 @@ pub async fn vue_stock(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur
                left join valorisation v on v.etablissement_id = s.proprietaire_id and v.article_id = s.article_id
               where s.quantite > 0",
             &[],
+        )
+        .await?
+        .get(0);
+    Ok(json_brut(json, StatusCode::OK))
+}
+
+/// `GET /api/magasin/{id}/synthese?au=date&jusqua=date` : le magasin en bref, pour l'en-tête de sa fiche : ce qu'il
+/// contient (articles, valeur au PUMP de chaque propriétaire), lots périmés à la date `au` ou qui périment avant
+/// `jusqua`, articles sous leur stock mini, dernier mouvement, et chaque emplacement avec son type et ses articles.
+pub async fn synthese_magasin(
+    State(etat): State<Arc<Etat>>,
+    Path(id): Path<i64>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Response, Erreur> {
+    let au = texte(&params, "au").unwrap_or_default();
+    let jusqua = texte(&params, "jusqua").unwrap_or_default();
+    let c = etat.pool.get().await?;
+    let json: String = c
+        .query_one(
+            "with p as (select $1::bigint as m, coalesce(nullif($2, '')::date, current_date) as au,
+                               coalesce(nullif($3, '')::date, current_date + 90) as jusqua),
+                  s as (select s.* from stock s, p where s.magasin_id = p.m and s.quantite > 0)
+             select json_build_object(
+                 'articles', (select count(distinct article_id) from s),
+                 'valeur', (select coalesce(round(sum(s.quantite * coalesce(v.pump, 0)), 2), 0) from s
+                              left join valorisation v on v.etablissement_id = s.proprietaire_id and v.article_id = s.article_id),
+                 'perimes', (select count(*) from s, p where s.peremption < p.au),
+                 'a_perimer', (select count(*) from s, p where s.peremption >= p.au and s.peremption < p.jusqua),
+                 'seuils', (select count(*) from article_magasin am, p where am.magasin_id = p.m and am.actif),
+                 'sous_mini', (select count(*) from article_magasin am, p
+                                where am.magasin_id = p.m and am.actif and am.stock_mini is not null
+                                  and coalesce((select sum(quantite) from s where s.article_id = am.article_id), 0) < am.stock_mini),
+                 'dernier', (select max(v.le) from mouvement v, p where p.m in (v.magasin_source_id, v.magasin_destination_id)),
+                 'sans_emplacement', (select count(distinct article_id) from s where emplacement_id is null),
+                 'emplacements', (select coalesce(json_agg(json_build_object('id', e.id, 'code', e.code, 'libelle', e.libelle, 'type', e.type,
+                                      'articles', (select count(distinct article_id) from s where s.emplacement_id = e.id))
+                                      order by e.type is null, e.code), '[]')
+                                    from emplacement e, p where e.magasin_id = p.m and e.actif),
+                 'approvisionne', (select count(*) from magasin x, p where x.magasin_source_id = p.m and x.actif)
+             )::text",
+            &[&id, &au, &jusqua],
         )
         .await?
         .get(0);

@@ -46,15 +46,19 @@ Chaque cas porte son code dans tout ce qu'il crée.
   - une source dépendant d'une autre PUI ;
   - un économat qui sert un autre établissement.
 - ✅ ORG07 Rôles de magasin paramétrables :
-  - nouveau rôle « Chariot d'urgence » ;
-  - un rôle inactif est refusé ;
-  - les règles suivent les propriétés du rôle (frigo, coffre).
+  - nouveau rôle « Chariot d'urgence » : le type du magasin vient du rôle ;
+  - un rôle inactif est refusé, une armoire sans magasin amont aussi ;
+  - le type d'un rôle porté par des magasins ne change plus.
 - ✅ ORG08 Retirer un référentiel à un établissement : refusé s'il reste du stock.
 - ✅ ORG09 Service, UF ou pôle d'un autre établissement : refusé.
 - ✅ ORG10 Types de produits paramétrables :
   - nouveau type (diététique) ;
   - une traçabilité imposée est refusée tant que des articles ne la respectent pas.
 - ✅ ORG11 Carte des référentiels : produits reconnus par chaque source officielle, par référentiel articles ; établissements qui les utilisent.
+- ✅ ORG12 Emplacements spéciaux (frigo, coffre, réserve des DMI) d'un magasin :
+  - un stupéfiant reçu à la pharmacie est rangé d'office au coffre ; un magasin sans coffre ne le reçoit pas ;
+  - ranger au frigo est un déplacement (bon DEP) dans le même magasin ;
+  - liste des magasins sur le lieu de travail, synthèse de la fiche magasin.
 
 ## Articles : ART
 
@@ -137,7 +141,7 @@ Chaque cas porte son code dans tout ce qu'il crée.
   - n° de série d'un DMI, en quantité 1 ;
   - une série déjà en stock est refusée.
 - ✅ REC06 Un lot = une péremption ; le même lot chez un autre fabricant se distingue par son GTIN.
-- ✅ REC07 Article réfrigéré reçu hors du frigo : accepté ; alerte de conservation au transfert (vérifiée dans le code de l'écran, `tests/front.py`).
+- ✅ REC07 Article réfrigéré reçu hors du frigo : accepté ; alerte de conservation selon l'emplacement d'arrivée, frigo proposé à la réception (vérifiés dans le code de l'écran, `tests/front.py`).
 - ✅ REC08 Une réception ne se modifie pas ; un retour ne dépasse pas ce qui a été reçu.
 
 ## Bons : BON
@@ -182,7 +186,7 @@ Chaque cas porte son code dans tout ce qu'il crée.
 ## Inventaires : INV
 
 - ✅ INV01 Inventaire : écarts en plus et en moins, motif obligatoire (bon INV).
-- ✅ INV02 Comptage d'un magasin : lots attendus.
+- ✅ INV02 Comptage d'un magasin : lots attendus (ceux du frigo de la pharmacie compris), pas ceux d'un autre magasin.
 
 ## Paramètres : PAR
 

@@ -1,8 +1,8 @@
 """Exécute des fonctions du front (web/*.js) dans Node, contre l'API, pour vérifier ce que l'écran calcule sans
 navigateur : alertes, lots proposés… Les fonctions utilisées sont reprises telles quelles de leur fichier, et `api`,
-`etat.parametres`, `etat.roles` sont fournis comme dans la page.
+`etat.parametres`, `etat.roles`, `etat.typesEmplacement` sont fournis comme dans la page.
 
-  executer("preparer.js", "alerteConservation", article, magasin_id)
+  executer("preparer.js", "alerteConservation", article, magasin_id, emplacement_id)
   scenario("const tr = …; return repartirBon(form, tr);", [("preparer.js", "repartirBon")], prelude="const quantiteBon = …")
 """
 import json
@@ -15,7 +15,8 @@ import api
 WEB = Path(__file__).resolve().parents[1] / "web"
 
 # Fonctions d'usage courant, reprises de leur fichier.
-COMMUNES = [("parametres.js", "parametre"), ("parametres.js", "roleMagasin"), ("parametres.js", "aujourdhuiIso")]
+COMMUNES = [("parametres.js", "parametre"), ("parametres.js", "roleMagasin"), ("parametres.js", "typeEmplacement"),
+            ("parametres.js", "aujourdhuiIso")]
 
 
 def extraire(fichier, nom):
@@ -39,6 +40,7 @@ const etat = {{}};
 (async () => {{
   etat.parametres = Object.fromEntries((await api("/api/parametres")).map((p) => [p.cle, p.valeur]));
   etat.roles = await api("/api/e/role_magasin?limit=1000");
+  etat.typesEmplacement = await api("/api/e/type_emplacement?limit=1000");
   const r = await (async () => {{ {code} }})();
   process.stdout.write(JSON.stringify(r === undefined ? null : r));
 }})().catch((e) => {{ console.error(e); process.exit(1); }});

@@ -12,7 +12,7 @@ A_VOIR = ["Rappel du lot LOT03-L : tige fémorale PROTHEOS, série LOT03-S1 pos�
 def construire(S):
     prix = S["prix"]["DMI-LIT:tige_protheos:0"]
     art = prix["article_id"]
-    ok("/reception", {"magasin_destination_id": S["mag"]["NOR:DMI"]["id"], "fournisseur_id": prix["fournisseur_id"], "document": f"{CODE} BL",
+    ok("/reception", {"magasin_destination_id": S["mag"]["NOR:RES"]["id"], "fournisseur_id": prix["fournisseur_id"], "document": f"{CODE} BL",
                       "lignes": [{"article_id": art, "quantite": 1, "prix_unitaire": float(prix["prix_unitaire_ht"]), "lot": f"{CODE}-L",
                                   "numero_serie": f"{CODE}-S{i}", "peremption": PEREMPTION} for i in (1, 2)]})
     m = ok("/bon", sortie(S, art, numero_serie=f"{CODE}-S1"))[0]
@@ -21,7 +21,7 @@ def construire(S):
 
 def sortie(S, art, **ligne):
     return {"type": "sortie", "uf_id": S["uf"]["NOR:BLOC"]["id"], "sejour": f"{CODE}-SEJ-7", "prescripteur": "Dr Essai", "lignes": [
-        {"article_id": art, "quantite": 1, "magasin_source_id": S["mag"]["NOR:DMI"]["id"], "lot": f"{CODE}-L", **ligne}]}
+        {"article_id": art, "quantite": 1, "magasin_source_id": S["mag"]["NOR:RES"]["id"], "lot": f"{CODE}-L", **ligne}]}
 
 
 def verifier(S, R):

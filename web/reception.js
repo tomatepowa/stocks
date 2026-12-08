@@ -445,8 +445,8 @@ function marquerMagasinLigne(form, tr) {
 /** Choisit le magasin d'arrivée d'une ligne dont le magasin n'a pas été fixé à la main, parmi les
  *  magasins du même établissement qui peuvent recevoir l'article :
  *  1. un magasin où l'article est géré (seuils de stock), le magasin par défaut en premier ;
- *  2. un magasin dédié : coffre pour un stupéfiant, magasin dont le rôle porte le nom de la nature
- *     de l'article (réserve des DMI pour un DMI), frigo pour un produit réfrigéré ou congelé ;
+ *  2. un magasin qui a un emplacement dédié : coffre pour un stupéfiant, réserve du type de l'article
+ *     (réserve des DMI pour un DMI), frigo pour un produit réfrigéré, congélateur pour un congelé ;
  *  3. le magasin par défaut s'il peut le recevoir ; sinon le seul possible (économat…) ;
  *  sinon le magasin par défaut, et l'enregistrement dira pourquoi il refuse. */
 async function placerLigneReception(form, tr) {
@@ -455,17 +455,15 @@ async function placerLigneReception(form, tr) {
   let choix = defaut;
   if (article && defaut) {
     const etab = (await api(`/api/e/magasin/${defaut}`)).etablissement_id;
-    const [a, possibles, geres] = await Promise.all([
+    const [a, possibles, geres, emps] = await Promise.all([
       api(`/api/e/article/${article}`),
       api(`/api/e/magasin?actif=true&_reception=${article}&etablissement_id=${etab}&limit=100`),
       api(`/api/e/article_magasin?article_id=${article}&actif=true&limit=200`),
+      api(`/api/e/emplacement?actif=true&etablissement_id=${etab}&limit=2000`),
     ]);
     const ids = possibles.map((m) => String(m.id));
     const gere = geres.map((g) => String(g.magasin_id)).filter((id) => ids.includes(id));
-    const stup = ["stupefiant", "assimile_stupefiant"].includes(a.liste);
-    const froid = ["refrigere", "congele"].includes(a.conservation);
-    const dedies = possibles.filter((m) => stup ? m.securise_stupefiants : (a.nature && roleMagasin(m.role)?.nature === a.nature) || (froid && roleMagasin(m.role)?.refrigere))
-      .map((m) => String(m.id));
+    const dedies = [...new Set(emps.filter((x) => emplacementDedie(a, [x])).map((x) => String(x.magasin_id)))].filter((id) => ids.includes(id));
     choix = (gere.includes(defaut) && defaut) || gere[0]
       || (dedies.includes(defaut) && defaut) || dedies[0]
       || (ids.includes(defaut) && defaut) || (ids.length === 1 && ids[0]) || defaut;
@@ -525,9 +523,12 @@ async function preparerLigneReception(form, tr, uniteVoulue, magasinFixe = false
   tr._prix = commande ? { valeur: Number(tr._ligne.prix_unitaire), quoi: "Commandé à" }
     : t && t.prix_unitaire_ht !== null ? { valeur: Number(t.prix_unitaire_ht), quoi: "Tarif du fournisseur" } : null;
   if (auto) poserPrix(tr);
+  // Emplacement : l'habituel de l'article dans ce magasin, sinon l'emplacement spécial qui lui convient (coffre, frigo…).
   if (magasin && !$("input[name=emplacement_destination_id]", tr).value) {
     const am = (await api(`/api/e/article_magasin?article_id=${article}&magasin_id=${magasin}&limit=1`))[0];
-    if (am && am.emplacement_principal_id) remplirCombo("emplacement_destination_id", am.emplacement_principal_id, await etiquette("emplacement", am.emplacement_principal_id), tr);
+    const empl = am && am.emplacement_principal_id
+      || (emplacementDedie(a, await api(`/api/e/emplacement?actif=true&magasin_id=${magasin}&limit=500`)) || {}).id;
+    if (empl) remplirCombo("emplacement_destination_id", empl, await etiquette("emplacement", empl), tr);
   }
   totalReception(form);
 }

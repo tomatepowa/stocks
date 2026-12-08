@@ -30,5 +30,5 @@ def verifier(S, R):
     stock = {s["emplacement_id"]: float(s["quantite"]) for s in lister("stock", article_id=R["article"])}
     assert stock == {S["emp"]["PIN:RES:1"]["id"]: 18, S["emp"]["PIN:RES:3"]["id"]: 12}, stock
     refuse("ne change pas de propriétaire", "/bon", corps(S, R["article"], 1, proprietaire_destination_id=S["etab"]["NOR"]["id"]))
-    refuse("reste dans le même magasin", "/bon", corps(S, R["article"], 1, magasin_destination_id=S["mag"]["PIN:FRIGO"]["id"],
+    refuse("reste dans le même magasin", "/bon", corps(S, R["article"], 1, magasin_destination_id=S["mag"]["PIN:ECO"]["id"],
                                                      emplacement_destination_id=None))

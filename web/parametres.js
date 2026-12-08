@@ -11,21 +11,48 @@ function natureCorrespond(valeurs, code) {
     || (v === "@pharmacie" && n.circuit === "pharmacie") || (v === "@economat" && n.circuit === "economat") || v === code);
 }
 
-/** Rôle de magasin (réglé au back-office) d'après son code ; undefined si aucun. */
+/** Rôle de magasin (menu « Réglages ») d'après son code ; undefined si aucun. */
 const roleMagasin = (code) => (code ? (etat.roles || []).find((r) => r.code === code) : undefined);
 
-/** Fiche magasin : la liste des rôles ne propose que ceux qui conviennent au type choisi (et actifs),
- *  en gardant le rôle déjà porté. */
-function filtrerRoles(form) {
-  const type = form.elements.type, role = form.elements.role;
-  if (!type || !role || role.tagName !== "SELECT") return;
-  const champ = { pui: "pour_pui", service: "pour_service", economat: "pour_economat" }[type.value];
-  for (const o of role.options) {
-    if (!o.value) continue;
-    const r = roleMagasin(o.value);
-    o.hidden = o.disabled = !(r && (!champ || r[champ]) && (r.actif || o.defaultSelected));
+/** Type d'emplacement spécial (frigo, coffre…) d'après son code ; undefined pour un emplacement ordinaire. */
+const typeEmplacement = (code) => (code ? (etat.typesEmplacement || []).find((r) => r.code === code) : undefined);
+
+/** Emplacement spécial qui convient à un article parmi ceux donnés : coffre pour un stupéfiant, réserve de son type de
+ *  produit (réserve des DMI), frigo ou congélateur selon sa conservation. undefined : aucun. */
+function emplacementDedie(a, emplacements) {
+  const stup = ["stupefiant", "assimile_stupefiant"].includes(a.liste);
+  const note = (x) => {
+    const t = typeEmplacement(x.type);
+    if (!t || x.actif === false) return 0;
+    if (stup || t.securise_stupefiants) return stup && t.securise_stupefiants ? 3 : 0;
+    return a.nature && t.nature === a.nature ? 2 : a.conservation && t.conservation === a.conservation ? 1 : 0;
+  };
+  return emplacements.filter(note).sort((x, y) => note(y) - note(x) || x.id - y.id)[0];
+}
+
+/** Fiche magasin : le type suit le rôle choisi (il décide des champs montrés), et une armoire de service est toujours
+ *  approvisionnée par un autre magasin. Seuls les rôles actifs se proposent, en gardant celui déjà porté. */
+function typeDuRole(form) {
+  const role = form.elements.role;
+  if (!role) return;
+  if (role.tagName === "SELECT") {
+    for (const o of role.options) {
+      if (!o.value) continue;
+      const r = roleMagasin(o.value);
+      o.hidden = o.disabled = !(r && (r.actif || o.defaultSelected));
+    }
   }
-  if (role.selectedOptions[0]?.disabled) role.value = "";
+  const type = (roleMagasin(role.value) || {}).type || "";
+  form.dataset.type = type;
+  // Le type se lit dès le choix du rôle ; les emplacements spéciaux n'existent qu'une fois le magasin créé.
+  const champType = form.querySelector('.champ[data-col="type"] input');
+  const choixType = (etat.entites.magasin.champs.find((c) => c.col === "type") || {}).extra || [];
+  if (champType && type) champType.value = (choixType.find(([k]) => k === type) || [type, type])[1];
+  const speciaux = form.querySelector('.champ[data-col="speciaux"]');
+  if (speciaux && !(etat.fiche && etat.fiche.id)) speciaux.hidden = true;
+  const appro = form.elements.approvisionnement;
+  if (type === "service" && appro && appro.value !== "magasin") appro.value = "magasin";
+  else if (type && appro && !appro.value) appro.value = "fournisseurs";
 }
 
 const parametre = (cle, defaut = "") => ((etat.parametres || {})[cle] ?? defaut);
@@ -81,6 +108,7 @@ async function rechargerSchema() {
   for (const e of s.entites) etat.entites[e.nom] = e;
   etat.natures = s.natures;
   etat.roles = s.roles_magasin;
+  etat.typesEmplacement = s.types_emplacement;
   etat.parametres = s.parametres;
   const nom = $(".barre .sous-titre");
   if (nom) nom.textContent = parametre("nom_installation", "pharmacie et économat");

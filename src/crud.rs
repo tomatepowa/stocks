@@ -64,7 +64,6 @@ impl From<tokio_postgres::Error> for Erreur {
                 "dmi_tracabilite" => "Un DMI doit avoir le lot ou le n° de série obligatoire, à la réception et à la sortie".to_string(),
                 "liste_medicament" => "Seul un médicament peut relever des listes I et II ou des stupéfiants".to_string(),
                 "mds_tracabilite" => "Un médicament dérivé du sang doit avoir le lot obligatoire à la réception et à la sortie".to_string(),
-                "role_magasin_type" => "Cochez au moins un type de magasin pour ce rôle".to_string(),
                 "commande_ligne_nombre_check" => "Quantité commandée : un nombre supérieur à zéro".to_string(),
                 "magasin_source_soi" => "Un magasin ne s'approvisionne pas lui-même".to_string(),
                 "magasin_pui_economat" => "Un magasin d'économat ne dépend pas d'une PUI".to_string(),
@@ -116,6 +115,10 @@ pub async fn schema_json(State(etat): State<Arc<Etat>>) -> Result<Json<Value>, E
         .query_one("select coalesce(json_agg(r order by r.ordre, r.libelle), '[]')::text from role_magasin r", &[])
         .await?
         .get(0));
+    let types_emplacement = lire(c
+        .query_one("select coalesce(json_agg(r order by r.ordre, r.libelle), '[]')::text from type_emplacement r", &[])
+        .await?
+        .get(0));
     let parametres = lire(c
         .query_one("select coalesce(json_object_agg(cle, valeur), '{}')::text from parametre", &[])
         .await?
@@ -129,9 +132,13 @@ pub async fn schema_json(State(etat): State<Arc<Etat>>) -> Result<Json<Value>, E
         .as_array()
         .map(|v| v.iter().map(|r| json!([r["code"], r["libelle"]])).collect())
         .unwrap_or_default();
+    let choix_types: Vec<Value> = types_emplacement
+        .as_array()
+        .map(|v| v.iter().map(|r| json!([r["code"], r["libelle"]])).collect())
+        .unwrap_or_default();
     let mut d = schema::description();
     for e in d["entites"].as_array_mut().into_iter().flatten() {
-        let magasin = e["nom"] == "magasin";
+        let (magasin, emplacement) = (e["nom"] == "magasin", e["nom"] == "emplacement");
         for champ in e["champs"].as_array_mut().into_iter().flatten() {
             if champ["col"] == "nature" && champ["genre"] == "choix" {
                 champ["extra"] = json!(choix);
@@ -139,10 +146,14 @@ pub async fn schema_json(State(etat): State<Arc<Etat>>) -> Result<Json<Value>, E
             if magasin && champ["col"] == "role" {
                 champ["extra"] = json!(choix_roles);
             }
+            if emplacement && champ["col"] == "type" {
+                champ["extra"] = json!(choix_types);
+            }
         }
     }
     d["natures"] = natures;
     d["roles_magasin"] = roles;
+    d["types_emplacement"] = types_emplacement;
     d["parametres"] = parametres;
     Ok(Json(d))
 }
@@ -311,6 +322,11 @@ pub async fn lister(
             ("_en_stock_lieu", "article") => Some(
                 "exists (select 1 from stock s where s.article_id = t.id and s.quantite > 0
                           and s.magasin_id in (select magasins_commandes_ensemble($::text::bigint)))",
+            ),
+            // Magasins d'un lieu de travail : ceux de la pharmacie (ou de l'économat) du site, et les armoires qu'ils approvisionnent.
+            ("_lieu", "magasin") => Some(
+                "(t.id in (select magasins_commandes_ensemble($::text::bigint))
+                  or t.magasin_source_id in (select magasins_commandes_ensemble($::text::bigint)))",
             ),
             ("_lieu", "commande" | "reception" | "stock" | "article_magasin" | "achat") => {
                 Some("t.magasin_id in (select magasins_commandes_ensemble($::text::bigint))")

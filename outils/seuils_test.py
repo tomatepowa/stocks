@@ -28,12 +28,14 @@ def charger(base):
             articles = appeler(base, f"/e/article?actif=true&nature={nature}&_utilisable_par={etab['id']}")
             for a in articles[::max(1, len(articles) // PAR_NATURE)][:PAR_NATURE]:
                 magasins = appeler(base, f"/e/magasin?_reception={a['id']}&etablissement_id={etab['id']}")
-                froid = a["conservation"] in ("refrigere", "congele")
-                magasins.sort(key=lambda m: ((m["role"] == "froid") != froid, (m["role"] == "dmi") != (nature == "dmi"), m["id"]))
                 if not magasins:
                     continue
+                # Emplacement habituel : le spécial qui convient (frigo pour un produit au froid, réserve des DMI).
+                emps = appeler(base, f"/e/emplacement?actif=true&magasin_id={magasins[0]['id']}")
+                voulu = "dmi" if nature == "dmi" else "frigo" if a["conservation"] in ("refrigere", "congele") else None
+                empl = next((x["id"] for x in emps if voulu and x["type"] == voulu), None)
                 try:
-                    appeler(base, "/e/article_magasin", {"magasin_id": magasins[0]["id"], "article_id": a["id"],
+                    appeler(base, "/e/article_magasin", {"magasin_id": magasins[0]["id"], "article_id": a["id"], "emplacement_principal_id": empl,
                                                          "stock_mini": mini, "point_commande": point, "stock_maxi": maxi})
                     n += 1
                 except urllib.error.HTTPError as e:

@@ -667,43 +667,36 @@ def charger(config):
                 if typ == "soins" and j == 1:
                     e["uf_soins"].append((lib, uf))
 
-        def magasin(lib, typ, role, emplacements, uf=None, source=None):
-            m = creer("magasin", {"etablissement_id": etab["id"], "libelle": lib, "type": typ, "role": role,
+        def magasin(lib, role, emplacements, uf=None, source=None, speciaux=()):
+            m = creer("magasin", {"etablissement_id": etab["id"], "libelle": lib, "role": role,
                                   "uf_id": uf["id"] if uf else None, "magasin_source_id": source["id"] if source else None})
+            for type_, libelles in speciaux:
+                for code in libelles:
+                    creer("emplacement", {"magasin_id": m["id"], "libelle": code, "type": type_})
             for code in emplacements:
                 creer("emplacement", {"magasin_id": m["id"], "libelle": code})
             return m
 
-        # Magasins de PUI. Au siège : réserve, froid, coffre, DMI, approvisionnés par les fournisseurs.
-        # Sur les autres sites d'une PUI centrale : dépôts approvisionnés par le magasin du siège de même rôle.
+        # Magasin de PUI : au siège, la pharmacie, approvisionnée par les fournisseurs ; sur les autres sites d'une PUI
+        # centrale, un dépôt approvisionné par la pharmacie du siège. Frigo, coffre et réserve des DMI en sont des
+        # emplacements spéciaux.
+        dmi = [("dmi", [f"Rayonnage DMI {n}" for n in range(1, 11 if siege else 5)])] if "dmi" in e["refs"] else []
         if siege:
-            sieges[e["pui"]] = s = {
-                "reserve": magasin("Pharmacie, réserve principale", "pui", "reserve",
-                                   [f"Allée {a}, étagère {n}" for a in "ABCDEF" for n in range(1, 6)]),
-                "froid": magasin("Pharmacie, frigo", "pui", "froid", [f"Clayette {n}" for n in range(1, 5)]),
-                "coffre": magasin("Pharmacie, coffre des stupéfiants", "pui", "coffre_stupefiants", ["Coffre, tiroir 1", "Coffre, tiroir 2"]),
-            }
-            if "dmi" in e["refs"]:
-                s["dmi"] = magasin("Pharmacie, réserve des DMI", "pui", "dmi", [f"Rayonnage DMI {n}" for n in range(1, 11)])
-            local = s
+            local = sieges[e["pui"]] = {"reserve": magasin("Pharmacie", "reserve", [f"Allée {a}, étagère {n}" for a in "ABCDEF" for n in range(1, 6)],
+                speciaux=[("frigo", [f"Frigo, clayette {n}" for n in range(1, 5)]), ("coffre", ["Coffre, tiroir 1", "Coffre, tiroir 2"]), *dmi])}
         else:
             s = sieges[e["pui"]]
             nom = f"Dépôt de la {config['puis'][e['pui']][0]}"
-            local = {
-                "reserve": magasin(f"{nom}, réserve", "pui", "depot", [f"Allée {a}, étagère {n}" for a in "AB" for n in range(1, 6)], source=s["reserve"]),
-                "froid": magasin(f"{nom}, frigo", "pui", "froid", ["Clayette 1", "Clayette 2"], source=s["froid"]),
-                "coffre": magasin(f"{nom}, coffre des stupéfiants", "pui", "coffre_stupefiants", ["Coffre, tiroir 1"], source=s["coffre"]),
-            }
-            if "dmi" in e["refs"]:
-                local["dmi"] = magasin(f"{nom}, DMI", "pui", "dmi", [f"Rayonnage DMI {n}" for n in range(1, 5)], source=s["dmi"])
-        magasin("Magasin de l'économat", "economat", "reserve", [f"Économat, travée {n}" for n in range(1, 6)])
+            local = {"reserve": magasin(nom, "depot", [f"Allée {a}, étagère {n}" for a in "AB" for n in range(1, 6)], source=s["reserve"],
+                speciaux=[("frigo", ["Frigo, clayette 1", "Frigo, clayette 2"]), ("coffre", ["Coffre, tiroir 1"]), *dmi])}
+        magasin("Magasin de l'économat", "economat", [f"Économat, travée {n}" for n in range(1, 6)])
         for lib, uf in e["uf_soins"]:
             if e["type"] == "HAD":
-                magasin(f"Dépôt {lib}", "service", "depot_antenne", [], uf, local["reserve"])
+                magasin(f"Dépôt {lib}", "depot_antenne", [], uf, local["reserve"])
             else:
-                magasin(f"Armoire {lib}", "service", "armoire", [], uf, local["reserve"])
+                magasin(f"Armoire {lib}", "armoire", [], uf, local["reserve"])
         if e["type"] == "MCO":
-            magasin("Arsenal du bloc opératoire", "service", "arsenal", [f"Arsenal, rayon {n}" for n in range(1, 9)],
+            magasin("Arsenal du bloc opératoire", "arsenal", [f"Arsenal, rayon {n}" for n in range(1, 9)],
                     e["ufs"]["Salles d'opération"], local["reserve"])
 
         for nature in ("medicament", "dm", "dmi", "economat"):

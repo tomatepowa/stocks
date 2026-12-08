@@ -15,7 +15,7 @@ def construire(S):
     source = S["mag"]["NOR:RES"]["id"]
     urg = creer("magasin", etablissement_id=sud, libelle=f"{CODE} Dépôt des urgences", type="pui", role="depot", magasin_source_id=source)
     bloc = creer("magasin", etablissement_id=sud, libelle=f"{CODE} Dépôt du bloc", type="pui", role="depot", magasin_source_id=source,
-                 reception_directe=True)
+                 approvisionnement="les_deux")
     art = creer("article", referentiel_id=S["ref"]["MED-GRP"]["id"], nature="medicament", famille_id=S["fam"]["medicament:SOLUTES"]["id"],
                 designation=f"{CODE} Bétadine scrub flacon", unite_stock="flacon")
     m = ok("/reception", corps(S, bloc["id"], art["id"]))[0]

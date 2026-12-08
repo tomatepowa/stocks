@@ -8,7 +8,7 @@ from cas._aide import PEREMPTION, lien, page
 CODE = "STU02"
 TITRE = "Contrôle souple (Littoral) : stupéfiant hors coffre accepté avec un motif, marqué « hors règle » au registre"
 THEME = "Stupéfiants"
-A_VOIR = ["« STU02 Oxycodone 10 mg comprimé » reçue à la réserve du Nord, motif « Coffre en travaux »",
+A_VOIR = ["« STU02 Oxycodone 10 mg comprimé » rangée sur une étagère de la pharmacie du Nord, motif « Coffre en travaux »",
           "Registre de la PUI centrale du Littoral : la réception est marquée « hors règle », avec son motif"]
 
 
@@ -18,7 +18,8 @@ def construire(S):
                 lot_entree="obligatoire", peremption_entree="obligatoire", lot_sortie="obligatoire")
     corps = {"magasin_destination_id": S["mag"]["NOR:RES"]["id"], "fournisseur_id": S["four"]["grossiste"]["id"],
              "document": f"{CODE} BL 1", "lignes": [{"article_id": art["id"], "quantite": 28, "prix_unitaire": 0.4,
-                                                     "lot": f"{CODE}-A", "peremption": PEREMPTION}]}
+                                                     "lot": f"{CODE}-A", "peremption": PEREMPTION,
+                                                     "emplacement_destination_id": S["emp"]["NOR:RES:1"]["id"]}]}
     refus = refuse("indiquez un motif", "/reception", corps)
     ok("/reception", {**corps, "motif": "Coffre en travaux"})
     return {"article": art["id"], "refus": str(refus),

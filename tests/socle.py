@@ -147,36 +147,35 @@ def charger():
             S["uf"][f"{k}:{uk}"] = creer("uf", etablissement_id=e["id"], service_id=srv["id"], libelle=ulib, activite=act,
                                          centre_cout=f"{k}-{uk}")
 
-        def magasin(mk, lib, typ, role, emplacements=(), uf=None, source=None, **plus):
-            m = S["mag"][f"{k}:{mk}"] = creer("magasin", etablissement_id=e["id"], libelle=lib, type=typ, role=role,
+        def magasin(mk, lib, role, emplacements=(), uf=None, source=None, speciaux=(), **plus):
+            m = S["mag"][f"{k}:{mk}"] = creer("magasin", etablissement_id=e["id"], libelle=lib, role=role,
                                               uf_id=S["uf"][f"{k}:{uf}"]["id"] if uf else None,
                                               magasin_source_id=S["mag"][source]["id"] if source else None, **plus)
             for i, empl in enumerate(emplacements):
                 S["emp"][f"{k}:{mk}:{i + 1}"] = creer("emplacement", magasin_id=m["id"], libelle=empl)
+            # Emplacements spéciaux : clés « PIN:FRIGO », « PIN:COFFRE », « PIN:DMI ».
+            for cle, libelle, type_ in speciaux:
+                S["emp"][f"{k}:{cle}"] = creer("emplacement", magasin_id=m["id"], libelle=libelle, type=type_)
             return m
 
         siege = ETABS[k][5]
+        dmi = [("DMI", "Réserve des DMI", "dmi")] if e["_type"] == "MCO" or not siege else []
         if siege:
-            magasin("RES", "Pharmacie, réserve", "pui", "reserve", ["Allée A, étagère 1", "Allée A, étagère 2", "Allée B, étagère 1"])
-            magasin("FRIGO", "Pharmacie, frigo", "pui", "froid", ["Clayette 1", "Clayette 2"])
-            magasin("COFFRE", "Pharmacie, coffre des stupéfiants", "pui", "coffre_stupefiants", ["Tiroir 1"])
-            if e["_type"] == "MCO":
-                magasin("DMI", "Pharmacie, réserve des DMI", "pui", "dmi", ["Rayonnage 1", "Rayonnage 2"])
-        else:  # site d'une PUI centrale : dépôts approvisionnés par le siège
-            magasin("RES", "Dépôt PUI, réserve", "pui", "depot", ["Étagère 1"], source="NOR:RES")
-            magasin("FRIGO", "Dépôt PUI, frigo", "pui", "froid", [], source="NOR:FRIGO")
-            magasin("COFFRE", "Dépôt PUI, coffre des stupéfiants", "pui", "coffre_stupefiants", [], source="NOR:COFFRE")
-            magasin("DMI", "Dépôt PUI, DMI", "pui", "dmi", [], source="NOR:DMI")
-        magasin("ECO", "Magasin de l'économat", "economat", "reserve", ["Travée 1", "Travée 2"])
+            magasin("RES", "Pharmacie", "reserve", ["Allée A, étagère 1", "Allée A, étagère 2", "Allée B, étagère 1"],
+                    speciaux=[("FRIGO", "Frigo", "frigo"), ("COFFRE", "Coffre", "coffre"), *dmi])
+        else:  # site d'une PUI centrale : dépôt approvisionné par le siège
+            magasin("RES", "Dépôt PUI", "depot", ["Étagère 1"], source="NOR:RES",
+                    speciaux=[("FRIGO", "Frigo", "frigo"), ("COFFRE", "Coffre", "coffre"), *dmi])
+        magasin("ECO", "Magasin de l'économat", "economat", ["Travée 1", "Travée 2"])
         if e["_type"] == "MCO":
-            magasin("ARM-ORTHO", "Armoire chirurgie orthopédique", "service", "armoire", uf="ORTHO", source=f"{k}:RES")
-            magasin("ARM-MED", "Armoire médecine polyvalente", "service", "armoire", uf="MED", source=f"{k}:RES")
-            magasin("ARSENAL", "Arsenal du bloc opératoire", "service", "arsenal", ["Rayon 1", "Rayon 2"], uf="BLOC", source=f"{k}:RES")
+            magasin("ARM-ORTHO", "Armoire chirurgie orthopédique", "armoire", uf="ORTHO", source=f"{k}:RES")
+            magasin("ARM-MED", "Armoire médecine polyvalente", "armoire", uf="MED", source=f"{k}:RES")
+            magasin("ARSENAL", "Arsenal du bloc opératoire", "arsenal", ["Rayon 1", "Rayon 2"], uf="BLOC", source=f"{k}:RES")
         elif e["_type"] == "SMR":
-            magasin("ARM-SMR", "Armoire SMR polyvalent", "service", "armoire", uf="SMR", source=f"{k}:RES")
+            magasin("ARM-SMR", "Armoire SMR polyvalent", "armoire", uf="SMR", source=f"{k}:RES")
         else:
-            magasin("DEP-NORD", "Dépôt antenne Nord", "service", "depot_antenne", uf="NORD", source=f"{k}:RES")
-            magasin("DEP-SUD", "Dépôt antenne Sud", "service", "depot_antenne", uf="SUD", source=f"{k}:RES")
+            magasin("DEP-NORD", "Dépôt antenne Nord", "depot_antenne", uf="NORD", source=f"{k}:RES")
+            magasin("DEP-SUD", "Dépôt antenne Sud", "depot_antenne", uf="SUD", source=f"{k}:RES")
 
     # ---------------------------------------------------------------- Articles, produits, prix
     for code, (_, _, _, nature, cles) in REFERENTIELS.items():
@@ -196,13 +195,15 @@ def charger():
     # Seuils de stock dans les magasins des sièges (préparation des commandes).
     for etab in ("PIN", "NOR", "OLI", "GAR"):
         for mag, cles in SEUILS.items():
-            if f"{etab}:{mag}" not in S["mag"]:
+            if f"{etab}:{mag}" not in S["mag"] and f"{etab}:{mag}" not in S["emp"]:
                 continue
             for cle, (mini, point, maxi) in cles.items():
                 ref = "ECO-OLI" if etab == "OLI" and mag == "ECO" else ("ECO-GRP" if mag == "ECO" else "MED-GRP")
+                # Frigo et coffre : seuils de la pharmacie, avec l'emplacement spécial comme emplacement habituel.
+                empl = S["emp"].get(f"{etab}:{mag}") if mag in ("FRIGO", "COFFRE") else None
                 if f"{ref}:{cle}" in S["art"]:
-                    creer("article_magasin", magasin_id=S["mag"][f"{etab}:{mag}"]["id"], article_id=S["art"][f"{ref}:{cle}"]["id"],
-                          stock_mini=mini, point_commande=point, stock_maxi=maxi)
+                    creer("article_magasin", magasin_id=S["mag"][f"{etab}:{'RES' if empl else mag}"]["id"], article_id=S["art"][f"{ref}:{cle}"]["id"],
+                          stock_mini=mini, point_commande=point, stock_maxi=maxi, emplacement_principal_id=empl["id"] if empl else None)
     return S
 
 

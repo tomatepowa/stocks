@@ -10,7 +10,7 @@ A_VOIR = ["Tête fémorale Stryker, n° de série BON02-S1 : sortie vers le bloc
 
 def construire(S):
     prix = S["prix"]["DMI-PIN:tete_stryker:0"]
-    ok("/reception", {"magasin_destination_id": S["mag"]["PIN:DMI"]["id"], "fournisseur_id": prix["fournisseur_id"], "document": f"{CODE} BL",
+    ok("/reception", {"magasin_destination_id": S["mag"]["PIN:RES"]["id"], "fournisseur_id": prix["fournisseur_id"], "document": f"{CODE} BL",
                       "lignes": [{"article_id": prix["article_id"], "quantite": 1, "prix_unitaire": float(prix["prix_unitaire_ht"]),
                                   "lot": f"{CODE}-L", "numero_serie": f"{CODE}-S{i}", "peremption": PEREMPTION} for i in (1, 2)]})
     m = ok("/bon", corps(S, f"{CODE}-S1", sejour=f"{CODE}-SEJ-1"))[0]
@@ -20,7 +20,7 @@ def construire(S):
 def corps(S, serie, **bon):
     prix = S["prix"]["DMI-PIN:tete_stryker:0"]
     return {"type": "sortie", "uf_id": S["uf"]["PIN:BLOC"]["id"], "prescripteur": "Dr Essai", **bon, "lignes": [
-        {"article_id": prix["article_id"], "quantite": 1, "magasin_source_id": S["mag"]["PIN:DMI"]["id"], "lot": f"{CODE}-L", "numero_serie": serie}]}
+        {"article_id": prix["article_id"], "quantite": 1, "magasin_source_id": S["mag"]["PIN:RES"]["id"], "lot": f"{CODE}-L", "numero_serie": serie}]}
 
 
 def verifier(S, R):

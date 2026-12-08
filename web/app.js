@@ -405,6 +405,7 @@ async function demarrer() {
     for (const e of schema.entites) { etat.entites[e.nom] = e; etat.ordre.push(e.nom); }
     etat.natures = schema.natures;
     etat.roles = schema.roles_magasin;
+    etat.typesEmplacement = schema.types_emplacement;
     etat.parametres = schema.parametres;
     document.title = parametre("nom_installation", "Stocks pharmacie et économat");
     await Promise.all([chargerLieux(), chargerCodes()]);
@@ -849,7 +850,7 @@ const FUSIONS = {
   reception: { fournisseur_id: ["document"], magasin_id: ["etablissement_id"], le: ["montant"] },
   mouvement: { numero: ["le"], type: ["etablissement_id"], article_id: ["lot"], quantite: ["saisi_en"], magasin_source_id: ["proprietaire_id"], magasin_destination_id: ["proprietaire_destination_id"] },
   stock: { magasin_id: ["emplacement_id"], etablissement_id: ["proprietaire_id"], lot: ["numero_serie", "peremption"] },
-  magasin: { etablissement_id: ["pui_id"], type: ["role"] },
+  magasin: { libelle: ["speciaux"], etablissement_id: ["pui_id"], role: ["uf_id"], approvisionnement: ["magasin_source_id"] },
   article: { referentiel_id: ["famille_id"], designation: ["dci", "references"], nature: ["liste"] },
   reference: { designation: ["laboratoire", "reference_fabricant"], cip13: ["ucd13"] },
   article_fournisseur: { fournisseur_id: ["reference_fournisseur", "etablissement_id"] },
@@ -1803,7 +1804,7 @@ async function champHtml(c, v, nouveau) {
       ${v ? `<a class="valeur-derivee" href="#${c.extra}/${v}">${avecCodes(lib)}</a>` : `<span class="valeur-derivee vide">${nouveau ? "Déduit à l'enregistrement" : "—"}</span>`}</div>`;
   }
   if (c.calcule || c.genre === "horodatage") {
-    const texte = c.genre === "horodatage" ? afficher(c, v) : (v ?? "");
+    const texte = c.genre === "horodatage" ? afficher(c, v) : c.genre === "choix" ? ((c.extra || []).find(([k]) => k === v) || [v, v ?? ""])[1] : (v ?? "");
     input = `<input id="${id}" type="text" class="fige" readonly tabindex="-1" value="${esc(texte)}"
       placeholder="${nouveau ? "Calculé à l'enregistrement" : ""}">`;
     return `<div class="champ" data-col="${c.col}"><label for="${id}">${esc(c.libelle)}${info}</label>${input}</div>`;
@@ -1835,6 +1836,7 @@ async function champHtml(c, v, nouveau) {
 /** Montre les champs selon la valeur d'un autre champ (ex. : nature de l'article), et masque les cartes vides. */
 function appliquerConditions() {
   const form = $("#formulaire");
+  if (etat.courant.nom === "magasin") typeDuRole(form);
   for (const c of etat.courant.champs) {
     if (!c.quand) continue;
     // Pilote absent du formulaire (ex. : nature d'un article-site) : valeur notée par decorerHeritage.
@@ -1842,7 +1844,6 @@ function appliquerConditions() {
     const visible = pilote && (c.quand.col === "nature" ? natureCorrespond(c.quand.valeurs, pilote.value) : c.quand.valeurs.includes(pilote.value));
     $(`.champ[data-col="${c.col}"]`, form).hidden = !visible;
   }
-  if (etat.courant.nom === "magasin") filtrerRoles(form);
   for (const carte of $$(".carte", form)) carte.hidden = $$(".champ", carte).every((d) => d.hidden);
   for (const theme of $$(".theme", form)) theme.hidden = $$(".carte", theme).every((d) => d.hidden);
 }
@@ -2121,8 +2122,10 @@ const IDENTITE = {
   pole: ["#3949ab", "PÔLE", "Regroupement de services d'un établissement."],
   service: ["#5c6bc0", "SERV", "Service d'un établissement : soins, médico-technique, logistique, administratif."],
   uf: ["#7e57c2", "UF", "Unité fonctionnelle : maille de l'activité, des consommations et de l'analytique."],
-  magasin: ["#795548", "MAG", "Lieu de stock : réserve de pharmacie, coffre, armoire de service, économat."],
-  emplacement: ["#a1887f", "EMP", "Adresse de rangement à l'intérieur d'un magasin."],
+  magasin: ["#795548", "MAG", "Lieu de stock : réserve de pharmacie, dépôt, armoire de service, économat. Frigo et coffre en sont des emplacements."],
+  emplacement: ["#a1887f", "EMP", "Adresse de rangement à l'intérieur d'un magasin ; frigo, coffre des stupéfiants ou réserve des DMI s'il est spécial."],
+  role_magasin: ["#6d4c41", "RÔLE", "Rôle d'un magasin (réserve, dépôt, armoire de service, économat), qui dit son type."],
+  type_emplacement: ["#8d6e63", "TEMP", "Emplacement spécial (frigo, congélateur, coffre, réserve des DMI) : ses propriétés guident le rangement."],
   nature: ["#455a64", "TYPE", "Type de produit : circuit, champs, règles et valeurs proposées à ses articles."],
   magasin_partage: ["#8d6e63", "PART", "Magasin où un autre établissement garde son propre stock."],
   referentiel: ["#546e7a", "RÉF", "Catalogue d'articles, partagé par plusieurs établissements ou propre à un seul."],
@@ -2321,7 +2324,7 @@ async function afficherStructure(vue) {
   const ici = new Set(magasins.map((m) => m.id));
   const enfants = (m) => magasins.filter((x) => x.magasin_source_id === m.id);
   const magasinHtml = (m) => `<li>${lien("magasin", m, m.role ? ` <span class="badge">${esc(libelleChoix("magasin", "role", m.role))}</span>` : ""
-    + (m.securise_stupefiants ? ` <span class="badge alerte">Sécurisé stupéfiants</span>` : "")
+    + (m.speciaux ? ` <span class="discret">${esc(m.speciaux)}</span>` : "")
     + (m.magasin_source_id && !ici.has(m.magasin_source_id) ? ` <span class="discret">approvisionné par ${avecCodes(m._l_magasin_source_id)}</span>` : ""))}
     ${enfants(m).length ? `<ul>${enfants(m).map(magasinHtml).join("")}</ul>` : ""}</li>`;
   const racines = magasins.filter((m) => !m.magasin_source_id || !ici.has(m.magasin_source_id));
@@ -2334,7 +2337,7 @@ async function afficherStructure(vue) {
 
 // ------------------------------------------------------------------ Administration de la PUI
 
-/** Réglages du pharmacien gérant : contrôle des stupéfiants, magasins sécurisés, écarts à régulariser. */
+/** Réglages du pharmacien gérant : contrôle des stupéfiants, coffres, écarts à régulariser. */
 async function pageAdminPui() {
   const voulu = lireReglages("admin_pui", { pui: etat.adminPui || "" }, { pui: "" });
   etat.adminPui = voulu.pui;
@@ -2345,10 +2348,10 @@ async function pageAdminPui() {
   noterReglages("admin_pui", { pui: pui.id }, { pui: "" });
   const magasins = await api(`/api/e/magasin?pui_id=${pui.id}&limit=2000`);
   const ici = new Set(magasins.map((m) => m.id));
+  const coffres = (await api("/api/e/emplacement?limit=5000")).filter((x) => ici.has(x.magasin_id) && typeEmplacement(x.type)?.securise_stupefiants);
   const hors = (await api("/api/e/mouvement?hors_regle=true&limit=1000"))
     .filter((m) => ici.has(m.magasin_source_id) || ici.has(m.magasin_destination_id));
   const champ = (col) => etat.entites.pui.champs.find((c) => c.col === col);
-  const role = (v) => (etat.entites.magasin.champs.find((c) => c.col === "role").extra.find(([k]) => k === v) || [v, v])[1];
   $("#page").innerHTML = `
     <div class="tete-liste"><h1>Administration de la PUI</h1>
       <select id="admin-pui">${puis.map((p) => `<option value="${p.id}" ${p.id === pui.id ? "selected" : ""}>${esc(p._etiquette)}</option>`).join("")}</select>
@@ -2360,7 +2363,7 @@ async function pageAdminPui() {
         ${champ("controle_stupefiants").extra.map(([k, l]) => `<label class="choix-carte${pui.controle_stupefiants === k ? " actif" : ""}">
           <input type="radio" name="controle" value="${k}" ${pui.controle_stupefiants === k ? "checked" : ""}>
           <span><strong>${k === "strict" ? "Strict" : "Souple"}</strong><br>${esc(l.split(" : ")[1] || l)}</span></label>`).join("")}
-        <p class="texte-aide">En souple, un stupéfiant peut aller dans un magasin non sécurisé ou sortir sans séjour, à condition
+        <p class="texte-aide">En souple, un stupéfiant peut aller ailleurs qu'au coffre ou sortir sans séjour, à condition
           d'indiquer un motif : le mouvement est marqué « hors règle » et listé ci-dessous.</p></section>
       <section class="panneau-admin"><h3>PUI</h3>
         <div class="champ"><label>Pharmacien gérant</label><input type="text" id="admin-gerant" value="${esc(pui.pharmacien_gerant || "")}"></div>
@@ -2368,13 +2371,13 @@ async function pageAdminPui() {
         <div class="actions"><button type="button" class="principal" id="admin-enregistrer">Enregistrer</button>
           <a class="bouton" href="#pui/${pui.id}">Fiche complète</a><span id="admin-message"></span></div></section>
     </div>
-    <h2 class="sous-titre-page">Magasins de la PUI <span class="compte">${magasins.length}</span></h2>
-    <p class="texte-aide">Cochez les lieux fermés à clé où les stupéfiants peuvent être stockés. Un magasin dont le rôle est sécurisé d'office (coffre) l'est toujours.</p>
-    <div class="tableau"><table><thead><tr><th>Établissement</th><th>Magasin</th><th>Rôle</th><th>Sécurisé pour les stupéfiants</th></tr></thead><tbody>
-      ${magasins.map((m) => `<tr><td>${avecCodes(m._l_etablissement_id)}</td><td><a href="#magasin/${m.id}">${avecCodes(m._etiquette)}</a></td><td>${esc(role(m.role))}</td>
-        <td><label class="interrupteur"><input type="checkbox" data-securise="${m.id}" ${m.securise_stupefiants ? "checked" : ""} ${roleMagasin(m.role)?.securise_stupefiants ? "disabled" : ""}>
-        <span>${m.securise_stupefiants ? "Oui" : "Non"}</span></label></td></tr>`).join("")}
-    </tbody></table></div>
+    <h2 class="sous-titre-page">Coffres des stupéfiants <span class="compte">${coffres.length}</span></h2>
+    <p class="texte-aide">Un stupéfiant n'entre que dans un emplacement sécurisé (type « Coffre des stupéfiants ») d'un magasin de la PUI.
+      Pour en ajouter un : fiche du magasin, section « Emplacements », ＋ Ajouter, emplacement spécial « Coffre des stupéfiants ».</p>
+    ${coffres.length ? `<div class="tableau"><table><thead><tr><th>Établissement</th><th>Magasin</th><th>Emplacement</th></tr></thead><tbody>
+      ${coffres.map((x) => `<tr class="${x.actif === false ? "inactif" : ""}"><td>${avecCodes(x._l_etablissement_id)}</td><td><a href="#magasin/${x.magasin_id}">${avecCodes(x._l_magasin_id)}</a></td>
+        <td><a href="#emplacement/${x.id}">${avecCodes(`${x.code}${x.libelle ? ` – ${x.libelle}` : ""}`)}</a></td></tr>`).join("")}
+    </tbody></table></div>` : `<p class="vide">Aucun coffre : les stupéfiants ne peuvent entrer dans aucun magasin de cette PUI.</p>`}
     <h2 class="sous-titre-page">Mouvements hors règle à régulariser <span class="compte">${hors.length}</span></h2>
     <div id="admin-hors">${hors.length ? await tableau(etat.entites.mouvement, hors, null) : `<p class="vide">Aucun écart.</p>`}</div>`;
   lierLignes($("#admin-hors"), "mouvement");
@@ -2394,14 +2397,7 @@ async function pageAdminPui() {
   }
   $("#admin-enregistrer").addEventListener("click", () => enregistrer(
     { pharmacien_gerant: $("#admin-gerant").value, cadre: $("#admin-cadre").value }, "PUI enregistrée."));
-  for (const c of $$("[data-securise]")) {
-    c.addEventListener("change", async () => {
-      try {
-        await api(`/api/e/magasin/${c.dataset.securise}`, { method: "PUT", body: JSON.stringify({ securise_stupefiants: c.checked }) });
-        c.nextElementSibling.textContent = c.checked ? "Oui" : "Non";
-      } catch (err) { c.checked = !c.checked; $("#admin-message").innerHTML = `<span class="message erreur">${esc(err.message)}</span>`; }
-    });
-  }
+
 }
 
 // ------------------------------------------------------------------ Registre des stupéfiants
@@ -2714,6 +2710,53 @@ function afficherImpacts() {
 
 const LIGNES_VISIBLES = 6;  // au-delà, « Afficher les N » déplie la section
 
+/** Titres des sections liées qui se lisent mieux autrement que « Fichier (champ) ». */
+const TITRES_LIES = {
+  "magasin:mouvement.magasin_destination_id": "Entrées",
+  "magasin:mouvement.magasin_source_id": "Sorties",
+  "magasin:magasin.magasin_source_id": "Magasins qu'il approvisionne",
+  "emplacement:mouvement.emplacement_destination_id": "Entrées",
+  "emplacement:mouvement.emplacement_source_id": "Sorties",
+};
+
+/** Fiche magasin : en tête, ce qu'il contient et ce qui demande attention, d'où vient la marchandise, et ses
+ *  emplacements spéciaux (frigo, coffre…) avec le nombre d'articles rangés dans chacun. */
+async function syntheseMagasinHtml(m) {
+  const s = await api(`/api/magasin/${m.id}/synthese?au=${dateReference()}&jusqua=${limitePeremption()}`);
+  const pl = (x, un, plusieurs = `${un}s`) => `${x > 1 ? plusieurs : un}`;
+  const tuile = (valeur, quoi, lien, genre = "") => {
+    const corps = `<b>${valeur}</b><span>${quoi}</span>`;
+    return lien ? `<a class="mg-tuile ${genre}" href="${lien}">${corps}</a>` : `<div class="mg-tuile ${genre}">${corps}</div>`;
+  };
+  const stock = `#stock?magasin_id=${m.id}&_lieu=`;
+  const euros = (n) => `${Number(n || 0).toLocaleString("fr-FR", { minimumFractionDigits: 0, maximumFractionDigits: 0 })} €`;
+  const appro = { fournisseurs: "Reçoit des fournisseurs", magasin: "Approvisionné par", les_deux: "Reçoit des fournisseurs et approvisionné par" }[m.approvisionnement] || "";
+  const source = m.magasin_source_id ? ` <a href="#magasin/${m.magasin_source_id}">${avecCodes(m._l_magasin_source_id)}</a>` : "";
+  const speciaux = s.emplacements.filter((x) => x.type);
+  const ordinaires = s.emplacements.length - speciaux.length;
+  const empl = (x) => {
+    const t = typeEmplacement(x.type);
+    return `<a class="mg-emp${t && t.securise_stupefiants ? " coffre" : t && t.conservation ? " froid" : ""}" href="#emplacement/${x.id}">
+      <span class="badge">${esc(t ? t.libelle : x.type)}</span> ${codeHtml(x.code)} ${esc(x.libelle || "")}
+      <small>${x.articles ? `${nf.format(x.articles)} ${pl(x.articles, "article")}` : "vide"}</small></a>`;
+  };
+  return `<section class="lie mg-synthese" id="s-synthese" data-sommaire="En bref">
+    <div class="mg-tuiles">
+      ${tuile(nf.format(s.articles), `${pl(s.articles, "article")} en stock`, s.articles ? stock : "")}
+      ${tuile(euros(s.valeur), "valeur au PUMP")}
+      ${tuile(nf.format(s.perimes), `${pl(s.perimes, "lot périmé", "lots périmés")}`, s.perimes ? `${stock}&_peremption=perime` : "", s.perimes ? "alerte" : "")}
+      ${tuile(nf.format(s.a_perimer), `${pl(s.a_perimer, "lot")} à périmer (${moisAlerte()} mois)`, s.a_perimer ? `${stock}&_peremption=proche` : "", s.a_perimer ? "attention" : "")}
+      ${tuile(s.seuils ? nf.format(s.sous_mini) : "—", s.seuils ? `sous le stock mini (sur ${nf.format(s.seuils)} ${pl(s.seuils, "seuil")})` : "aucun seuil de stock",
+        s.seuils ? `#article_magasin?magasin_id=${m.id}&_lieu=` : "", s.sous_mini ? "attention" : "")}
+      ${tuile(s.dernier ? new Date(s.dernier).toLocaleDateString("fr-FR") : "—", "dernier mouvement")}
+    </div>
+    <p class="mg-ligne">${esc(appro)}${source}${s.approvisionne ? ` · approvisionne ${nf.format(s.approvisionne)} ${pl(s.approvisionne, "magasin")}` : ""}</p>
+    <div class="mg-emps">${speciaux.map(empl).join("")}
+      <span class="mg-ligne">${speciaux.length ? "" : "Aucun emplacement spécial (frigo, coffre…). "}${ordinaires ? `${nf.format(ordinaires)} ${pl(ordinaires, "autre emplacement", "autres emplacements")}` : ""}${s.sans_emplacement ? ` · ${nf.format(s.sans_emplacement)} ${pl(s.sans_emplacement, "article")} sans emplacement` : ""}</span>
+      ${etat.lectureSeule ? "" : `<a class="bouton petit" href="#emplacement/nouveau?magasin_id=${m.id}">＋ Emplacement</a>`}</div>
+  </section>`;
+}
+
 /** Sous la fiche, une section par fichier rattaché (ex. : articles-sites, prix, stock d'un article), avec
  *  son nombre de fiches ; les fichiers sans fiche se résument en une ligne « Ajouter » ; l'historique à la fin.
  *  Tout se lit en faisant défiler, le sommaire de l'en-tête y mène directement. */
@@ -2734,7 +2777,8 @@ async function chargerLies(ligne) {
   etat.blocs = liens.map(({ autre, col }, i) => {
     // Plusieurs liens vers cette fiche, ou lien vers le même fichier : on précise lequel.
     const precise = liens.filter((b) => b.autre === autre).length > 1 || autre === e;
-    const titre = precise ? `${autre.pluriel} (${autre.champs.find((c) => c.col === col).libelle.toLowerCase()})` : autre.pluriel;
+    const titre = TITRES_LIES[`${e.nom}:${autre.nom}.${col}`]
+      || (precise ? `${autre.pluriel} (${autre.champs.find((c) => c.col === col).libelle.toLowerCase()})` : autre.pluriel);
     return { cle: `${autre.nom}.${col}`, autre, col, titre, ...resultats[i] };
   });
   // Fiche article : prix, conditionnements, sites et magasins sont regroupés (voir article.js) ; les lots se lisent dans le stock.
@@ -2746,6 +2790,8 @@ async function chargerLies(ligne) {
   if (etat.fiche !== ligne) return;
 
   let html = groupees;
+  if (e.nom === "magasin") html += await syntheseMagasinHtml(ligne);
+  if (etat.fiche !== ligne) return;
   if (e.nom === "etablissement") {
     html += `<section class="lie" id="s-structure" data-sommaire="Structure"><header class="lie-tete">
       <h2>Structure</h2><span class="compte">pôles, services, UF et magasins</span></header><div class="lie-corps" id="lie-structure"><p class="vide">…</p></div></section>`;

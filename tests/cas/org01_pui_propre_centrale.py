@@ -23,13 +23,13 @@ def verifier(S, R):
     assert pin["etablissement_siege_id"] == S["etab"]["PIN"]["id"] and pin["cadre"] == "propre", pin
     assert {e["code"] for e in lister("etablissement", pui_id=lit["id"])} == {S["etab"]["NOR"]["code"], S["etab"]["SUD"]["code"]}
 
-    for m in ("RES", "FRIGO", "COFFRE", "DMI"):
+    for m in ("RES",):
         sud, nord = un("magasin", code=S["mag"][f"SUD:{m}"]["code"]), S["mag"][f"NOR:{m}"]
         assert sud["pui_id"] == lit["id"] and sud["magasin_source_id"] == nord["id"], sud
         # Filiations affichées dans les listes : établissement, PUI et magasin d'approvisionnement, avec leurs codes.
         assert "Clinique du Sud" in sud["_l_etablissement_id"] and "Littoral" in sud["_l_pui_id"], sud
         assert sud["_l_magasin_source_id"].startswith(nord["code"]), sud
-    for m in ("RES", "FRIGO", "COFFRE", "DMI"):
+    for m in ("RES",):
         assert lire("magasin", S["mag"][f"PIN:{m}"]["id"])["magasin_source_id"] is None
     # Armoires : de la PUI de leur établissement ; économat : d'aucune PUI.
     assert lire("magasin", S["mag"]["SUD:ARM-MED"]["id"])["pui_id"] == lit["id"]

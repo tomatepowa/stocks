@@ -24,14 +24,14 @@ begin
                 if s <= x.point and appro is null then appro := jour + (2 + random() * 8)::int; end if;
                 if appro = jour then
                     q := ceil(x.maxi - s);
-                    insert into mouvement (type, le, article_id, quantite, magasin_destination_id, fournisseur_id, prix_unitaire, lot, peremption)
-                    select 'reception', moment, x.article_id, q, x.magasin_id, frn, round(coalesce(min(prix_unitaire_ht), 1) * (1 + 0.12 * sin(extract(doy from jour) / 45) + 0.04 * random())::numeric, 4), 'ESSAI' || x.id, current_date + 400
+                    insert into mouvement (type, le, article_id, quantite, magasin_destination_id, emplacement_destination_id, fournisseur_id, prix_unitaire, lot, peremption)
+                    select 'reception', moment, x.article_id, q, x.magasin_id, x.emplacement_principal_id, frn, round(coalesce(min(prix_unitaire_ht), 1) * (1 + 0.12 * sin(extract(doy from jour) / 45) + 0.04 * random())::numeric, 4), 'ESSAI' || x.id, current_date + 400
                       from article_fournisseur where article_id = x.article_id and fournisseur_id = frn;
                     s := s + q; appro := null;
                 elsif s > 0 and random() < 0.25 then
                     q := least(s, ceil(random() * x.maxi / 8 * (1 + 0.6 * sin(extract(doy from jour) / 58))));
-                    insert into mouvement (type, le, article_id, quantite, magasin_source_id, uf_id, lot, peremption)
-                    values ('sortie', moment, x.article_id, q, x.magasin_id, uf, 'ESSAI' || x.id, current_date + 400);
+                    insert into mouvement (type, le, article_id, quantite, magasin_source_id, emplacement_source_id, uf_id, lot, peremption)
+                    values ('sortie', moment, x.article_id, q, x.magasin_id, x.emplacement_principal_id, uf, 'ESSAI' || x.id, current_date + 400);
                     s := s - q;
                 end if;
             end loop;

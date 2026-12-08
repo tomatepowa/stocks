@@ -59,7 +59,7 @@ function planNotions(zone) {
               boite("service", "Service", { sous: "Soins, médico-technique, logistique…", dedans:
                 boite("uf", "Unité fonctionnelle", { sous: "Maille des consommations et de l'activité." }) }) })
             + boite("magasin", "Magasin", { sous: "Lieu de stock de l'établissement.", dedans:
-                boite("emplacement", "Emplacement", { sous: "Case de rangement (facultatif)." }) })
+                boite("emplacement", "Emplacement", { sous: "Case de rangement (facultatif) ; spécial : frigo, congélateur, coffre des stupéfiants, réserve des DMI." }) })
             + boite("etablissement_referentiel", "Référentiels utilisés", { sous: "Un catalogue par nature d'article." }) }) })}
       </div>
       <div class="plan-colonne-notion">
@@ -67,8 +67,8 @@ function planNotions(zone) {
         ${boite("pui", "PUI", { sous: "Pharmacie à usage intérieur : un pharmacien gérant, un siège, un niveau de contrôle des stupéfiants." })}
         ${fleche("dessert un ou plusieurs <b>établissements</b> (PUI propre ou centrale)")}
         ${fleche("est responsable de leurs <b>magasins de pharmacie</b> et <b>armoires de service</b>")}
-        ${boite("magasin", "Types de magasins", { dedans:
-          `<div class="plan-ligne">${boite("magasin", "PUI", { sous: "réserve, coffre, frigo, DMI, dépôt", classe: "mini" })}
+        ${boite("magasin", "Rôles des magasins", { sous: "Le rôle (réserve, dépôt, armoire, économat…) dit le type.", dedans:
+          `<div class="plan-ligne">${boite("magasin", "PUI", { sous: "réserve, dépôt ; frigo et coffre en emplacements", classe: "mini" })}
             ${boite("magasin", "Armoire de service", { sous: "dessert une UF", classe: "mini" })}
             ${boite("magasin", "Économat", { sous: "hors PUI", classe: "mini" })}</div>` })}
         ${fleche("un magasin est <b>approvisionné par</b> un autre (même PUI, ou l'économat du site)")}
@@ -178,11 +178,14 @@ async function planEtablissement(zone) {
     const partage = partages.filter((x) => x.magasin_id === m.id);
     return boite("magasin", `${codeHtml(m.code)} ${esc(m.libelle)}`, {
       lien: `#magasin/${m.id}`, classe: `mini type-${m.type}`,
-      puces: (m.role ? puce(esc(choixLibelle("magasin", "role", m.role))) : "") + (m.securise_stupefiants ? puce("sécurisé stupéfiants", "alerte") : ""),
+      puces: (m.role ? puce(esc(choixLibelle("magasin", "role", m.role))) : ""),
       sous: [m.magasin_source_id ? `← approvisionné par <a href="#magasin/${m.magasin_source_id}">${codeHtml(decouper(m._l_magasin_source_id)[0])}</a>` : "",
         m.uf_id ? `→ dessert <a href="#uf/${m.uf_id}">${avecCodes(m._l_uf_id)}</a>` : "",
         partage.length ? `partagé avec ${partage.map((x) => codeHtml(decouper(x._l_etablissement_id)[0])).join(", ")}` : ""].filter(Boolean).join("<br>"),
-      dedans: emps.length ? `<div class="plan-emps">${emps.slice(0, 12).map((x) => boite("emplacement", `${codeHtml(x.code)} ${esc(x.libelle || "")}`, { lien: `#emplacement/${x.id}`, classe: "puce-boite" })).join("")}
+      // Emplacements spéciaux (frigo, coffre…) d'abord : ce sont eux qui guident le rangement.
+      dedans: emps.length ? `<div class="plan-emps">${[...emps].sort((a, b) => !a.type - !b.type).slice(0, 12).map((x) => boite("emplacement",
+        `${codeHtml(x.code)} ${esc(x.libelle || "")}${x.type ? ` ${puce(esc(choixLibelle("emplacement", "type", x.type)), typeEmplacement(x.type)?.securise_stupefiants ? "alerte" : "")}` : ""}`,
+        { lien: `#emplacement/${x.id}`, classe: "puce-boite" })).join("")}
         ${emps.length > 12 ? `<a class="plan-puce" href="#magasin/${m.id}">+ ${emps.length - 12}</a>` : ""}</div>` : "",
     });
   };
@@ -239,14 +242,14 @@ async function planCircuit(zone) {
   const noeud = (id, contenu, lien, style = "") => `<a class="plan-noeud" data-noeud="${id}" href="${lien}" style="${style}">${contenu}</a>`;
   const magNoeud = (m) => noeud(`m${m.id}`, `${codeHtml(m.code)}
     <span class="plan-noeud-libelle" title="${esc(m.libelle)}">${esc(m.type === "service" || !m.role ? m.libelle.replace(/^Armoire\s+/i, "") : choixLibelle("magasin", "role", m.role))}</span>
-    ${m.securise_stupefiants ? `<span class="plan-cadenas" title="Sécurisé pour les stupéfiants">stup.</span>` : ""}
-    ${m.reception_directe && m.magasin_source_id ? `<span class="plan-direct" title="Reçoit aussi directement des fournisseurs">+ fournisseurs</span>` : ""}
+    ${m.speciaux ? `<span class="plan-cadenas" title="Emplacements spéciaux : ${esc(m.speciaux)}">${esc(m.speciaux.toLowerCase())}</span>` : ""}
+    ${m.approvisionnement === "les_deux" ? `<span class="plan-direct" title="Reçoit aussi directement des fournisseurs">+ fournisseurs</span>` : ""}
     ${m.uf_id ? `<span class="plan-vers-uf" title="${esc(m._l_uf_id)}">→ ${codeHtml(decouper(m._l_uf_id)[0] || m._l_uf_id)}</span>` : ""}`,
     `#magasin/${m.id}`, `--teinte: ${m.type === "service" ? teinte(fichier("uf")) : teinte(fichier("magasin"))}`);
   const liens = [];
   for (const m of magasins) {
     liens.push(profondeur.get(m.id) === 0 ? ["frn", `m${m.id}`] : [`m${m.magasin_source_id}`, `m${m.id}`]);
-    if (profondeur.get(m.id) > 0 && m.reception_directe) liens.push(["frn", `m${m.id}`, "direct"]);
+    if (profondeur.get(m.id) > 0 && m.approvisionnement === "les_deux") liens.push(["frn", `m${m.id}`, "direct"]);
   }
   const titres = ["Fournisseurs"];
   for (let d = 0; d <= max; d++) titres.push(d === 0 ? "Réception (tête de chaîne)" : d === 1 ? "Dépôts" : `Dépôts, niveau ${d}`);

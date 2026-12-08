@@ -15,9 +15,9 @@ def construire(S):
     art = creer("article", referentiel_id=S["ref"]["MED-GRP"]["id"], nature="medicament", famille_id=S["fam"]["medicament:ANESTH"]["id"],
                 designation=f"{CODE} Midazolam 5 mg/mL ampoule", unite_stock="ampoule", liste="assimile_stupefiant",
                 lot_entree="obligatoire", peremption_entree="obligatoire", lot_sortie="obligatoire")
-    recevoir(S, "PIN:COFFRE", art["id"], 50, S["four"]["grossiste"]["id"], 0.6, f"{CODE} BL 1", lot=f"{CODE}-A", peremption=PEREMPTION)
+    recevoir(S, "PIN:RES", art["id"], 50, S["four"]["grossiste"]["id"], 0.6, f"{CODE} BL 1", lot=f"{CODE}-A", peremption=PEREMPTION)
     ok("/bon", {"type": "sortie", "uf_id": S["uf"]["PIN:MED"]["id"], "sejour": "IPP-TEST-003", "prescripteur": "Dr Test", "lignes": [
-        {"article_id": art["id"], "quantite": 10, "magasin_source_id": S["mag"]["PIN:COFFRE"]["id"], "lot": f"{CODE}-A",
+        {"article_id": art["id"], "quantite": 10, "magasin_source_id": S["mag"]["PIN:RES"]["id"], "emplacement_source_id": S["emp"]["PIN:COFFRE"]["id"], "lot": f"{CODE}-A",
          "peremption": PEREMPTION}]})
     return {"article": art["id"], "_liens": [lien("article", lire("article", art["id"])), page("#registre", "Registre des stupéfiants")]}
 

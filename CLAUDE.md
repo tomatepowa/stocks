@@ -172,7 +172,7 @@ référentiels officiels dans [README.md](README.md).
   Retour au fournisseur : réduction d'achat, au prix de la réception renvoyée, PUMP recalculé sans elle (sans
   réception désignée : au PUMP, inchangé).
 - **Organisation** : entité juridique → établissement → pôle (facultatif) → service → UF ; PUI (une par
-  établissement ou centrale pour plusieurs) → magasins → emplacements (facultatifs). Un article
+  établissement ou centrale pour plusieurs) → magasins → emplacements (facultatifs ; spéciaux : frigo, coffre…). Un article
   (référentiel partagé ou propre à un établissement) se décline en article-site, qui ne porte que livret, code et libellé
   locaux : traçabilité, conditionnements, famille et compte valent pour tout le groupe (un site qui gère autrement a son
   propre article). Compte comptable : article, sinon famille, transcodé par entité juridique (`compte_entite`,
@@ -181,8 +181,13 @@ référentiels officiels dans [README.md](README.md).
 - **Types de produits** (médicament, DM, DMI, économat…) : table `nature`, paramétrable dans le
   menu « Réglages », jamais codés en dur. Côté schéma, les conditions passent par `@medicament`, `@dm`,
   `@pharmacie`. Tout réglage global va dans les paramètres généraux (table `parametre`) ; le reste se règle fiche par fiche, sans page « back-office » qui rassemblerait tout.
-- **Rôles des magasins** (réserve, coffre, frigo…) : table `role_magasin`, paramétrable, rôle facultatif.
-  Les règles suivent ses propriétés (`refrigere`, `securise_stupefiants`, `nature`), jamais un code de rôle.
+- **Rôles des magasins** (réserve de pharmacie, dépôt, armoire de service, économat…) : table `role_magasin`, paramétrable,
+  rôle obligatoire ; son `type` donne celui du magasin (un seul choix à faire). Approvisionnement en un champ
+  (`approvisionnement` : fournisseurs, un autre magasin, les deux ; `reception_directe` en est déduit).
+- **Emplacements spéciaux** (frigo, congélateur, coffre des stupéfiants, réserve des DMI) : ce sont des emplacements d'un
+  magasin, plus des magasins (table `type_emplacement`, paramétrable, `emplacement.type`). Les règles suivent leurs propriétés
+  (`conservation`, `securise_stupefiants`, `nature`), jamais un code. Un stupéfiant n'entre que dans un emplacement sécurisé
+  (sans emplacement précisé : le coffre du magasin s'il n'en a qu'un) ; ranger au frigo de la pharmacie est un déplacement.
 - **Stupéfiants** : contrôle strict ou souple selon la PUI. Un assouplissement est **tracé** (motif,
   marque « hors règle », visible au registre), jamais obtenu en falsifiant un mouvement. Refuser toute
   demande qui reviendrait à fausser le registre.

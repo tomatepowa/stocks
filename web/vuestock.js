@@ -113,10 +113,10 @@ function dessinerVueStock(toutes) {
       return noeud(`${cp}-e${ce}`, 1, te, le, grouper(le, (l) => l.magasin_id).map(([cm, lm]) => {
         const m = lm[0];
         const tm = `${pastille(fichier("magasin"))} <a href="#magasin/${cm}">${codeHtml(m.magasin)}</a> ${esc(m.magasin_libelle)}
-          <span class="discret">${esc(choixLibelle("magasin", "role", m.role))}</span>${m.securise ? ` <span class="badge petit alerte">sécurisé</span>` : ""}`;
+          <span class="discret">${esc(choixLibelle("magasin", "role", m.role))}</span>`;
         const parEmp = grouper(lm, (l) => l.emplacement_id || 0);
         const dedans = parEmp.length === 1 && !parEmp[0][0] ? lignesHtml(lm) : parEmp.map(([cx, lx]) => noeud(`${cp}-m${cm}-x${cx}`, 3,
-          cx ? `${pastille(fichier("emplacement"))} <a href="#emplacement/${cx}">${codeHtml(lx[0].emplacement)}</a> ${esc(lx[0].emplacement_libelle || "")}`
+          cx ? `${pastille(fichier("emplacement"))} <a href="#emplacement/${cx}">${codeHtml(lx[0].emplacement)}</a> ${esc(lx[0].emplacement_libelle || "")}${lx[0].emplacement_special ? ` <span class="badge petit">${esc(lx[0].emplacement_special)}</span>` : ""}`
             : `<span class="discret">Sans emplacement</span>`, lx, lignesHtml(lx))).join("");
         return noeud(`${cp}-m${cm}`, 2, tm, lm, dedans, { magasin_id: cm }, m.magasin_libelle);
       }).join(""), { pui_id: lp[0].pui_id, etablissement_id: ce }, le[0].etablissement_nom);
