@@ -350,7 +350,7 @@ async function ajouterLigneReception(form, init = {}) {
     <td><input type="text" name="lot" placeholder="Lot" value="${esc(init.lot || "")}"><datalist></datalist></td>
     <td><input type="date" name="peremption" title="Péremption" value="${esc(init.peremption || "")}"></td>
     <td><input type="text" name="numero_serie" placeholder="N° de série" value="${esc(init.serie || "")}"></td>
-    <td><input type="number" name="prix" min="0" step="any" placeholder="Prix HT €"><div class="rc-delta"></div></td>
+    <td class="rc-prix"><span class="rc-saisie"><input type="number" name="prix" min="0" step="any" placeholder="Prix HT €"><span class="rc-par"></span></span><div class="rc-delta"></div></td>
     <td class="rc-emplacement"><div class="rc-magasin">${await comboHtml("ligne_magasin_id", "magasin", form.elements.magasin_destination_id.value, { placeholder: "Magasin…" })}</div>
       ${await comboHtml("emplacement_destination_id", "emplacement", "", { placeholder: "Emplacement…" })}</td>
     <td class="num rc-montant"></td>
@@ -428,6 +428,17 @@ async function ajouterLigneReception(form, init = {}) {
   return tr;
 }
 
+/** Formes de conditionnement (boîte, carton…), lues une fois : leur nom accompagne le prix. */
+let formesLues = null;
+const formesConditionnement = async () => (formesLues ||= new Map((await api("/api/e/forme_conditionnement?limit=500")).map((f) => [f.id, f])));
+
+/** Ce dont la ligne donne le prix : « boîte » (forme du conditionnement choisi), sinon l'unité de stock. */
+function parQuoi(tr) {
+  const o = $("[name=unite]", tr).selectedOptions[0];
+  const mot = o && o.value !== "stock" ? o.dataset.forme || o.textContent : tr.dataset.us || "";
+  return mot && mot.charAt(0).toLocaleLowerCase("fr") + mot.slice(1);
+}
+
 /** Unités de stock dans l'unité choisie d'une ligne (1 pour l'unité de stock). */
 const contenuUnite = (select) => Number(select.selectedOptions[0] ? select.selectedOptions[0].dataset.q || 1 : 1);
 
@@ -487,9 +498,9 @@ async function preparerLigneReception(form, tr, uniteVoulue, magasinFixe = false
   const etab = magasin ? (await api(`/api/e/magasin/${magasin}`)).etablissement_id : null;
   // Conditionnements des produits de l'article.
   const fournisseur = form.elements.fournisseur_id.value;
-  const [a, lots, conds, tarifs] = await Promise.all([articleDuSite(article, etab), api(`/api/e/lot?article_id=${article}&limit=500`),
+  const [a, lots, conds, tarifs, formes] = await Promise.all([articleDuSite(article, etab), api(`/api/e/lot?article_id=${article}&limit=500`),
     api(`/api/e/conditionnement?article_id=${article}&limit=50`),
-    api(`/api/e/article_fournisseur?article_id=${article}&actif=true&limit=50${fournisseur ? `&fournisseur_id=${fournisseur}` : "&rang=1"}`)]);
+    api(`/api/e/article_fournisseur?article_id=${article}&actif=true&limit=50${fournisseur ? `&fournisseur_id=${fournisseur}` : "&rang=1"}`), formesConditionnement()]);
   // Prix : celui du fournisseur du colis, sinon du fournisseur principal (qui devient celui du colis).
   const jour = aujourdhuiIso();
   const t = tarifs.filter((x) => (!etab || !x.etablissement_id || x.etablissement_id === etab) && (x.date_debut || "") <= jour && (x.date_fin || "9999") >= jour)
@@ -498,7 +509,7 @@ async function preparerLigneReception(form, tr, uniteVoulue, magasinFixe = false
   const utiles = [...conds].sort((x, y) => Number(y.quantite) - Number(x.quantite));
   // Unité de stock à part, en tête ; puis les conditionnements.
   unite.innerHTML = `<optgroup label="Unité de stock"><option value="stock" data-q="1">${esc(us)}</option></optgroup>`
-    + (utiles.length ? `<optgroup label="Conditionnements">${utiles.map((k) => `<option value="${k.id}" data-q="${k.quantite}">${esc(k.libelle)} (× ${nf.format(Number(k.quantite))} ${esc(us)})</option>`).join("")}</optgroup>` : "");
+    + (utiles.length ? `<optgroup label="Conditionnements">${utiles.map((k) => `<option value="${k.id}" data-q="${k.quantite}" data-forme="${esc((formes.get(k.forme_id) || {}).libelle || "")}">${esc(k.libelle)} (× ${nf.format(Number(k.quantite))} ${esc(us)})</option>`).join("")}</optgroup>` : "");
   const possible = (v) => v && [...unite.options].some((o) => o.value === String(v));
   const defaut = [uniteVoulue, t && t.conditionnement_id, a.conditionnement_achat_id].find(possible);
   unite.value = defaut ? String(defaut) : "stock";
@@ -544,7 +555,11 @@ function totalReception(form) {
     // Écart avec le prix de la commande ou le tarif.
     const prix = $("[name=prix]", tr), coef = uniteLigne(tr);
     const ecart = ecartPrix(prix.value === "" ? null : Number(prix.value), tr._prix ? +(tr._prix.valeur * coef).toFixed(4) : null, coef, tr._prix ? tr._prix.quoi : "");
-    $(".rc-delta", tr).innerHTML = ecart;
+    // Prix au conditionnement : la forme à côté, et le prix à l'unité de stock rappelé dessous.
+    const par = parQuoi(tr);
+    $(".rc-par", tr).textContent = par ? `/ ${par}` : "";
+    const aLUnite = coef > 1 && prix.value !== "" ? `<div class="soit">${prixFin(Number(prix.value) / coef)} / ${esc(tr.dataset.us)}</div>` : "";
+    $(".rc-delta", tr).innerHTML = ecart || aLUnite;
     prix.classList.toggle("rc-ecart", !!ecart);
     if (!ligneVide(tr)) n++;
   }

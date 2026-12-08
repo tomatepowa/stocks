@@ -726,7 +726,11 @@ table.registre td.ecart { color: var(--alerte); font-weight: 700; }
 .rc-lignes .rc-qte { min-width: 110px; }
 .rc-lignes .rc-qte input { width: 70px; margin-bottom: 3px; }
 .rc-lignes input[name=lot], .rc-lignes input[name=numero_serie] { min-width: 70px; }
-.rc-lignes input[name=prix] { min-width: 64px; }
+.rc-lignes input[name=prix] { min-width: 64px; width: 76px; }
+/* Prix au conditionnement : « / boîte » à côté, le prix à l'unité de stock dessous. */
+.rc-lignes .rc-saisie { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+.rc-lignes .rc-par { font-size: 12px; font-weight: 600; color: #2b5d8f; }
+.rc-lignes .rc-par:empty { display: none; }
 .rc-lignes input[readonly] { background: var(--fond-doux); }
 .rc-lignes tfoot td { background: var(--fond-doux); }
 .rc-lignes tr.rc-erreur td { background: #fdecea; }
