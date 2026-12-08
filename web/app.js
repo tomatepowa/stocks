@@ -1318,7 +1318,7 @@ async function pageFiche(id, valeursInitiales = {}) {
              <button type="button" id="annuler" hidden>Annuler</button>`}
              <button type="submit" form="formulaire" class="principal" id="enregistrer" title="Enregistrer (Ctrl+S)"${nouveau ? "" : " hidden"}>Enregistrer</button>`}
         ${nouveau || etat.lectureSeule ? "" : `<details class="plus-actions"><summary title="Autres actions">⋯</summary>
-          <div class="menu-actions"><button type="button" class="danger" id="supprimer">Supprimer la fiche…</button></div></details>`}
+          <div class="menu-actions">${e.nom === "article_fournisseur" ? `<button type="button" id="voir-historique">Historique des modifications ▸</button>` : ""}<button type="button" class="danger" id="supprimer">Supprimer la fiche…</button></div></details>`}
         </div>
       </div>
       <div class="tete-infos"><div class="resume-stock" id="resume-stock" hidden></div></div>
@@ -2074,20 +2074,25 @@ async function afficherPrixConnus() {
     alertes.push(`Enregistrer en rang 1 fera passer le principal actuel, ${avecCodes(nom(principal))} (${prix(principal.prix_unitaire_ht)}), au rang 2.`);
   }
 
-  const actifs = autres.filter((l) => l.actif && l.prix_unitaire_ht !== null);
+  // En lecture, la fiche se résume à son en-tête : le tableau montre tous les prix de l'article, celui-ci en évidence.
+  const lecture = !!etat.fiche && form.classList.contains("lecture");
+  const montres = lecture ? lignes : autres;
+  const actifs = montres.filter((l) => l.actif && l.prix_unitaire_ht !== null);
   const moinsCher = actifs.reduce((m, l) => (m === null || Number(l.prix_unitaire_ht) < Number(m.prix_unitaire_ht) ? l : m), null);
+  const ici = (l) => etat.fiche && l.id === etat.fiche.id;
+  const avecRef = montres.some((l) => l.reference_fournisseur), avecDates = montres.some((l) => l.date_debut || l.date_fin);
   zone.hidden = false;
   zone.innerHTML = `
-    <div class="prix-connus-tete"><strong>Prix déjà connus pour cet article</strong>
-      <span class="compte">${autres.length ? `${autres.length} prix${moinsCher ? ` · le moins cher : ${avecCodes(nom(moinsCher))}, ${prix(moinsCher.prix_unitaire_ht)}` : ""}` : "aucun autre prix"}</span></div>
-    ${alertes.map((a) => `<div class="message attention">${a}</div>`).join("")}
-    ${autres.length ? `<table><thead><tr><th>Fournisseur</th><th>Portée</th><th>Réf. fournisseur</th><th>Rang</th><th class="num">Prix HT</th><th class="num">Par conditionnement</th><th class="num">TVA</th><th>Validité</th></tr></thead><tbody>
-      ${autres.sort((a, b) => a.rang - b.rang || Number(a.prix_unitaire_ht) - Number(b.prix_unitaire_ht)).map((l) => `
-        <tr data-id="${l.id}" class="${l.actif ? "" : "inactif"}${memePortee(l) ? " meme-portee" : ""}">
-          <td>${avecCodes(nom(l))}</td><td>${avecCodes(lieu(l))}</td><td>${esc(l.reference_fournisseur || "")}</td>
+    <div class="prix-connus-tete"><strong>${lecture ? "Prix de cet article chez ses fournisseurs" : "Prix déjà connus pour cet article"}</strong>
+      <span class="compte">${montres.length ? `${montres.length} prix${moinsCher ? ` · le moins cher : ${avecCodes(nom(moinsCher))}, ${prix(moinsCher.prix_unitaire_ht)}` : ""}` : "aucun autre prix"}</span></div>
+    ${lecture ? "" : alertes.map((a) => `<div class="message attention">${a}</div>`).join("")}
+    ${montres.length ? `<table><thead><tr><th>Fournisseur</th><th>Portée</th>${avecRef ? "<th>Réf. fournisseur</th>" : ""}<th>Rang</th><th class="num">Prix HT</th><th class="num">Par conditionnement</th><th class="num">TVA</th>${avecDates ? "<th>Validité</th>" : ""}</tr></thead><tbody>
+      ${montres.sort((a, b) => a.rang - b.rang || Number(a.prix_unitaire_ht) - Number(b.prix_unitaire_ht)).map((l) => `
+        <tr data-id="${l.id}" class="${l.actif ? "" : "inactif"}${ici(l) ? " ici" : !lecture && memePortee(l) ? " meme-portee" : ""}"${ici(l) ? ` title="Le prix de cette fiche"` : ""}>
+          <td>${avecCodes(nom(l))}${ici(l) ? ` <span class="badge petit">cette fiche</span>` : ""}${l === moinsCher && actifs.length > 1 ? ` <span class="badge petit ok">le moins cher</span>` : ""}</td><td>${avecCodes(lieu(l))}</td>${avecRef ? `<td>${esc(l.reference_fournisseur || "")}</td>` : ""}
           <td>${l.rang === 1 ? "Principal" : l.rang}${l.actif ? "" : " (inactif)"}</td>
           <td class="num">${prix(l.prix_unitaire_ht)}</td><td class="num">${esc(l.prix_conditionnement || "")}</td><td class="num">${l.taux_tva === null ? "" : `${nf.format(Number(l.taux_tva))} %`}</td>
-          <td>${[l.date_debut, l.date_fin].some((d) => d) ? `${l.date_debut ? afficher({ genre: "date" }, l.date_debut) : "…"} → ${l.date_fin ? afficher({ genre: "date" }, l.date_fin) : "…"}` : ""}</td></tr>`).join("")}
+          ${avecDates ? `<td>${[l.date_debut, l.date_fin].some((d) => d) ? `${l.date_debut ? afficher({ genre: "date" }, l.date_debut) : "…"} → ${l.date_fin ? afficher({ genre: "date" }, l.date_fin) : "…"}` : ""}</td>` : ""}</tr>`).join("")}
       </tbody></table>` : ""}`;
   lierLignes(zone, "article_fournisseur");
 }
@@ -2220,11 +2225,20 @@ async function titreLisible(e, l) {
   };
   switch (e.nom) {
     case "article_site": return { titre: `${await article()} — ${await nom("etablissement", l.etablissement_id)}` };
-    case "article_fournisseur": return {
-      titre: `${await article()} chez ${await nom("fournisseur", l.fournisseur_id)}`,
-      sous: [prixUnite({ col: "prix_unitaire_ht" }, l) || "", l.prix_conditionnement || "", l.rang === 1 ? "fournisseur principal" : `rang ${l.rang}`,
-        l.etablissement_id ? `pour ${await nom("etablissement", l.etablissement_id)}` : "pour tout le groupe"].filter(Boolean).join(" · "),
-    };
+    // Prix : la fiche se lit dans son en-tête (les champs ne s'affichent qu'en modification).
+    case "article_fournisseur": {
+      const date = (d) => (d ? afficher({ genre: "date" }, d) : "…");
+      return {
+        titre: `${await article()} chez ${await nom("fournisseur", l.fournisseur_id)}`,
+        sous: [l.actif ? "" : "inactif", prixUnite({ col: "prix_unitaire_ht" }, l) || "prix à saisir", l.prix_conditionnement || "",
+          l.taux_tva === null ? "" : `TVA ${nf.format(Number(l.taux_tva))} %`,
+          l.rang === 1 ? "fournisseur principal" : `rang ${l.rang}`,
+          l.etablissement_id ? `pour ${await nom("etablissement", l.etablissement_id)}` : "pour tout le groupe",
+          l.reference_fournisseur ? `réf. ${l.reference_fournisseur}` : "",
+          l.date_debut || l.date_fin ? `valable du ${date(l.date_debut)} au ${date(l.date_fin)}` : "",
+          l.revente ? `revente : ${l.revente}` : ""].filter(Boolean).join(" · "),
+      };
+    }
     case "article_magasin": return { titre: `${await article()} dans ${await nom("magasin", l.magasin_id)}` };
     case "stock": return {
       titre: `${await article()} dans ${await nom("magasin", l.magasin_id)}`,
@@ -2335,6 +2349,7 @@ function passerEnLecture() {
   if (!form) return;
   dessinerLecture();
   form.classList.add("lecture");
+  if (etat.courant.nom === "article_fournisseur") { form.hidden = true; afficherPrixConnus(); }  // tout est dans l'en-tête et le tableau des prix
   basculerCarteArticle(true);
   for (const [id, visible] of [["#modifier", true], ["#annuler", false], ["#enregistrer", false]]) { const b = $(id); if (b) b.hidden = !visible; }
   dessinerSommaire();
@@ -2344,6 +2359,8 @@ function passerEnSaisie(champ = null) {
   const form = $("#formulaire");
   if (!form || etat.lectureSeule || !form.classList.contains("lecture")) return;
   form.classList.remove("lecture");
+  form.hidden = false;
+  if (etat.courant.nom === "article_fournisseur") afficherPrixConnus();
   basculerCarteArticle(false);
   for (const [id, visible] of [["#modifier", false], ["#annuler", true], ["#enregistrer", true]]) { const b = $(id); if (b) b.hidden = !visible; }
   dessinerSommaire();
@@ -2867,7 +2884,7 @@ async function chargerLies(ligne) {
       `<a class="ajout-lie" href="#${b.autre.nom}/nouveau?${b.col}=${ligne.id}" style="--teinte: ${teinte(b.autre)}" title="Ajouter : ${esc(b.autre.libelle)}">＋ ${esc(b.titre)}</a>`).join("")}</div>`;
   }
   if (e.nom !== "article") {
-    html += `<section class="lie" id="s-historique" data-sommaire="Modifications"${e.nom === "conditionnement" ? " hidden" : ""}><header class="lie-tete"><h2>Modifications</h2>
+    html += `<section class="lie" id="s-historique" data-sommaire="Modifications"${["conditionnement", "article_fournisseur"].includes(e.nom) ? " hidden" : ""}><header class="lie-tete"><h2>Modifications</h2>
     <span class="compte">qui a créé ou modifié la fiche, et quoi</span></header><div class="lie-corps" id="lie-historique"><p class="vide">…</p></div></section>`;
   }
   const zone = $("#lies");
@@ -2881,7 +2898,7 @@ async function chargerLies(ligne) {
       ouvrirTunnel(a.getAttribute("href"), { surCreation: () => { if (etat.fiche === ligne) chargerLies(ligne); } });
     });
   }
-  $("#voir-historique", zone)?.addEventListener("click", (ev) => {
+  $("#voir-historique")?.addEventListener("click", (ev) => {
     const h = $("#s-historique", zone);
     h.hidden = !h.hidden;
     ev.target.textContent = h.hidden ? "Historique des modifications ▸" : "Historique des modifications ▾";

@@ -1508,3 +1508,7 @@ a.cd-etape:hover { border-color: var(--teinte); }
 .cd-table { width: 100%; }
 .cd-table tr[data-lien] { cursor: pointer; }
 .cd-usages { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 10px 0 0; }
+
+/* Fiche du prix : le prix de la fiche parmi ceux de l'article. */
+.prix-connus tr.ici td { background: var(--fond-doux); font-weight: 600; }
+.prix-connus tr.ici td:first-child { box-shadow: inset 3px 0 0 var(--teinte, #b26a00); }
