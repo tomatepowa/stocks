@@ -79,6 +79,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("013_fenetres_par_dessus", include_str!("../migrations/013_fenetres_par_dessus.sql")),
     ("014_niveau_par_conditionnement", include_str!("../migrations/014_niveau_par_conditionnement.sql")),
     ("015_fuseau_de_la_base", include_str!("../migrations/015_fuseau_de_la_base.sql")),
+    ("016_conditionnement_actif", include_str!("../migrations/016_conditionnement_actif.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {

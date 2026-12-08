@@ -206,7 +206,9 @@ async function sectionsArticle(a) {
   let uniteCachee = false;
   const lignesProduits = refsTriees.map((r) => {
     const sesPrix = prix.filter((p) => p.reference_id === r.id);
-    const sesBoites = conds.filter((k) => k.reference_id === r.id).sort((x, y) => y.niveau - x.niveau);
+    // Actifs du plus grand au plus petit, puis les anciens (inactifs), grisés.
+    const sesBoites = conds.filter((k) => k.reference_id === r.id).sort((x, y) => y.actif - x.actif || y.niveau - x.niveau);
+    const sesActives = sesBoites.filter((k) => k.actif);
     // À l'unité : ses codes-barres d'unité et ses prix sans boîte ; ligne repliée tant qu'elle est vide et qu'il y a une boîte.
     const scanUnite = scans(r, null), prixUnite = sesPrix.filter((p) => !p.conditionnement_id).sort(triPrix);
     const uniteRepliee = !scanUnite && !prixUnite.length && sesBoites.length > 0;
@@ -217,7 +219,7 @@ async function sectionsArticle(a) {
         <td>${esc(r.laboratoire || "")}${r.reference_fabricant ? ` <span class="discret">réf. ${esc(r.reference_fabricant)}</span>` : ""}</td>
         <td>${[codeOff("CIP", r.cip13), codeOff("UCD", r.ucd7), codeOff("LPP", r.lpp)].filter(Boolean).join(" · ")}</td>
         <td class="num discret" colspan="2">${enStock}</td>
-        <td class="num">${r.actif && sesBoites.length < 3 ? `<button type="button" class="petit discret" data-niveau="${r.id}" data-prochain="${niveauSuivant(sesBoites)}" title="Boîte, carton, sachet ou palette de ce produit, au niveau de votre choix">＋ Conditionnement</button>` : ""}${r.actif && uniteRepliee
+        <td class="num">${r.actif && sesActives.length < 3 ? `<button type="button" class="petit discret" data-niveau="${r.id}" data-prochain="${niveauSuivant(sesActives)}" title="Boîte, carton, sachet ou palette de ce produit, au niveau de votre choix">＋ Conditionnement</button>` : ""}${r.actif && uniteRepliee
           ? `<button type="button" class="petit discret" data-deplier-unite="${r.id}" title="Code-barres ou prix à l'unité (${esc(u)})">＋ À l'unité</button>` : ""}</td></tr>`;
     if (scanUnite || prixUnite.length || sesBoites.length === 0) {
       html += `<tr class="fa-boite"${uniteRepliee ? ` hidden data-unite-de="${r.id}"` : ""}><td class="${n1}">À l'unité <span class="discret">(${esc(u)})</span></td><td class="discret">1 ${esc(u)}</td>
@@ -230,10 +232,10 @@ async function sectionsArticle(a) {
     for (const k of sesBoites) {
       const ses = sesPrix.filter((p) => p.conditionnement_id === k.id).sort(triPrix), scan = scans(r, k.id);
       const bdpm = scansDe(r.id, k.id).some((c) => c.origine === "bdpm");
-      html += `<tr class="fa-boite" data-lien="conditionnement/${k.id}"><td class="${n1}"><span class="fa-niv" title="Niveau ${k.niveau} de ce produit${k.contenu_id ? "" : " : contient des unités de stock"}">N${k.niveau}</span>${esc(k.libelle)}${k.niveau === a.niveau_delivrance ? badge("Délivrance") : ""}</td>
+      html += `<tr class="fa-boite${k.actif ? "" : " inactif"}" data-lien="conditionnement/${k.id}"><td class="${n1}"><span class="fa-niv" title="Niveau ${k.niveau} de ce produit${k.contenu_id ? "" : " : contient des unités de stock"}">N${k.niveau}</span>${esc(k.libelle)}${k.actif && k.niveau === a.niveau_delivrance ? badge("Délivrance") : ""}${k.actif ? "" : badge("Inactif", "gris")}</td>
           <td class="discret">${nombre(k.quantite)} ${esc(Number(k.quantite) > 1 ? pluriel_(u) : u)}${bdpm ? ` <span class="fa-source" title="Contenu lu dans la présentation BDPM du CIP">BDPM</span>` : ""}</td>
           <td>${scan ? `<span class="discret">scan</span> ${scan}` : ""}</td><td colspan="2"></td>
-          <td class="num">${r.actif ? boutons(r.id, k.id, !scansDe(r.id, k.id).some((c) => c.actif)) : ""}</td></tr>`
+          <td class="num">${r.actif && k.actif ? boutons(r.id, k.id, !scansDe(r.id, k.id).some((c) => c.actif)) : ""}${etat.lectureSeule ? "" : `<button type="button" class="petit discret fa-suppr" data-supprimer-cond="${k.id}" title="Supprimer ce conditionnement (s'il n'a jamais été commandé ni mouvementé)">✕</button>`}</td></tr>`
         + ses.map((p) => lignePrix(p, k, n2)).join("");
     }
     if (r.actif && !sesPrix.some((p) => p.actif)) {
@@ -248,7 +250,7 @@ async function sectionsArticle(a) {
   // Code-barres et prix s'ajoutent sur la ligne de leur conditionnement ; en tête, seulement ce qui n'a pas de ligne.
   const seul = masquerProduit ? actives[0] : null;
   const actionsProduits = (multi || !actives.length || masquerProduit ? ajout("reference", masquerProduit ? "Préciser le produit" : "Produit") : "")
-    + (seul && conds.filter((k) => k.reference_id === seul.id).length < 3 ? `<button type="button" class="petit" data-niveau="${seul.id}" data-prochain="${niveauSuivant(conds.filter((k) => k.reference_id === seul.id))}">＋ Conditionnement</button>` : "")
+    + (seul && conds.filter((k) => k.reference_id === seul.id && k.actif).length < 3 ? `<button type="button" class="petit" data-niveau="${seul.id}" data-prochain="${niveauSuivant(conds.filter((k) => k.reference_id === seul.id && k.actif))}">＋ Conditionnement</button>` : "")
     + (seul && uniteCachee ? `<button type="button" class="petit" data-deplier-unite="${seul.id}" title="Code-barres ou prix à l'unité (${esc(u)})">＋ À l'unité</button>` : "");
   const piedProduits = `<div class="fa-pied">${med ? `<button type="button" class="petit discret" id="voir-equivalents">Équivalents dans la BDPM ▸</button>` : ""}
       <span class="discret">${masquerProduit ? "Un seul produit, sans fabricant précisé : le niveau « produit » apparaît dès qu'on le précise ou qu'on en ajoute un autre."
@@ -327,6 +329,9 @@ function lierSectionsArticle(zone, a) {
       if (nom === "article_fournisseur") initiales.rang = (await api(`/api/e/article_fournisseur?article_id=${a.id}&rang=1&actif=true`)).length ? 2 : 1;
       if (await creerALaVolee(nom, initiales)) await recharger();
     });
+  }
+  for (const b of $$("[data-supprimer-cond]", zone)) {
+    b.addEventListener("click", async () => supprimerConditionnement(await api(`/api/e/conditionnement/${b.dataset.supprimerCond}`), recharger));
   }
   for (const b of $$("[data-niveau]", zone)) {
     b.addEventListener("click", async () => {
@@ -416,12 +421,14 @@ async function sectionsConditionnement(k, blocs) {
   const badge = (t, cls = "") => ` <span class="badge petit ${cls}">${t}</span>`;
   const niv = (x) => `<span class="fa-niv" title="Niveau ${x.niveau} de ce produit">N${x.niveau}</span>`;
   freres.sort((x, y) => x.niveau - y.niveau);
-  const etapes = [`<span class="cd-etape cd-unite" title="Unité de stock">${esc(u)}</span>`, ...freres.map((f) => f.id === k.id
-    ? `<span class="cd-etape cd-ici">${niv(f)}${esc(f.libelle)}</span>`
-    : `<a class="cd-etape" href="#conditionnement/${f.id}">${niv(f)}${esc(f.libelle)}</a>`)];
-  const pris = new Set(freres.map((f) => f.niveau));
-  const actions = !etat.lectureSeule && freres.length < 3
-    ? `<button type="button" class="petit" data-cd-niveau="${niveauSuivant(freres)}" title="Autre niveau de ce produit (sachet, boîte, carton…)">＋ Niveau</button>` : "";
+  const actifs = freres.filter((f) => f.actif), anciens = freres.filter((f) => !f.actif);
+  const suppr = (f) => (etat.lectureSeule ? "" : `<button type="button" class="cd-suppr" data-cd-supprimer="${f.id}" title="Supprimer « ${esc(f.libelle)} » (s'il n'a jamais été commandé ni mouvementé)">✕</button>`);
+  const etape = (f) => (f.id === k.id
+    ? `<span class="cd-etape cd-ici${f.actif ? "" : " inactif"}">${niv(f)}${esc(f.libelle)}${suppr(f)}</span>`
+    : `<span class="cd-etape${f.actif ? "" : " inactif"}"><a href="#conditionnement/${f.id}">${niv(f)}${esc(f.libelle)}</a>${suppr(f)}</span>`);
+  const etapes = [`<span class="cd-etape cd-unite" title="Unité de stock">${esc(u)}</span>`, ...actifs.map(etape)];
+  const actions = !etat.lectureSeule && actifs.length < 3
+    ? `<button type="button" class="petit" data-cd-niveau="${niveauSuivant(actifs)}" title="Autre niveau de ce produit (sachet, boîte, carton…)">＋ Niveau</button>` : "";
   const ligneCode = (c) => `<tr data-lien="code_barre/${c.id}" class="${c.actif ? "" : "inactif"}"><td><span class="code-officiel">${esc(c.valeur)}</span>${c.actif ? "" : badge("Inactif", "gris")}</td>
       <td class="discret">${esc({ gtin: "GTIN / EAN", iud_id: "IUD-ID", autre: "Autre code" }[c.type] || c.type)}${c.origine === "bdpm" ? " · d'après la BDPM" : ""}</td></tr>`;
   const lignePrix = (p) => {
@@ -440,10 +447,12 @@ async function sectionsConditionnement(k, blocs) {
   return `<section class="lie fa-bloc cd-bloc" id="s-emboitement" data-sommaire="Emboîtement, codes et prix" style="--teinte: ${teinte(etat.entites.conditionnement)}">
       <header class="lie-tete"><h2>Emboîtement du produit</h2><span class="compte">chaque niveau contient celui de gauche</span><span class="espace"></span>${actions}</header>
       <div class="lie-corps"><p class="cd-chaine">${etapes.join(' <span class="cd-dans">›</span> ')}</p>
+      ${anciens.length ? `<p class="cd-chaine cd-anciens"><span class="discret" title="Inactifs : gardés pour l'historique, plus proposés">Anciens :</span>${anciens.map(etape).join("")}</p>` : ""}
+      ${k.actif ? "" : `<p class="message attention">Ancien conditionnement (inactif) : il n'est plus proposé et ne compte plus dans l'emboîtement. Modifier → cocher « Actif » le remet à son niveau, s'il est libre.</p>`}
       <div class="cd-deux">
-        <div><h3>Code-barres <span class="discret">scanné sur ${esc(k.libelle.split(" de ")[0].toLowerCase())}</span>${etat.lectureSeule || unCode ? "" : ` <button type="button" class="petit discret" data-cd-ajouter="code_barre">＋ Code-barres</button>`}</h3>
+        <div><h3>Code-barres <span class="discret">scanné sur ${esc(k.libelle.split(" de ")[0].toLowerCase())}</span>${etat.lectureSeule || unCode || !k.actif ? "" : ` <button type="button" class="petit discret" data-cd-ajouter="code_barre">＋ Code-barres</button>`}</h3>
           ${codes.length ? `<table class="sa-table cd-table"><tbody>${codes.map(ligneCode).join("")}</tbody></table>` : `<p class="vide">Aucun : un scan de ce conditionnement ne le reconnaîtra pas.</p>`}</div>
-        <div><h3>Prix des fournisseurs${etat.lectureSeule ? "" : ` <button type="button" class="petit discret" data-cd-ajouter="article_fournisseur">＋ Prix</button>`}</h3>
+        <div><h3>Prix des fournisseurs${etat.lectureSeule || !k.actif ? "" : ` <button type="button" class="petit discret" data-cd-ajouter="article_fournisseur">＋ Prix</button>`}</h3>
           ${prix.length ? `<table class="sa-table cd-table"><tbody>${prix.sort((x, y) => y.actif - x.actif || x.rang - y.rang).map(lignePrix).join("")}</tbody></table>` : `<p class="vide">Aucun fournisseur ne le vend.</p>`}</div>
       </div>
       <p class="cd-usages"><span class="discret">${usages.length ? "Utilisé : " : "Pas encore utilisé (ni commande ni mouvement)."}</span>${usages.join(" · ")}
@@ -455,6 +464,14 @@ function lierSectionsConditionnement(zone, k) {
   // Une création peut déplacer les niveaux (un sachet glissé sous la boîte) : la fiche se redessine entière.
   const apres = (cree) => { if (cree && etat.fiche === k) pageFiche(k.id); };
   const base = { article_id: k.article_id, reference_id: k.reference_id };
+  for (const b of $$("[data-cd-supprimer]", zone)) {
+    b.addEventListener("click", async () => {
+      const f = await api(`/api/e/conditionnement/${b.dataset.cdSupprimer}`);
+      supprimerConditionnement(f, () => {
+        if (f.id === k.id) { etat.modifie = false; location.hash = `#article/${k.article_id}`; } else if (etat.fiche === k) pageFiche(k.id);
+      });
+    });
+  }
   for (const b of $$("[data-cd-niveau]", zone)) {
     b.addEventListener("click", async () => apres(await creerALaVolee("conditionnement", { ...base, niveau: Number(b.dataset.cdNiveau) })));
   }
@@ -464,5 +481,32 @@ function lierSectionsConditionnement(zone, k) {
       if (nom === "article_fournisseur") initiales.rang = (await api(`/api/e/article_fournisseur?article_id=${k.article_id}&rang=1&actif=true`)).length ? 2 : 1;
       apres(await creerALaVolee(nom, initiales));
     });
+  }
+}
+
+/** Supprime un conditionnement après avoir dit ce qui suivra (ses prix passent au niveau du dessous, ses codes-barres
+ *  disparaissent, le niveau du dessus garde son contenu). La base refuse s'il a déjà été commandé ou mouvementé : le
+ *  message propose alors de le désactiver. */
+async function supprimerConditionnement(k, apres) {
+  const [prix, codes, actifs] = await Promise.all([api(`/api/e/article_fournisseur?conditionnement_id=${k.id}`),
+    api(`/api/e/code_barre?conditionnement_id=${k.id}`), api(`/api/e/conditionnement?reference_id=${k.reference_id}&actif=true`)]);
+  const u = k.unite_stock || "unité de stock", pl = (n, s, p) => `${n} ${n > 1 ? p : s}`;
+  const dessous = k.actif ? actifs.filter((f) => f.niveau < k.niveau).sort((x, y) => y.niveau - x.niveau)[0] : actifs.find((f) => f.id === k.contenu_id);
+  const dessus = k.actif ? actifs.filter((f) => f.niveau > k.niveau).sort((x, y) => x.niveau - y.niveau)[0] : null;
+  const suites = [];
+  if (prix.length) {
+    suites.push(`• ${pl(prix.length, "prix passe", "prix passent")} ${dessous ? `à « ${dessous.libelle} »` : `à l'unité (${u})`} (le prix par ${u} ne change pas).`);
+  }
+  if (codes.length) suites.push(`• ${pl(codes.length, "code-barres disparaît", "codes-barres disparaissent")} avec lui : ${codes.map((c) => c.valeur).join(", ")}.`);
+  if (dessus) suites.push(`• « ${dessus.libelle} » garde ses ${nf.format(Number(dessus.quantite))} ${Number(dessus.quantite) > 1 ? pluriel_(u) : u} : il contiendra ${dessous ? `des « ${dessous.libelle.split(" de ")[0].toLowerCase()} »` : "des unités de stock"}.`);
+  if (!(await demander(`Supprimer « ${k.libelle} » (niveau ${k.niveau}) ?\n${suites.length ? suites.join("\n") + "\n" : ""}`
+    + "Déjà commandé ou mouvementé, il ne se supprime pas : décochez plutôt « Actif ».", "Supprimer"))) return;
+  try {
+    await api(`/api/e/conditionnement/${k.id}`, { method: "DELETE" });
+    delete etat.refs.conditionnement;
+    oublierEtiquettes("conditionnement");
+    apres();
+  } catch (err) {
+    message(err.message, "erreur");
   }
 }

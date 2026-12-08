@@ -97,6 +97,7 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ CND04 Contenu d'une boîte modifié : les commandes et les mouvements gardent le leur.
 - ✅ CND05 Délivrance au niveau réglé, chez le produit sorti.
 - ✅ CND06 Niveau choisi produit par produit : sachet au niveau 1 et boîte au niveau 2 ; un étui plus petit glisse sous la boîte ; une boîte déplacée garde ses unités.
+- ✅ CND07 Corriger ses conditionnements : un niveau erroné se supprime (son prix passe au niveau du dessous, son code-barres disparaît) ; un niveau qui a servi se désactive, la nouvelle boîte prend sa place.
 - ✅ CND91 Un GTIN actif par niveau : un second GTIN sur la même boîte est refusé ; la boîte de la BDPM ne s'impose pas à un niveau qui a déjà le sien.
 - ✅ CND90 Pluriel des unités en -eau, -au, -eu (« rouleaux »).
 

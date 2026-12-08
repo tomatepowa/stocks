@@ -1500,8 +1500,13 @@ body.en-tunnel.mode-fiche .cadre { grid-template-columns: minmax(0, 1fr); }
 .cd-etape .fa-niv, .cd-bloc .fa-niv { display: inline-block; min-width: 22px; text-align: center; font-size: 10.5px; font-weight: 600; color: var(--fg-pale); border: 1px solid var(--trait); border-radius: 4px; padding: 0 3px; margin-right: 6px; }
 .cd-etape.cd-ici { border-color: var(--teinte); box-shadow: inset 0 0 0 1px var(--teinte); font-weight: 600; }
 .cd-etape.cd-unite { color: var(--fg-pale); border-style: dashed; }
-a.cd-etape { text-decoration: none; color: inherit; }
-a.cd-etape:hover { border-color: var(--teinte); }
+.cd-etape a { text-decoration: none; color: inherit; display: inline-flex; align-items: center; }
+.cd-etape:hover { border-color: var(--teinte); }
+.cd-etape.inactif { opacity: .6; border-style: dashed; }
+.cd-anciens { margin-top: -4px; font-size: 12px; }
+.cd-suppr { border: 0; background: none; color: var(--fg-pale); padding: 0 0 0 6px; cursor: pointer; font-size: 11px; }
+.cd-suppr:hover { color: var(--alerte, #b3261e); }
+.fa-arbre .fa-suppr { color: var(--fg-pale); }
 .cd-dans { color: var(--fg-pale); }
 .cd-deux { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 18px; }
 .cd-deux h3 { font-size: 13px; margin: 0 0 4px; display: flex; align-items: center; gap: 6px; }

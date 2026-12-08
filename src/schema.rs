@@ -363,6 +363,7 @@ pub static ENTITES: &[Entite] = &[
             c("libelle", "Libellé", Texte).l().calc().aide("Composé à partir de la forme, du nombre et du niveau du dessous."),
             c("quantite", "Unités de stock contenues", Decimal).l().calc().aide("Nombre total d'unités de stock (carton de 5 boîtes de 10 compresses : 50)."),
             c("unite_stock", "Unité de stock", Texte).calc().derive("(select a.unite_stock from article a where a.id = t.article_id)"),
+            c("actif", "Actif", Booleen).l().aide("Décochez un conditionnement qui n'a plus cours (le fournisseur est passé de la boîte de 10 à la boîte de 20) : gardé pour l'historique, il n'est plus proposé et libère son niveau ; les niveaux du dessus contiennent alors celui d'en dessous. Réactivé, il reprend sa place si elle est libre. Jamais commandé ni mouvementé, il peut aussi se supprimer."),
         ],
     },
     Entite {

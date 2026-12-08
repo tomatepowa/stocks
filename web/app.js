@@ -374,6 +374,8 @@ function contexteFormulaire(form, c, source = etat.courant) {
       if (el && el.value) p[tc.col] = el.value;
     }
   }
+  // Conditionnements : seulement ceux qui ont cours (un ancien, inactif, reste lisible là où il est déjà choisi).
+  if (c.extra === "conditionnement") p.actif = "true";
   // Conditionnements choisis sur la fiche article : ceux de ses produits.
   if (c.extra === "conditionnement" && source.nom === "article") p.article_id = etat.fiche ? etat.fiche.id : 0;
   if (c.extra === "article" && form.elements.etablissement_id && form.elements.etablissement_id.value) {
@@ -2024,7 +2026,12 @@ async function enregistrer(ev) {
 async function supprimer() {
   const e = etat.courant;
   $(".plus-actions").open = false;
-  if (!(await demander(`Supprimer définitivement « ${etat.fiche._etiquette} » ?\nSi d'autres fiches y sont liées, la suppression sera refusée : décochez plutôt « Actif ».`, "Supprimer"))) return;
+  if (e.nom === "conditionnement") {
+    supprimerConditionnement(etat.fiche, () => { etat.nav.cle = null; etat.modifie = false; location.hash = "#conditionnement"; });
+    return;
+  }
+  const actif = e.champs.some((c) => c.col === "actif");
+  if (!(await demander(`Supprimer définitivement « ${etat.fiche._etiquette} » ?\nSi d'autres fiches y sont liées, la suppression sera refusée${actif ? " : décochez plutôt « Actif »" : ""}.`, "Supprimer"))) return;
   try {
     await api(`/api/e/${e.nom}/${etat.fiche.id}`, { method: "DELETE" });
     delete etat.refs[e.nom];
