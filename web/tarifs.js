@@ -130,10 +130,10 @@ function ligneTarif(l) {
   const paye = l.paye === null || l.paye === undefined ? "" : `payé ${prixVendu(prixPaquet(l, l.paye), l.contenance)} le ${dateFr(l.paye_le)} ${ecartPrix(prixPaquet(l, l.paye), prixPaquet(l, l.prix), l.contenance, "Tarif")}`;
   const autre = l.autre && l.prix !== null && Number(l.autre.prix) < Number(l.prix) ? `moins cher chez ${esc(l.autre.fournisseur)} : ${prixVendu(prixPaquet(l, l.autre.prix), l.contenance)}` : "";
   return `<tr data-cle="${cleTarif(l)}">
-    <td><a href="#article/${l.article_id}" target="_blank" title="Ouvrir la fiche dans un autre onglet">${esc(l.designation)}</a><br>
+    <td><a href="#article/${l.article_id}" data-tunnel="1" title="Ouvrir la fiche par-dessus (Ctrl+clic : dans un autre onglet)">${esc(l.designation)}</a><br>
       <span class="discret">${codeHtml(l.code)}${l.reference ? ` · réf. ${esc(l.reference)}` : ""}${t.fournisseur ? "" : ` · ${avecCodes(l.fournisseur)}`}</span></td>
     <td>${esc(l.conditionnement || l.unite)}<div class="discret">${l.pour ? `pour ${esc(l.pour)}` : "tout le groupe"}</div></td>
-    <td class="num">${l.id ? `<a href="#article_fournisseur/${l.id}" target="_blank" title="Référence, TVA, dates de validité…">${l.prix === null ? "à saisir" : prixVendu(prixPaquet(l, l.prix), l.contenance)}</a>` : `<span class="badge petit">ajouté</span>`}
+    <td class="num">${l.id ? `<a href="#article_fournisseur/${l.id}" data-tunnel="1" title="Référence, TVA, dates de validité…">${l.prix === null ? "à saisir" : prixVendu(prixPaquet(l, l.prix), l.contenance)}</a>` : `<span class="badge petit">ajouté</span>`}
       ${l.prix !== null && Number(l.contenance) > 1 ? `<div class="discret">${prixFin(l.prix)} / ${esc(l.unite)}</div>` : ""}${expire ? `<div><span class="badge petit alerte">expiré le ${dateFr(l.date_fin)}</span></div>` : ""}</td>
     <td class="ta-reperes">${[paye, autre].filter(Boolean).map((x) => `<div class="discret">${x}</div>`).join("")}
       ${paye ? `<div class="ta-choix"><button type="button" class="petit ta-reprendre" title="À relire avant d'appliquer">Reprendre ce prix</button><button type="button" class="petit discret ta-garder" title="Prix payé exceptionnel : le tarif ne change pas">Garder le tarif</button></div>` : ""}</td>

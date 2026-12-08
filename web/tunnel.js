@@ -71,7 +71,11 @@ function ouvrirTunnel(interne, { surCreation = null, origine = window } = {}) {
   pileTunnels.push(t);
   document.body.classList.add("tunnel-ouvert");
   let depuis = "";
-  try { depuis = origine.document.title; } catch { /* rien */ }
+  // La page d'où l'on vient : son titre de fiche, sinon (page outil : tarifs, réception…) le titre affiché en tête.
+  try {
+    const d = origine.document, h1 = d.querySelector("#page h1");
+    depuis = d.title !== parametre("nom_installation", "Stocks pharmacie et économat") || !h1 ? d.title : h1.textContent.trim();
+  } catch { /* rien */ }
   $(".tunnel-depuis", voile).textContent = depuis ? `par-dessus « ${depuis} »` : "";
   // Le titre de la fenêtre suit celui de la page chargée (le libellé de la fiche).
   cadre.addEventListener("load", () => {

@@ -298,7 +298,7 @@ function ligneAchat(l) {
   const deja = a.commande && a.commande.lignes.find((c) => c.article_id === l.id);
   const offres = a.commande ? l.offres.filter((o) => o.fournisseur_id === a.commande.fournisseur_id) : l.offres;
   return `<tr data-id="${l.id}">
-    <td><a href="#article/${l.id}" target="_blank" title="Ouvrir la fiche dans un autre onglet">${esc(l.designation)}</a>
+    <td><a href="#article/${l.id}" data-tunnel="1" title="Ouvrir la fiche par-dessus (Ctrl+clic : dans un autre onglet)">${esc(l.designation)}</a>
       ${l.stupefiant ? `<span class="badge petit alerte">stup.</span>` : ""}<br><span class="discret">${codeHtml(l.code)}${deja ? ` · déjà ${nf.format(Number(deja.nombre))} dans la commande` : ""}</span></td>
     <td><b class="${Number(l.besoin) > 0 ? "ac-bas" : ""}">${nf.format(Number(l.stock))}</b> ${esc(l.unite)}${Number(l.en_commande) ? ` <span class="badge petit">+ ${nf.format(Number(l.en_commande))} en commande</span>` : ""}
       ${seuils ? `<br><span class="discret">${seuils}</span>` : ""}</td>

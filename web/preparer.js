@@ -196,7 +196,7 @@ function dessinerOrigine(form) {
   const lieu = lieuDuMagasin(o.lignes.length && o.lignes[0].magasin_destination_id);
   if (lieu) $(".tete-liste .compte").textContent = `${lieu.nom} · plusieurs articles, un seul bon`;
   zone.hidden = false;
-  zone.innerHTML = `<span>Renvoi de <a href="#${o.cible}/${o.code}" target="_blank">${codeHtml(o.code)}</a> : retirez ou réduisez ce que vous gardez.</span>
+  zone.innerHTML = `<span>Renvoi de <a href="#${o.cible}/${o.code}" data-tunnel="1">${codeHtml(o.code)}</a> : retirez ou réduisez ce que vous gardez.</span>
     ${lie ? `<label class="pb-remplacement"><input type="checkbox" name="remplacement"> Le fournisseur doit remplacer ces produits : la commande les attend de nouveau</label>` : ""}
     ${o.absents.length ? `<span class="pb-manque">Plus rien à renvoyer ici (déjà sorti ou renvoyé) : ${esc(o.absents.join(", "))}</span>` : ""}`;
 }
@@ -310,7 +310,7 @@ async function poserArticleBon(form, tr, { article, quantite = "", lots = null, 
   const conds = await api(`/api/e/conditionnement?article_id=${article.id}`);
   const recues = form._origine ? form._origine.lignes.filter((m) => m.article_id === article.id) : [];
   tr._p = { article, lots, note, stock: [], recues: recues.length ? recues : null };
-  $(".rc-article", tr).innerHTML = `<a href="#article/${article.id}" target="_blank">${codeHtml(article.code)} ${esc(article.designation)}</a>${
+  $(".rc-article", tr).innerHTML = `<a href="#article/${article.id}" data-tunnel="1">${codeHtml(article.code)} ${esc(article.designation)}</a>${
     ["stupefiant", "assimile_stupefiant"].includes(article.liste) ? ` <span class="badge petit alerte">stup.</span>` : ""}`;
   $(".pb-unite", tr).innerHTML = `<option value="" data-q="1">${esc(article.unite_stock)}</option>${conds.filter((k) => Number(k.quantite) > 1).map((k) => `<option value="${k.id}" data-q="${k.quantite}">${esc(k.libelle)}</option>`).join("")}`;
   $(".pb-qte", tr).value = String(quantite).replace(".", ",");

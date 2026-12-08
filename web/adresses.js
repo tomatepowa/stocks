@@ -105,8 +105,10 @@ function activerAdresses() {
     ev.preventDefault();
     // Saisie en cours : un lien du contenu de la page (article, magasin, fournisseur d'une ligne…) s'ouvre par-dessus,
     // sans la quitter. Le menu, la liste latérale et « Aller à… » demandent plutôt quoi faire (router).
+    // Un lien marqué `data-tunnel` (ligne d'une page de saisie ou de travail : tarifs, réception, bon…) s'ouvre toujours
+    // par-dessus, jamais dans un autre onglet ; Ctrl+clic reste au navigateur.
     const but = a.getAttribute("href");
-    if (etat.modifie && a.closest("#page") && ouvrableEnTunnel(but) && but.split("?")[0] !== etat.hash.split("?")[0]) {
+    if ((a.dataset.tunnel || (etat.modifie && a.closest("#page"))) && ouvrableEnTunnel(but) && but.split("?")[0] !== etat.hash.split("?")[0]) {
       ouvrirTunnel(but);
       return;
     }

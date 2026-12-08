@@ -132,7 +132,7 @@ function dessinerAttendues(form) {
   const ici = (form._attendues || []).filter((c) => chargees.has(c.id)), autres = possibles.filter((c) => !chargees.has(c.id));
   const n = (c) => pluriel(resteALivrer(c), "article");
   zone.hidden = !ici.length && !autres.length;
-  zone.innerHTML = ici.map((c) => `<div class="rc-commande" data-commande="${c.id}"><a href="#commande/${c.code}" target="_blank" title="Voir la commande">${codeHtml(c.code)}</a>
+  zone.innerHTML = ici.map((c) => `<div class="rc-commande" data-commande="${c.id}"><a href="#commande/${c.code}" data-tunnel="1" title="Voir la commande">${codeHtml(c.code)}</a>
       <span>${esc(c.fournisseur.raison_sociale)} · ${n(c)} à livrer${c.livraison_prevue ? `, prévu${resteALivrer(c) > 1 ? "s" : ""} le ${dateFr(c.livraison_prevue)}` : ""}</span><span class="espace"></span>
       <button type="button" class="petit" data-faire="tout" title="Quantités commandées reprises sur les lignes encore vides ; corrigez ensuite les écarts">Tout est conforme</button>
       <button type="button" class="petit" data-faire="solder" title="Ce qui manque ne sera plus attendu sur cette commande, une fois le colis enregistré">Le reste n'arrivera pas</button>
