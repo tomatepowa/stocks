@@ -17,6 +17,15 @@ const pileTunnels = [];
 /** Saisie en cours, non enregistrée (lu par la page du haut avant de fermer une fenêtre). */
 function saisieEnCours() { return !!etat.modifie; }
 
+/** Vrai si cette page montre déjà `interne` : la même fiche (par son numéro, son code ou son adresse), ou la même page
+ *  sans fiche. */
+function montreAdresse(interne) {
+  const [chemin] = interne.split("?"), [nom, id] = chemin.slice(1).split("/");
+  if (!id || id === "nouveau") return etat.hash.split("?")[0] === chemin && id !== "nouveau";
+  const f = etat.fiche;
+  return !!f && !!etat.courant && etat.courant.nom === nom && [String(f.id), f.code, f._adresse].includes(decoder(id));
+}
+
 /** Destinations qui s'ouvrent par-dessus : fichiers (listes et fiches) et pages outils, pas l'accueil. */
 function ouvrableEnTunnel(interne) {
   const nom = (interne || "").slice(1).split(/[/?]/)[0];
@@ -48,9 +57,25 @@ function initialesTunnel(nom, contexte, texte) {
 
 /** Ouvre `interne` (« #fichier/id… ») dans une fenêtre par-dessus. `surCreation(nom, id)` : appelé quand une fiche y
  *  est créée, la fenêtre se fermant alors d'elle-même. */
-function ouvrirTunnel(interne, { surCreation = null, origine = window } = {}) {
+async function ouvrirTunnel(interne, { surCreation = null, origine = window } = {}) {
   if (window !== window.top) {
     try { return window.top.ouvrirTunnel(interne, { surCreation, origine: window }); } catch { /* page du haut injoignable */ }
+  }
+  // Déjà ouverte, sur la page ou dans une fenêtre du dessous (article → prix → article…) : on y revient, en fermant
+  // les fenêtres posées dessus, plutôt que d'empiler la même fiche.
+  const couches = [window, ...pileTunnels.map((t) => t.cadre.contentWindow)];
+  const deja = couches.findIndex((w) => { try { return w.montreAdresse(interne); } catch { return false; } });
+  if (deja >= 0) {
+    if (deja < couches.length - 1) await fermerTunnel(couches[deja + 1]);
+    return null;
+  }
+  // Pas plus de `fenetres_par_dessus_max` fenêtres empilées : au-delà, la nouvelle remplace celle du dessus.
+  const max = Math.max(1, Number(parametre("fenetres_par_dessus_max", 3)) || 3);
+  if (pileTunnels.length >= max) {
+    const choix = await demanderChoix(`Déjà ${max > 1 ? `${max} fenêtres ouvertes` : "une fenêtre ouverte"} par-dessus la page.\n`
+      + "Pour ne pas s'y perdre, on n'en ouvre pas davantage (réglage « Fenêtres par-dessus, au plus » des paramètres généraux). "
+      + "La page demandée peut remplacer la fenêtre du dessus.", [["remplacer", "Remplacer la fenêtre du dessus", true]]);
+    if (choix !== "remplacer" || !(await fermerTunnel(pileTunnels.at(-1).cadre.contentWindow))) return null;
   }
   const voile = document.createElement("div");
   voile.className = "voile voile-tunnel";
