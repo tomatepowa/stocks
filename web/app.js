@@ -358,6 +358,8 @@ function contexteFormulaire(form, c, source = etat.courant) {
     if (tc.col === "actif" || !["ref", "choix"].includes(tc.genre)) continue;
     const el = form.elements[tc.col];
     if (!el || el.value === "" || tc.col === c.col) continue;
+    // Le niveau d'une forme n'est que son niveau habituel : toute forme se pose à tout niveau d'un produit.
+    if (c.extra === "forme_conditionnement" && tc.col === "niveau") continue;
     const sc = source.champs.find((x) => x.col === tc.col);
     if (!sc || sc.genre !== tc.genre) continue;
     if (tc.genre === "ref" ? sc.extra !== tc.extra : !memesValeurs(sc.extra, tc.extra)) continue;

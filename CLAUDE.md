@@ -160,8 +160,10 @@ référentiels officiels dans [README.md](README.md).
   en entrée et en sortie ; obligatoire pour les DMI.
 - **Unités** : une seule unité de stock par article (stock, PUMP, cessions, registre), figée après le premier
   mouvement ou la première commande. Les **conditionnements** sont des **niveaux par produit** (table `conditionnement`) :
-  chaque forme (`forme_conditionnement`, paramétrable) a un niveau (1 boîte, flacon, sachet… ; 2 carton ; 3 palette), et
-  chaque référence a au plus un conditionnement par niveau (boîte = 14 gélules, carton = 10 boîtes). Le nombre compte le
+  le niveau (1 à 3) appartient au conditionnement du produit, pas à sa forme (`forme_conditionnement`, paramétrable, n'a
+  qu'un niveau habituel, proposé) : boîte au niveau 1 de gélules en vrac, au niveau 2 d'une poudre en sachets. Chaque
+  référence a au plus un conditionnement par niveau (boîte = 14 gélules, carton = 10 boîtes) ; un plus petit posé à une
+  place prise glisse dessous, un niveau déplacé garde ce qu'il contient en unités de stock. Niveau toujours affiché (N1…). Le nombre compte le
   niveau du dessous (sinon des unités de stock) ; contenu, libellé et unités contenues sont calculés par la base, et les
   niveaux du dessus suivent (`enchainer_niveaux`). Le contenu se modifie : chaque commande et mouvement recopie le sien
   (`contenance`). On les tape dans les listes de choix (« boîte de 14 », « 14 », « carton de 10 », « carton de 10 boîtes

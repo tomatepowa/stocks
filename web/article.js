@@ -84,7 +84,7 @@ function carteArticleHtml(a) {
   const cases = [];
   const ajouter = (lib, val, classe = "") => { if (val) cases.push(`<div class="${classe}"><label>${esc(lib)}</label><span>${val}</span></div>`); };
   ajouter("Unité de stock", esc(u));
-  ajouter("Délivrance", a.niveau_delivrance ? { 1: "à la boîte (1er niveau)", 2: "au carton (2e niveau)", 3: "à la palette (3e niveau)" }[a.niveau_delivrance] || ""
+  ajouter("Délivrance", a.niveau_delivrance ? `au niveau ${a.niveau_delivrance}` + (a._l_conditionnement_delivrance_id ? ` (${esc(a._l_conditionnement_delivrance_id.replace(/^N\d · /, ""))})` : "")
     : `à l'unité (${esc(u)})`);
   if (sante) ajouter("Conservation", v("conservation") + (a.photosensible ? " · craint la lumière" : ""));
   if (med) ajouter("Prescription", a.prescription_restreinte === "aucune" ? "Aucune restriction" : v("prescription_restreinte"));
@@ -217,7 +217,7 @@ async function sectionsArticle(a) {
         <td>${esc(r.laboratoire || "")}${r.reference_fabricant ? ` <span class="discret">réf. ${esc(r.reference_fabricant)}</span>` : ""}</td>
         <td>${[codeOff("CIP", r.cip13), codeOff("UCD", r.ucd7), codeOff("LPP", r.lpp)].filter(Boolean).join(" · ")}</td>
         <td class="num discret" colspan="2">${enStock}</td>
-        <td class="num">${r.actif && sesBoites.length < 3 ? `<button type="button" class="petit discret" data-niveau="${r.id}" title="Boîte, carton ou palette de ce produit">＋ Conditionnement</button>` : ""}${r.actif && uniteRepliee
+        <td class="num">${r.actif && sesBoites.length < 3 ? `<button type="button" class="petit discret" data-niveau="${r.id}" data-prochain="${niveauSuivant(sesBoites)}" title="Boîte, carton, sachet ou palette de ce produit, au niveau de votre choix">＋ Conditionnement</button>` : ""}${r.actif && uniteRepliee
           ? `<button type="button" class="petit discret" data-deplier-unite="${r.id}" title="Code-barres ou prix à l'unité (${esc(u)})">＋ À l'unité</button>` : ""}</td></tr>`;
     if (scanUnite || prixUnite.length || sesBoites.length === 0) {
       html += `<tr class="fa-boite"${uniteRepliee ? ` hidden data-unite-de="${r.id}"` : ""}><td class="${n1}">À l'unité <span class="discret">(${esc(u)})</span></td><td class="discret">1 ${esc(u)}</td>
@@ -230,7 +230,7 @@ async function sectionsArticle(a) {
     for (const k of sesBoites) {
       const ses = sesPrix.filter((p) => p.conditionnement_id === k.id).sort(triPrix), scan = scans(r, k.id);
       const bdpm = scansDe(r.id, k.id).some((c) => c.origine === "bdpm");
-      html += `<tr class="fa-boite" data-lien="conditionnement/${k.id}"><td class="${n1}">${esc(k.libelle)}${k.niveau === a.niveau_delivrance ? badge("Délivrance") : ""}</td>
+      html += `<tr class="fa-boite" data-lien="conditionnement/${k.id}"><td class="${n1}"><span class="fa-niv" title="Niveau ${k.niveau} de ce produit${k.contenu_id ? "" : " : contient des unités de stock"}">N${k.niveau}</span>${esc(k.libelle)}${k.niveau === a.niveau_delivrance ? badge("Délivrance") : ""}</td>
           <td class="discret">${nombre(k.quantite)} ${esc(Number(k.quantite) > 1 ? pluriel_(u) : u)}${bdpm ? ` <span class="fa-source" title="Contenu lu dans la présentation BDPM du CIP">BDPM</span>` : ""}</td>
           <td>${scan ? `<span class="discret">scan</span> ${scan}` : ""}</td><td colspan="2"></td>
           <td class="num">${r.actif ? boutons(r.id, k.id, !scansDe(r.id, k.id).some((c) => c.actif)) : ""}</td></tr>`
@@ -248,7 +248,7 @@ async function sectionsArticle(a) {
   // Code-barres et prix s'ajoutent sur la ligne de leur conditionnement ; en tête, seulement ce qui n'a pas de ligne.
   const seul = masquerProduit ? actives[0] : null;
   const actionsProduits = (multi || !actives.length || masquerProduit ? ajout("reference", masquerProduit ? "Préciser le produit" : "Produit") : "")
-    + (seul && conds.filter((k) => k.reference_id === seul.id).length < 3 ? `<button type="button" class="petit" data-niveau="${seul.id}">＋ Conditionnement</button>` : "")
+    + (seul && conds.filter((k) => k.reference_id === seul.id).length < 3 ? `<button type="button" class="petit" data-niveau="${seul.id}" data-prochain="${niveauSuivant(conds.filter((k) => k.reference_id === seul.id))}">＋ Conditionnement</button>` : "")
     + (seul && uniteCachee ? `<button type="button" class="petit" data-deplier-unite="${seul.id}" title="Code-barres ou prix à l'unité (${esc(u)})">＋ À l'unité</button>` : "");
   const piedProduits = `<div class="fa-pied">${med ? `<button type="button" class="petit discret" id="voir-equivalents">Équivalents dans la BDPM ▸</button>` : ""}
       <span class="discret">${masquerProduit ? "Un seul produit, sans fabricant précisé : le niveau « produit » apparaît dès qu'on le précise ou qu'on en ajoute un autre."
@@ -303,6 +303,12 @@ async function sectionsArticle(a) {
       choixDuree() + ajout("article_site", "Établissement") + ajout("article_magasin", "Seuil"), corpsSites);
 }
 
+/** Niveau proposé pour un nouveau conditionnement d'un produit : celui au-dessus du plus haut, sinon le premier libre. */
+function niveauSuivant(sesBoites) {
+  const pris = new Set(sesBoites.map((k) => k.niveau)), haut = Math.max(0, ...pris);
+  return haut < 3 ? haut + 1 : [1, 2, 3].find((n) => !pris.has(n)) || 1;
+}
+
 function lierSectionsArticle(zone, a) {
   for (const tr of $$("tr[data-lien]", zone)) tr.addEventListener("click", (ev) => { if (!ev.target.closest("a, button")) location.hash = `#${tr.dataset.lien}`; });
   const recharger = async () => { if (etat.fiche === a) { await chargerLies(a); dessinerParcoursArticle(a); } };
@@ -324,7 +330,7 @@ function lierSectionsArticle(zone, a) {
   }
   for (const b of $$("[data-niveau]", zone)) {
     b.addEventListener("click", async () => {
-      if (await creerALaVolee("conditionnement", { article_id: a.id, reference_id: Number(b.dataset.niveau) })) await recharger();
+      if (await creerALaVolee("conditionnement", { article_id: a.id, reference_id: Number(b.dataset.niveau), niveau: Number(b.dataset.prochain) })) await recharger();
     });
   }
   // « ＋ À l'unité » déplie la ligne de l'unité, où s'ajoutent son code-barres et ses prix.

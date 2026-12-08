@@ -118,7 +118,7 @@ const COULEURS: &[(&str, &str)] = &[("bleu", "Bleu"), ("cyan", "Bleu-vert"), ("v
 const TRAC: &[(&str, &str)] =
     &[("obligatoire", "Obligatoire"), ("facultatif", "Facultatif"), ("sans_objet", "Sans objet")];
 /// Niveaux de conditionnement (GS1 : unité consommateur, colis, palette).
-const NIVEAUX: &[(&str, &str)] = &[("1", "1 · boîte, flacon, sachet…"), ("2", "2 · carton"), ("3", "3 · palette")];
+const NIVEAUX: &[(&str, &str)] = &[("1", "Niveau 1"), ("2", "Niveau 2"), ("3", "Niveau 3")];
 const OUI_NON: &[(&str, &str)] = &[("true", "Oui"), ("false", "Non")];
 const ACTIVITES: &[(&str, &str)] =
     &[("MCO", "MCO"), ("SMR", "SMR"), ("HAD", "HAD"), ("PSY", "Psychiatrie"), ("autre", "Autre")];
@@ -352,13 +352,13 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Conditionnement",
         pluriel: "Conditionnements",
         groupe: "Articles",
-        etiquette: "t.libelle || coalesce(' · ' || (select coalesce(r.laboratoire, r.designation) from reference r where r.id = t.reference_id), '')",
+        etiquette: "'N' || t.niveau || ' · ' || t.libelle || coalesce(' · ' || (select coalesce(r.laboratoire, r.designation) from reference r where r.id = t.reference_id), '')",
         champs: &[
             c("article_id", "Article", Ref("article")).l().p(2).aide("Déduit du produit."),
             c("reference_id", "Produit", Ref("reference")).l().p(1).aide("Produit dont c'est un niveau de conditionnement (celui de la BDPM pour un CIP). Vide à la création : le produit retenu de l'article."),
-            c("forme_id", "Forme", Ref("forme_conditionnement")).req().aide("Boîte, carton, palette… Sa forme dit son niveau (1 : boîte, flacon, sachet… ; 2 : carton ; 3 : palette) ; un produit a au plus un conditionnement par niveau."),
-            c("nombre", "Contient", Decimal).req().aide("Combien du niveau du dessous (carton de 10 boîtes), ou d'unités de stock s'il n'y en a pas (boîte de 14 gélules). Modifiable : commandes et mouvements gardent le contenu qu'ils ont utilisé."),
-            c("niveau", "Niveau", Choix(NIVEAUX)).l().calc(),
+            c("niveau", "Niveau", Choix(NIVEAUX)).l().aide("Place dans l'emboîtement de ce produit : le niveau 1 contient des unités de stock, chaque niveau contient celui du dessous. Propre au produit, pas à la forme : une boîte est le niveau 1 de gélules en vrac, le niveau 2 d'une poudre en sachets (sachet de 5 g, boîte de 10 sachets). Un produit a au plus un conditionnement par niveau. Vide à la création : le niveau habituel de la forme ; un conditionnement plus petit posé à une place prise glisse dessous. Déplacé, il garde ce qu'il contient en unités de stock."),
+            c("forme_id", "Forme", Ref("forme_conditionnement")).req().aide("Boîte, carton, sachet, palette… Elle ne fixe pas le niveau : elle le propose seulement (niveau habituel de la forme)."),
+            c("nombre", "Contient", Decimal).req().aide("Combien du niveau du dessous (carton de 10 boîtes, boîte de 10 sachets), ou d'unités de stock au niveau 1 (boîte de 14 gélules). Modifiable : commandes et mouvements gardent le contenu qu'ils ont utilisé."),
             c("contenu_id", "Contient des", Ref("conditionnement")).calc().aide("Le niveau du dessous du même produit (vide : l'unité de stock)."),
             c("libelle", "Libellé", Texte).l().calc().aide("Composé à partir de la forme, du nombre et du niveau du dessous."),
             c("quantite", "Unités de stock contenues", Decimal).l().calc().aide("Nombre total d'unités de stock (carton de 5 boîtes de 10 compresses : 50)."),
@@ -436,7 +436,7 @@ pub static ENTITES: &[Entite] = &[
 
             c("unite_stock", "Unité de stock", Texte).s("Logistique › Unités").x().aide("Unité dans laquelle se comptent le stock, le PUMP, les cessions et le registre, commune à tous ses produits. Vide à la création : celle du type, puis celle de la présentation BDPM du premier produit avec un CIP. Ne change plus après le premier mouvement."),
             c("conditionnement_achat_id", "Conditionnement d'achat", Ref("conditionnement")).s("Logistique › Unités").derive("conditionnement_defaut(t.id, null, null, false)").aide("La boîte du prix principal : on la change sur le prix du fournisseur."),
-            c("niveau_delivrance", "Délivré aux services", Choix(NIVEAUX)).s("Logistique › Unités").aide("Niveau proposé par défaut pour les sorties vers les UF, chez chaque produit (la boîte de ce produit). Vide : à l'unité de stock."),
+            c("niveau_delivrance", "Délivré aux services", Choix(NIVEAUX)).s("Logistique › Unités").aide("Niveau proposé par défaut pour les sorties vers les UF, pris chez chaque produit (niveau 1 : sa boîte de gélules, ou son sachet de poudre). Vide : à l'unité de stock."),
             c("conditionnement_delivrance_id", "Conditionnement de délivrance", Ref("conditionnement")).s("Logistique › Unités").derive("conditionnement_defaut(t.id, null, null, true)").aide("Le niveau délivré, chez le produit retenu."),
 
             c("lot_entree", "Lot à la réception", Choix(TRAC)).req().s("Logistique › Traçabilité"),
@@ -907,7 +907,7 @@ pub static ENTITES: &[Entite] = &[
         champs: &[
             c("libelle", "Libellé", Texte).req().l().aide("Au singulier, avec une majuscule : Boîte, Carton, Sachet…"),
             c("pluriel", "Pluriel", Texte).l().aide("Vide : le libellé suivi d'un « s » (sauf s, x ou z final). Sert au libellé des conditionnements : carton de 5 boîtes."),
-            c("niveau", "Niveau", Choix(NIVEAUX)).req().l().aide("Un produit a au plus un conditionnement par niveau ; chaque niveau contient le niveau du dessous (carton de 10 boîtes)."),
+            c("niveau", "Niveau habituel", Choix(NIVEAUX)).req().l().aide("Proposé quand on crée un conditionnement de cette forme sans préciser son niveau. Chaque produit peut la placer à un autre : sachet au niveau 1 et boîte au niveau 2 pour une poudre en sachets."),
             c("ordre", "Ordre d'affichage", Entier).l(),
             c("actif", "Actif", Booleen).l(),
         ],
