@@ -39,6 +39,8 @@ def valeurs(S, jours=30):
 
 
 def verifier(S, R):
+    # Une requête directe compte les jours comme l'API (sinon, entre minuit et une heure, la veille pour l'une).
+    assert sql("show timezone") == "Europe/Paris", "fuseau de la base (migration 015)"
     p = valeurs(S)
     # Les autres cas ne bougent la réserve qu'aujourd'hui : avant, seuls les mouvements de ce cas la font varier.
     assert round(p[10] - p[21], 4) == 300, f"il y a 10 jours : 200 ampoules au PUMP de 1,50 € (et non 100 € de plus) : {p[10] - p[21]}"

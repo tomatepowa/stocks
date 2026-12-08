@@ -32,7 +32,7 @@ référentiels officiels dans [README.md](README.md).
 ## Lancer et tester
 
 - Base : PostgreSQL 16 dans Docker, conteneur `stocks-db-1`, `127.0.0.1:5433`, utilisateur, mot de passe,
-  base : `stocks` / `stocks_dev` / `stocks`.
+  base : `stocks` / `stocks_dev` / `stocks`. Fuseau de la base : Europe/Paris (migration 015), pour toute connexion.
 - Serveur : conteneur `stocks-serveur-1` → http://127.0.0.1:8090. `docker compose up -d --build` construit et
   lance tout ; à refaire après une modification Rust ou une migration. Journal : `docker compose logs serveur`.
   Ne pas lancer `cargo run` sur 8090 (port pris par le conteneur).
