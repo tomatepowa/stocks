@@ -791,6 +791,19 @@ table.registre td.ecart { color: var(--alerte); font-weight: 700; }
 .ac-panier[hidden] { display: none; }
 .ac-fours { flex: 1 1 400px; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; max-height: 64px; overflow-y: auto; }
 .ac-valider { display: flex; align-items: center; gap: 8px; }
+.ac-four { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+.ac-joindre { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; white-space: nowrap; }
+.jauge-franco { display: inline-block; width: 48px; height: 6px; border-radius: 3px; background: var(--trait); overflow: hidden; vertical-align: middle; }
+.jauge-franco i { display: block; height: 100%; background: var(--ok); }
+.jauge-franco.attention i { background: #d08a16; }
+.jauge-franco.alerte i { background: var(--alerte); }
+.franco-ok { color: var(--ok); font-size: 12px; white-space: nowrap; }
+.franco-attention { color: #8a5300; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.franco-alerte { color: var(--alerte); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.cd-tete .jauge-franco { margin-left: 4px; }
+.recap-table th[colspan] { position: static; background: var(--fond-doux); color: var(--fg); }
+.recap-table input.cf-qte { width: 56px; text-align: right; }
+dialog.recap .actions { align-items: center; }
 #ac-message:empty { display: none; }
 #ac-message { flex-basis: 100%; }
 
@@ -813,6 +826,12 @@ a.bouton.principal:hover { background: var(--accent-fonce); }
 .bon th.num, .bon td.num { text-align: right; white-space: nowrap; }
 .bon tfoot td { font-weight: 650; border-bottom: 0; }
 .bon + .bon { margin-top: 18px; }
+.bon-section { margin: 14px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .03em; color: var(--fg-doux); }
+.bon-section.bon-stups { color: var(--alerte); border-top: 2px solid var(--alerte); padding-top: 8px; }
+.bon table.bon-stups thead th { background: #fbeceb; }
+.bon-lettres { font-size: 11px; font-style: italic; white-space: normal; }
+.bon tfoot tr.bon-total td { border-top: 2px solid var(--trait-fort); }
+.bon-signature { margin-top: 10px; min-height: 56px; padding: 6px 10px; border: 1px dashed var(--trait-fort); border-radius: var(--rayon-petit); font-size: 12px; color: var(--fg-doux); }
 @page bon { size: A4 portrait; margin: 14mm; }
 @media print {
   .bon { page: bon; max-width: none; padding: 0; border: 0; }

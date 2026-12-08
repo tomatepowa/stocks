@@ -121,12 +121,13 @@ Chaque cas porte son code dans tout ce qu'il crée.
 ## Commandes : CMD
 
 - ✅ CMD01 Commande validée, reçue en deux fois, un retour remplacé, le reliquat soldé.
-- ✅ CMD02 Stupéfiants commandés à part.
+- ✅ CMD02 Stupéfiants commandés avec le reste (défaut) : une seule commande, chaque ligne de stupéfiant repérée pour le bon.
 - ✅ CMD03 Besoins : point de commande atteint, quantité proposée jusqu'au maxi, déduction de ce qui est déjà en commande.
 - ✅ CMD04 Commande validée annulée sans réception ; une commande annulée ne se rouvre pas.
 - ✅ CMD05 Commande de la PUI centrale pour le dépôt du Sud.
 - ✅ CMD06 Commande entière renvoyée au fournisseur d'un coup.
 - ✅ CMD07 Commandes passées d'un clic chez deux fournisseurs : un achat groupé (ACH…) ; envoi des bons noté, annulé, effacé par la remise en préparation, implicite si l'envoi n'est pas suivi.
+- ✅ CMD08 Franco et minimum : place jusqu'au maxi pour anticiper, commandes en préparation listées et complétées par le panier, puis rattachées à l'achat groupé.
 
 ## Réceptions : REC
 
@@ -192,7 +193,7 @@ Chaque cas porte son code dans tout ce qu'il crée.
 
 Les réglages globaux sont changés, vérifiés, puis remis en place.
 
-- ✅ PAR01 Stupéfiants commandés avec le reste.
+- ✅ PAR01 `commande_stupefiants_a_part` = oui : stupéfiants sur une commande à part.
 - ✅ PAR02 `ecart_prix_alerte` = 0 : jamais de confirmation.
 - ✅ PAR03 Alerte de conservation coupée.
 

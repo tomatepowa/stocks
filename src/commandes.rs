@@ -72,7 +72,9 @@ pub async fn a_commander(
                        seuil.mini, seuil.maxi, seuil.point,
                        case when coalesce(st.q, 0) + coalesce(cde.q, 0) <= seuil.declenche
                                  and seuil.cible > coalesce(st.q, 0) + coalesce(cde.q, 0)
-                            then seuil.cible - coalesce(st.q, 0) - coalesce(cde.q, 0) else 0 end as besoin
+                            then seuil.cible - coalesce(st.q, 0) - coalesce(cde.q, 0) else 0 end as besoin,
+                       -- Place jusqu'au maxi (ou au point de commande) : de quoi anticiper pour atteindre un franco.
+                       greatest(seuil.cible - coalesce(st.q, 0) - coalesce(cde.q, 0), 0) as place, seuil.cible
                   from article a
                   join nature n on n.code = a.nature
                   join magasin m on m.id = $1 and m.type = case when n.circuit = 'economat' then 'economat' else 'pui' end
@@ -92,11 +94,20 @@ pub async fn a_commander(
                           order by id = any($7) or besoin > 0 desc, designation, id limit $6)
             select json_build_object(
                 'total', (select count(*) from lignes where $5 or besoin > 0 or id = any($7)),
+                -- Commandes déjà en préparation pour ce magasin : le panier peut les compléter (franco, minimum).
+                'brouillons', (select coalesce(json_agg(json_build_object(
+                        'id', k.id, 'code', k.code, 'fournisseur_id', k.fournisseur_id,
+                        'lignes', (select count(*) from commande_ligne x where x.commande_id = k.id),
+                        'montant', (select coalesce(round(sum(x.quantite * x.prix_unitaire), 2), 0) from commande_ligne x where x.commande_id = k.id),
+                        'stupefiants', exists (select 1 from commande_ligne x join article y on y.id = x.article_id
+                                                where x.commande_id = k.id and y.liste in ('stupefiant', 'assimile_stupefiant')))
+                        order by k.id desc), '[]')
+                     from commande k where k.statut = 'brouillon' and k.magasin_id = $1 and k.etablissement_id = $2),
                 'lignes', (select coalesce(json_agg(json_build_object(
                     'id', l.id, 'code', l.code, 'designation', l.designation, 'unite', l.unite,
                     'stupefiant', l.liste in ('stupefiant', 'assimile_stupefiant'),
                     'stock', l.stock, 'en_commande', l.en_commande, 'sorties', l.sorties,
-                    'mini', l.mini, 'maxi', l.maxi, 'point', l.point, 'besoin', l.besoin,
+                    'mini', l.mini, 'maxi', l.maxi, 'point', l.point, 'besoin', l.besoin, 'place', l.place, 'cible', l.cible,
                     'lot', tracabilite_effective(l.id, $2, 'lot_entree'),
                     'serie', tracabilite_effective(l.id, $2, 'serie_entree'),
                     'peremption', tracabilite_effective(l.id, $2, 'peremption_entree'),
@@ -120,7 +131,8 @@ pub async fn a_commander(
 /// `POST /api/commandes` `{ magasin_id, etablissement_id, valider, lignes: [{ article_id, fournisseur_id,
 /// conditionnement_id, nombre, prix_unitaire }] }` (prix vide : celui du fournisseur) : une commande par fournisseur (stupéfiants à part si c'est le réglage).
 /// `commande_id` : complète cette commande en préparation au lieu d'en créer ; un article déjà présent voit sa
-/// quantité augmentée. Tout passe ou rien.
+/// quantité augmentée. `ajouter: { "<fournisseur_id>": commande_id }` : les lignes de ce fournisseur complètent sa
+/// commande en préparation (franco, minimum) au lieu d'en ouvrir une autre. Tout passe ou rien.
 pub async fn creer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
     let id = |v: &Value, k: &str| v.get(k).and_then(Value::as_i64);
     let lignes = corps.get("lignes").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -134,7 +146,7 @@ pub async fn creer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> R
     let tx = c.transaction().await?;
     tx.execute("select set_config('stocks.utilisateur', $1, true)", &[&"poste local"]).await?;
     let a_part: bool = tx
-        .query_one("select coalesce(parametre_texte('commande_stupefiants_a_part'), 'oui') = 'oui'", &[])
+        .query_one("select coalesce(parametre_texte('commande_stupefiants_a_part'), 'non') = 'oui'", &[])
         .await?
         .get(0);
     let mut groupes: BTreeMap<(i64, bool), Vec<&Value>> = BTreeMap::new();
@@ -165,10 +177,42 @@ pub async fn creer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> R
     } else {
         None
     };
+    let ajouter = corps.get("ajouter").and_then(Value::as_object);
     let mut crees = Vec::new();
-    for ((fournisseur, _), lignes) in groupes {
-        let commande: i64 = match existante {
-            Some(k) => k,
+    for ((fournisseur, stup), lignes) in groupes {
+        // Commande en préparation de ce fournisseur à compléter (stupéfiants à part : seulement si elle est du même genre).
+        let jointe: Option<i64> = match ajouter.and_then(|m| m.get(&fournisseur.to_string())).and_then(Value::as_i64) {
+            Some(k) if existante.is_none() => {
+                let magasin = id(&corps, "magasin_id");
+                let etab = id(&corps, "etablissement_id");
+                let r = tx
+                    .query_opt(
+                        "select k.code, k.statut = 'brouillon',
+                                exists (select 1 from commande_ligne x join article y on y.id = x.article_id
+                                         where x.commande_id = k.id and y.liste in ('stupefiant', 'assimile_stupefiant')),
+                                exists (select 1 from commande_ligne x join article y on y.id = x.article_id
+                                         where x.commande_id = k.id and y.liste is distinct from 'stupefiant' and y.liste is distinct from 'assimile_stupefiant')
+                           from commande k where k.id = $1 and k.fournisseur_id = $2 and k.magasin_id = $3 and k.etablissement_id = $4
+                            for update",
+                        &[&k, &fournisseur, &magasin, &etab],
+                    )
+                    .await?
+                    .ok_or_else(|| refus("Commande à compléter introuvable chez ce fournisseur pour ce magasin"))?;
+                let (code, prepa, a_stup, a_autres): (String, bool, bool, bool) = (r.get(0), r.get(1), r.get(2), r.get(3));
+                if !prepa {
+                    return Err(refus(format!("La commande {code} n'est plus en préparation : rechargez la page")));
+                }
+                (!a_part || if stup { !a_autres } else { !a_stup }).then_some(k)
+            }
+            _ => None,
+        };
+        let commande: i64 = match existante.or(jointe) {
+            Some(k) => {
+                if jointe.is_some() && achat.is_some() {
+                    tx.execute("update commande set achat_id = coalesce(achat_id, $2) where id = $1", &[&k, &achat]).await?;
+                }
+                k
+            }
             None => {
                 let magasin = id(&corps, "magasin_id").ok_or_else(|| refus("Choisissez le magasin à livrer"))?;
                 let etab = id(&corps, "etablissement_id").ok_or_else(|| refus("Choisissez l'établissement qui commande"))?;

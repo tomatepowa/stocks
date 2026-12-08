@@ -38,6 +38,9 @@ function ecartPrix(prix, connu, contenance = 1, quoi = "Tarif") {
 
 const pluriel = (n, mot) => `${nf.format(n)} ${mot}${n > 1 ? "s" : ""}`;
 
+/** Réglage : stupéfiants sur une commande à eux (sinon avec le reste, à part sur le bon de commande). */
+const stupsAPart = () => parametre("commande_stupefiants_a_part", "non") === "oui";
+
 /** Réglage : une commande validée attend d'être envoyée au fournisseur (sinon validée vaut envoyée). */
 const suivreEnvoi = () => parametre("commande_suivre_envoi", "oui") === "oui";
 
@@ -49,7 +52,8 @@ async function pageAchats() {
   etat.modifie = false;
   const requete = new URLSearchParams(etat.hash.split("?")[1] || "");
   const a = (etat.achats ??= { magasin: "", etab: "", panier: new Map(), prix: new Map() });
-  Object.assign(a, { fournisseur: requete.get("fournisseur_id") || "", vue: "besoins", q: requete.get("q") || "", commande: null, copie: null });
+  Object.assign(a, { fournisseur: requete.get("fournisseur_id") || "", vue: "besoins", q: requete.get("q") || "", commande: null, copie: null,
+    brouillons: [], sans: new Set() });
   viderPanier();
   // Commander la même chose (#achats?copie=CDE000022) : mêmes magasin, fournisseur, articles et quantités, au tarif du jour.
   if (requete.get("copie")) {
@@ -114,6 +118,7 @@ async function pageAchats() {
   $("#ac-q").addEventListener("input", (ev) => { clearTimeout(minuterie); minuterie = setTimeout(() => { a.q = ev.target.value.trim(); recharger(); }, 250); });
   await recharger();
   if (ouvrir) ouvrirMagasins();
+  if (fixe && requete.get("completer")) completerFournisseur(fixe.fournisseur_id);
   // Un seul article cherché (bouton « Commander » de sa fiche) : il reste à saisir la quantité.
   const quantites = $$("#ac-liste .ac-qte");
   if (requete.get("q") && quantites.length === 1) quantites[0].focus();
@@ -183,6 +188,7 @@ async function chargerAchats(proposer = false) {
   let r;
   try { r = await api(`/api/achats?${p}`); } catch (err) { zone.innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; return; }
   if (a.demande !== demande || !zone.isConnected) return;  // une recherche plus récente est partie
+  a.brouillons = a.commande ? [] : r.brouillons || [];
   // Proposition restée telle quelle chez un autre fournisseur que celui qu'on vient de choisir : retirée.
   if (a.fournisseur) for (const [id, x] of a.panier) if (x.auto && String(x.offre.fournisseur_id) !== String(a.fournisseur)) a.panier.delete(id);
   for (const l of r.lignes) {
@@ -264,7 +270,7 @@ const nombrePropose = (l) => Math.ceil(Number(l.besoin) / Number(l.offre.contena
 /** Une commande en préparation garde son genre : stupéfiants à part du reste, si c'est le réglage. */
 function vaAvecCommande(l) {
   const c = etat.achats.commande;
-  return !c || parametre("commande_stupefiants_a_part", "oui") !== "oui" || l.stupefiant === !!(c.lignes[0] && c.lignes[0].stupefiant);
+  return !c || !stupsAPart() || l.stupefiant === !!(c.lignes[0] && c.lignes[0].stupefiant);
 }
 
 // Prix d'un conditionnement : tarif du fournisseur, ou celui saisi à la main.
@@ -321,38 +327,76 @@ function majMontantAchat(tr, l) {
   $(".ac-ecart", tr).innerHTML = ecartAchat(l);
 }
 
-/** Panier regroupé par fournisseur : fournisseur → { o (offre), lignes, total, articles (désignations) }. */
+/** Commande en préparation du fournisseur que le panier complète (la plus récente), sauf si on l'a décoché. */
+function brouillonDe(fournisseur) {
+  const a = etat.achats;
+  return a.sans.has(fournisseur) ? null : (a.brouillons || []).find((b) => b.fournisseur_id === fournisseur) || null;
+}
+
+/** Panier regroupé par fournisseur : fournisseur → { o (offre), lignes, total, articles (désignations), stup,
+ *  brouillon (commande en préparation complétée), base (montant déjà commandé : ce brouillon ou la commande complétée) }. */
 function panierParFournisseur() {
-  const parFour = new Map();
-  for (const x of etat.achats.panier.values()) {
-    const f = parFour.get(x.offre.fournisseur_id) || { o: x.offre, lignes: 0, total: 0, articles: [], stup: 0 };
+  const a = etat.achats, parFour = new Map();
+  for (const x of a.panier.values()) {
+    const fid = x.offre.fournisseur_id;
+    let f = parFour.get(fid);
+    if (!f) {
+      const brouillon = a.commande ? null : brouillonDe(fid);
+      f = { o: x.offre, lignes: 0, total: 0, articles: [], stup: 0, brouillon,
+        base: a.commande ? a.commande.lignes.reduce((n, l) => n + l.quantite * l.prix_unitaire, 0) : brouillon ? Number(brouillon.montant) : 0 };
+      parFour.set(fid, f);
+    }
     f.lignes++; f.total += montantAchat(x); f.articles.push(x.article.designation); f.stup += x.article.stupefiant ? 1 : 0;
-    parFour.set(x.offre.fournisseur_id, f);
   }
   return parFour;
 }
 
-/** Minimum de commande ou franco de port pas atteint. */
-const alerteFranco = (f) => (Number(f.o.minimum) > f.total ? `minimum ${euros(f.o.minimum)}` : Number(f.o.franco) > f.total ? `franco à ${euros(f.o.franco)}` : "");
+/** Où en est un montant face au minimum de commande et au franco de port du fournisseur (`o` : { minimum, franco }) :
+ *  { quoi (« minimum », « franco », ou vide sans condition), seuil, manque (0 : atteint), texte, classe }. Le minimum passe
+ *  d'abord : en dessous, le fournisseur peut refuser la commande ; sous le franco, il facture le port. */
+function etatFranco(o, montant) {
+  const mini = Number(o.minimum) || 0, franco = Number(o.franco) || 0;
+  if (mini > montant + 0.005) return { quoi: "minimum", seuil: mini, manque: mini - montant, classe: "alerte", texte: `minimum ${euros(mini)} : manque ${euros(mini - montant)}` };
+  if (franco > montant + 0.005) return { quoi: "franco", seuil: franco, manque: franco - montant, classe: "attention", texte: `franco ${euros(franco)} : manque ${euros(franco - montant)}` };
+  if (franco || mini) return { quoi: franco ? "franco" : "minimum", seuil: franco || mini, manque: 0, classe: "ok", texte: `${franco ? "franco" : "minimum"} ${euros(franco || mini)} ✓` };
+  return { quoi: "", seuil: 0, manque: 0, classe: "", texte: "" };
+}
+const francoFour = (f) => etatFranco(f.o, f.total + f.base);
+
+/** Minimum de commande ou franco de port pas atteint (texte court), sinon vide. */
+const alerteFranco = (f) => { const e = etatFranco(f.o, f.total + (f.base || 0)); return e.manque ? e.texte : ""; };
+
+/** Jauge du montant vers le franco (ou le minimum) : remplie à 100 % quand il est atteint. */
+function jaugeFranco(e, montant) {
+  if (!e.quoi) return "";
+  const pct = Math.min(100, Math.round((montant / e.seuil) * 100));
+  return `<span class="jauge-franco ${e.classe}" title="${esc(e.texte)}"><i style="width:${pct}%"></i></span>`;
+}
 
 /** Relecture avant de commander chez plusieurs fournisseurs d'un coup : vrai si on confirme. */
 function relireCommandes(parFour) {
   const fours = [...parFour.values()].sort((x, y) => x.o.fournisseur.localeCompare(y.o.fournisseur));
   const total = fours.reduce((n, f) => n + f.total, 0);
   // Stupéfiants commandés à part (réglage) : deux commandes chez un même fournisseur.
-  const aPart = parametre("commande_stupefiants_a_part", "oui") === "oui";
+  const aPart = stupsAPart();
   const n = fours.reduce((k, f) => k + (aPart && f.stup && f.stup < f.lignes ? 2 : 1), 0);
   const articles = (f) => `${f.articles.slice(0, 3).map(esc).join(", ")}${f.articles.length > 3 ? ` <span class="discret">et ${f.articles.length - 3} de plus</span>` : ""}`;
   return recapituler({
     titre: `Commander chez ${fours.length} fournisseurs ?`,
     colonnes: ["Fournisseur", "Articles", "Conditions", "Lignes"], compte: "fournisseur",
     entete: [["Livrer à", avecCodes(texteCombo("ac-magasin"))]],
-    lignes: fours.map((f) => ({ article: `<b>${esc(f.o.fournisseur)}</b>`, lot: articles(f),
-      lieu: f.o.franco ? `franco ${euros(f.o.franco)}` : f.o.minimum ? `minimum ${euros(f.o.minimum)}` : "",
-      quantite: nf.format(f.lignes), montant: euros(f.total),
-      alerte: alerteFranco(f) && `${alerteFranco(f)} non atteint : frais de port ou refus possibles` })),
-    total: `${euros(total)} HT`,
-    notes: [`${n} commandes validées${n > fours.length ? " (stupéfiants à part)" : ""} : prix et quantités figés.`, suivreEnvoi() ? "Leurs bons seront ensuite à envoyer, rassemblés dans un achat groupé." : "Rassemblées dans un achat groupé."],
+    lignes: fours.map((f) => {
+      const e = francoFour(f);
+      return { article: `<b>${esc(f.o.fournisseur)}</b>${f.brouillon ? `<div class="discret">avec ${codeHtml(f.brouillon.code)} en préparation : ${pluriel(Number(f.brouillon.lignes), "ligne")}, ${euros(f.brouillon.montant)}</div>` : ""}`,
+        lot: `${articles(f)}${f.stup && !aPart ? ` <span class="badge petit alerte" title="Sur la même commande, à part sur le bon">dont ${nf.format(f.stup)} stup.</span>` : ""}`,
+        lieu: e.texte, quantite: nf.format(f.lignes), montant: euros(f.total + f.base),
+        alerte: e.manque ? (e.quoi === "minimum" ? "Minimum de commande non atteint : le fournisseur peut refuser la commande" : "Franco non atteint : frais de port facturés") : "" };
+    }),
+    total: `${euros(total + fours.reduce((x, f) => x + f.base, 0))} HT`,
+    notes: [`${n} commandes validées${n > fours.length ? " (stupéfiants à part)" : ""} : prix et quantités figés.`,
+      ...(fours.some((f) => f.brouillon) ? ["Les commandes déjà en préparation sont complétées puis validées avec le reste."] : []),
+      ...(!aPart && fours.some((f) => f.stup) ? ["Stupéfiants sur la même commande que le reste, à part sur le bon."] : []),
+      suivreEnvoi() ? "Leurs bons seront ensuite à envoyer, rassemblés dans un achat groupé." : "Rassemblées dans un achat groupé."],
     oui: `Valider les ${n} commandes`,
   });
 }
@@ -366,26 +410,139 @@ function dessinerPanier() {
   if (!a.panier.size) return;
   const parFour = panierParFournisseur();
   const total = [...parFour.values()].reduce((n, f) => n + f.total, 0);
-  zone.innerHTML = `<div class="ac-fours">${[...parFour.values()].sort((x, y) => x.o.fournisseur.localeCompare(y.o.fournisseur)).map((f) => `<span class="ac-four">
-      <b>${esc(f.o.fournisseur)}</b> ${pluriel(f.lignes, "ligne")}, ${euros(f.total)}${alerteFranco(f) ? ` <span class="badge petit attention">${alerteFranco(f)}</span>` : ""}</span>`).join("")}</div>
+  const sansBrouillon = a.commande ? [] : [...parFour.keys()].filter((fid) => a.sans.has(fid) && (a.brouillons || []).some((b) => b.fournisseur_id === fid));
+  zone.innerHTML = `<div class="ac-fours">${[...parFour.entries()].sort(([, x], [, y]) => x.o.fournisseur.localeCompare(y.o.fournisseur)).map(([fid, f]) => {
+      const e = francoFour(f), b = f.brouillon || (sansBrouillon.includes(fid) && a.brouillons.find((x) => x.fournisseur_id === fid));
+      return `<span class="ac-four" data-four="${fid}">
+      <b>${esc(f.o.fournisseur)}</b> ${pluriel(f.lignes, "ligne")}${f.stup ? ` <span class="badge petit alerte" title="${stupsAPart() ? "Commandés à part" : "Sur la même commande, à part sur le bon"}">dont ${nf.format(f.stup)} stup.</span>` : ""}, ${euros(f.total)}
+      ${b ? `<label class="ac-joindre" title="Ajouter ces lignes à la commande déjà en préparation chez ce fournisseur"><input type="checkbox" data-joindre="${fid}" ${f.brouillon ? "checked" : ""}> + ${codeHtml(b.code)} ${euros(b.montant)}</label>` : ""}
+      ${a.commande ? `<span class="discret">+ déjà ${euros(f.base)}</span>` : ""}
+      ${jaugeFranco(e, f.total + f.base)}${e.texte ? `<span class="franco-${e.classe}">${e.texte}</span>` : ""}
+      ${e.manque ? `<button type="button" class="petit" data-completer="${fid}" title="Articles de ce fournisseur à anticiper, ou à lui prendre plutôt qu'à un autre">Compléter</button>` : ""}</span>`;
+    }).join("")}</div>
     <div class="ac-valider"><strong>${euros(total)} HT</strong>
       ${a.commande ? `<button type="button" class="principal" data-creer="non">Ajouter à la commande</button>`
         : `<button type="button" data-creer="non" title="À relire ou à compléter plus tard">Garder en préparation</button>
            <button type="button" class="principal" data-creer="oui">${parFour.size > 1 ? `Commander chez ${parFour.size} fournisseurs` : "Commander"}</button>`}</div>
     <div id="ac-message"></div>`;
   for (const b of $$("[data-creer]", zone)) b.addEventListener("click", () => creerCommandes(b.dataset.creer === "oui"));
+  for (const b of $$("[data-completer]", zone)) b.addEventListener("click", () => completerFournisseur(Number(b.dataset.completer)));
+  for (const c of $$("[data-joindre]", zone)) c.addEventListener("change", () => {
+    const fid = Number(c.dataset.joindre);
+    if (c.checked) a.sans.delete(fid); else a.sans.add(fid);
+    dessinerPanier();
+  });
+}
+
+/** Fenêtre « Compléter » : de quoi atteindre le franco (ou le minimum) d'un fournisseur. D'abord les articles du panier
+ *  prévus chez un autre fournisseur qui les vend aussi (écart de prix affiché), puis ses articles à commander ou sous
+ *  leur maxi, les plus près de leur point de commande en tête (quantité : jusqu'au maxi). */
+async function completerFournisseur(fid) {
+  const a = etat.achats;
+  const p = new URLSearchParams({ magasin_id: a.magasin, etablissement_id: a.etab, fournisseur_id: fid, catalogue: "oui" });
+  let r;
+  try { r = await api(`/api/achats?${p}`); } catch (err) { message(err.message, "erreur"); return; }
+  const offreChez = (l) => l.offres.find((o) => o.fournisseur_id === fid);
+  const parFour = panierParFournisseur();
+  const f = parFour.get(fid);
+  const o = f ? f.o : (r.lignes.map(offreChez).find(Boolean) || (a.commande && { fournisseur: a.commande.fournisseur.raison_sociale,
+    minimum: a.commande.fournisseur.minimum_commande, franco: a.commande.fournisseur.franco_port }));
+  if (!o) { message("Aucun article chez ce fournisseur pour ce magasin.", "attention"); return; }
+  const base = f ? f.total + f.base : a.commande ? a.commande.lignes.reduce((n, l) => n + l.quantite * l.prix_unitaire, 0) : 0;
+  const prixUnite = (o2) => (o2.prix === null ? null : Number(o2.prix));
+  // 1. Panier prévu ailleurs, que ce fournisseur vend aussi.
+  const deplacer = [...a.panier.values()].filter((x) => x.offre.fournisseur_id !== fid && x.article.offres.some((y) => y.fournisseur_id === fid))
+    .map((x) => {
+      const cible = x.article.offres.find((y) => y.fournisseur_id === fid), unites = x.nombre * Number(x.offre.contenance);
+      const nombre = Math.ceil(unites / Number(cible.contenance) - 1e-9), autre = parFour.get(x.offre.fournisseur_id);
+      const reste = autre ? autre.total + autre.base - montantAchat(x) : 0;
+      return { x, l: x.article, offre: cible, nombre, montant: nombre * (tarifAchat(cible) || 0), avant: montantAchat(x),
+        apresAutre: autre && autre.lignes > 1 ? etatFranco(autre.o, reste) : null };
+    });
+  // 2. Ses articles à commander ou sous leur maxi, hors panier.
+  const anticiper = r.lignes.filter((l) => !a.panier.has(l.id) && offreChez(l) && (Number(l.besoin) > 0 || Number(l.place) > 0) && (!a.commande || vaAvecCommande(l)))
+    .map((l) => {
+      const offre = offreChez(l), q = Number(l.besoin) > 0 ? Number(l.besoin) : Number(l.place);
+      const nombre = Math.max(1, Math.ceil(q / Number(offre.contenance) - 1e-9));
+      return { l, offre, nombre, montant: nombre * (tarifAchat(offre) || 0),
+        couverture: Number(l.cible) ? (Number(l.stock) + Number(l.en_commande)) / Number(l.cible) : 1 };
+    })
+    .sort((x, y) => (Number(y.l.besoin) > 0) - (Number(x.l.besoin) > 0) || x.couverture - y.couverture || x.l.designation.localeCompare(y.l.designation))
+    .slice(0, 40);
+  const e0 = etatFranco(o, base);
+  const d = document.createElement("dialog");
+  for (const x of $$("dialog.question")) x.close("");
+  d.className = "question recap";
+  const rangDeplacer = (c, i) => {
+    const ecart = c.montant - c.avant;
+    return `<tr><td><label><input type="checkbox" data-i="d${i}"> ${codeHtml(c.l.code)} ${esc(c.l.designation)}</label>${c.l.stupefiant ? ` <span class="badge petit alerte">stup.</span>` : ""}
+      <div class="discret">prévu chez ${esc(c.x.offre.fournisseur)} : ${euros(c.avant)}${c.apresAutre && c.apresAutre.manque ? ` · <span class="recap-moins">le laisserait sous son ${c.apresAutre.quoi}</span>` : ""}</div></td>
+      <td>${esc(c.offre.conditionnement || c.l.unite)}</td><td class="num">${nf.format(c.nombre)}</td>
+      <td class="num">${euros(c.montant)}${Math.abs(ecart) >= 0.005 ? `<div class="${ecart > 0 ? "recap-moins" : "recap-plus"}">${ecart > 0 ? "+" : "−"}${euros(Math.abs(ecart))}</div>` : ""}</td></tr>`;
+  };
+  const rangAnticiper = (c, i) => `<tr><td><label><input type="checkbox" data-i="a${i}"> ${codeHtml(c.l.code)} ${esc(c.l.designation)}</label>${c.l.stupefiant ? ` <span class="badge petit alerte">stup.</span>` : ""}
+      <div class="discret">stock ${nf.format(Number(c.l.stock))}${Number(c.l.en_commande) ? ` + ${nf.format(Number(c.l.en_commande))} en commande` : ""} ${esc(c.l.unite)}${c.l.point !== null ? ` · commander à ${nf.format(Number(c.l.point))}` : ""}${c.l.maxi !== null ? ` · maxi ${nf.format(Number(c.l.maxi))}` : ""}${Number(c.l.sorties) ? ` · ${nf.format(Number(c.l.sorties))} sortis en 30 j` : ""}${Number(c.l.besoin) > 0 ? ` · <b class="ac-bas">à commander</b>` : ""}</div></td>
+      <td>${esc(c.offre.conditionnement || c.l.unite)}</td>
+      <td class="num"><input type="text" inputmode="decimal" class="cf-qte" data-q="a${i}" value="${nf.format(c.nombre)}" aria-label="Quantité de ${esc(c.l.designation)}"></td>
+      <td class="num" data-m="a${i}">${c.offre.prix === null ? `<span class="discret">prix inconnu</span>` : euros(c.montant)}</td></tr>`;
+  d.innerHTML = `<form method="dialog"><h2>Compléter la commande chez ${esc(o.fournisseur)}</h2>
+    <div class="recap-entete"><span><span class="discret">Déjà</span> <strong>${euros(base)} HT</strong></span><span class="franco-${e0.classe}">${esc(e0.texte)}</span></div>
+    <div class="recap-table"><table><thead><tr><th>Article</th><th>Conditionnement</th><th class="num">Quantité</th><th class="num">Montant HT</th></tr></thead><tbody>
+    ${deplacer.length ? `<tr><th colspan="4">Au panier chez un autre fournisseur : à prendre ici</th></tr>${deplacer.map(rangDeplacer).join("")}` : ""}
+    ${anticiper.length ? `<tr><th colspan="4">À commander ou à anticiper (jusqu'au maxi), les plus proches du point de commande d'abord</th></tr>${anticiper.map(rangAnticiper).join("")}` : ""}
+    ${deplacer.length || anticiper.length ? "" : `<tr><td colspan="4" class="discret">Aucun autre article de ce fournisseur sous son maxi pour ce magasin.</td></tr>`}
+    </tbody></table></div>
+    <div class="recap-pied"><span id="cf-bilan"></span></div>
+    <div class="actions"><button type="button" id="cf-auto" title="Coche dans l'ordre de la liste jusqu'à atteindre le seuil">Cocher jusqu'au ${e0.quoi || "franco"}</button><span class="espace"></span>
+      <button value="" autofocus>Retour</button><button value="oui" class="principal">Ajouter au panier</button></div></form>`;
+  document.body.append(d);
+  d.addEventListener("keydown", (ev) => ev.stopPropagation());
+  const choix = (k) => (k[0] === "d" ? deplacer : anticiper)[Number(k.slice(1))];
+  const coches = () => $$("input[type=checkbox][data-i]", d).filter((c) => c.checked).map((c) => choix(c.dataset.i));
+  const bilan = () => {
+    const ajout = coches().reduce((n, c) => n + c.montant, 0), e = etatFranco(o, base + ajout);
+    $("#cf-bilan", d).innerHTML = `Avec la sélection : <strong>${euros(base + ajout)} HT</strong> ${jaugeFranco(e, base + ajout)} <span class="franco-${e.classe}">${esc(e.texte)}</span>`;
+    return e;
+  };
+  for (const q of $$(".cf-qte", d)) q.addEventListener("input", () => {
+    const c = choix(q.dataset.q), n = nombreSaisi(q.value);
+    if (n > 0) { c.nombre = n; c.montant = n * (tarifAchat(c.offre) || 0); }
+    $(`[data-m="${q.dataset.q}"]`, d).textContent = c.offre.prix === null ? "prix inconnu" : euros(c.montant);
+    bilan();
+  });
+  for (const c of $$("input[type=checkbox]", d)) c.addEventListener("change", bilan);
+  $("#cf-auto", d).addEventListener("click", () => {
+    for (const c of $$("input[type=checkbox][data-i]", d)) {
+      if (!bilan().manque) break;
+      if (!c.checked && choix(c.dataset.i).montant > 0) c.checked = true;
+    }
+    bilan();
+  });
+  bilan();
+  d.addEventListener("close", () => {
+    d.remove();
+    if (d.returnValue !== "oui") return;
+    const retenus = coches();
+    for (const c of retenus) a.panier.set(c.l.id, { article: c.l, offre: c.offre, nombre: c.nombre, auto: false });
+    if (retenus.length) { chargerAchats(); message(`${pluriel(retenus.length, "article")} ajouté${retenus.length > 1 ? "s" : ""} chez ${o.fournisseur}.`, "ok"); }
+  });
+  d.showModal();
 }
 
 async function creerCommandes(valider) {
   const a = etat.achats;
   if (valider && !(await confirmerPrix([...a.panier.values()].map((x) => ({ nom: x.article.designation, prix: prixAchat(x.article.id, x.offre), connu: tarifAchat(x.offre) })), "Commander à ces prix ?", "Commander"))) return;
-  if (valider && !a.commande) {
-    const parFour = panierParFournisseur();
-    if (parFour.size > 1 && !(await relireCommandes(parFour))) return;
+  const parFour = panierParFournisseur();
+  if (valider && !a.commande && parFour.size > 1) { if (!(await relireCommandes(parFour))) return; }
+  else if (valider) {
+    const [f] = parFour.values(), e = francoFour(f);
+    if (e.manque && !(await demander(`${e.quoi === "minimum" ? "Minimum de commande" : "Franco de port"} non atteint chez ${f.o.fournisseur} : commander quand même ?\n${e.texte}.\n${
+      e.quoi === "minimum" ? "Le fournisseur peut refuser la commande." : "Les frais de port seront facturés."} « Compléter » propose de quoi l'atteindre.`, "Commander quand même"))) return;
   }
   for (const b of $$("#ac-panier button")) b.disabled = true;
   const corps = {
     magasin_id: Number(a.magasin), etablissement_id: Number(a.etab), commande_id: a.commande ? a.commande.id : null, valider,
+    ajouter: Object.fromEntries([...parFour].filter(([, f]) => f.brouillon).map(([fid, f]) => [fid, f.brouillon.id])),
     lignes: [...a.panier].map(([id, x]) => {
       const p = a.prix.get(clePrix(id, x.offre));
       return { article_id: id, fournisseur_id: x.offre.fournisseur_id, conditionnement_id: x.offre.conditionnement_id, nombre: x.nombre,
@@ -543,9 +700,14 @@ async function dessinerCommande(id) {
   const prixCond = (l, p) => (p === null ? null : +(Number(p) * Number(l.contenance)).toFixed(4));
   const ecart = (l, p, connu, quoi) => ecartPrix(prixCond(l, p), prixCond(l, connu), l.contenance, quoi);
   const ecartRecu = (l) => ecart(l, l.valeur_recue, l.prix_unitaire, "Commandé à");
+  const franco = etatFranco({ minimum: c.fournisseur.minimum_commande, franco: c.fournisseur.franco_port }, total);
+  const stups = c.lignes.filter((l) => l.stupefiant).length;
   marquerClos(zone, ["terminee", "annulee"].includes(c.statut));
   zone.innerHTML = `${friseCommande(c)}${fil}<div class="prix-connus-tete cd-tete">
-      <strong>${pluriel(c.lignes.length, "article")} · ${euros(total)} HT</strong><span class="espace"></span>
+      <strong>${pluriel(c.lignes.length, "article")} · ${euros(total)} HT</strong>
+      ${franco.texte && c.statut !== "annulee" ? `${jaugeFranco(franco, total)}<span class="franco-${franco.classe}">${franco.texte}</span>` : ""}
+      ${prepa && franco.manque ? `<a class="bouton petit" href="#achats?commande=${c.id}&amp;completer=oui" title="Articles de ce fournisseur à anticiper">Compléter</a>` : ""}
+      ${stups ? `<span class="badge petit alerte" title="${c.lignes.length > stups ? "À part sur le bon de commande" : "Commande de stupéfiants"}">${pluriel(stups, "stupéfiant")}</span>` : ""}<span class="espace"></span>
       ${prepa ? `<a class="bouton${c.lignes.length ? "" : " principal"}" href="#achats?commande=${c.id}">＋ Ajouter des articles</a>${c.lignes.length ? bouton("valider", "principal") : ""}` : ""}
       ${attendue && !recu ? bouton("annuler", "discret") + bouton("reprendre", "discret") : ""}
       ${c.statut === "validee" && c.envoyee_le && suivreEnvoi() && !recu ? bouton("pas_envoyee", "discret") : ""}
@@ -557,7 +719,7 @@ async function dessinerCommande(id) {
       ${attendue ? `<a class="bouton${commandeAEnvoyer(c) ? "" : " principal"}" href="#receptionner/${c.code}">${recu ? "Réceptionner le reste" : "Réceptionner"}</a>` : ""}</div>
     ${c.lignes.length ? `<table class="cd-lignes"><thead><tr><th>Article</th><th>Conditionnement</th><th class="num">Commandé</th>${prepa ? "" : `<th class="num">Reçu</th><th class="num">Reste</th>`}
       <th class="num">Prix HT</th><th class="num">Montant HT</th>${prepa ? "<th></th>" : ""}</tr></thead><tbody>${c.lignes.map((l) => `<tr data-ligne="${l.id}">
-      <td><a href="#article/${l.article_id}">${codeHtml(l.code)} ${esc(l.designation)}</a>${l.reference ? ` <span class="discret">réf. ${esc(l.reference)}</span>` : ""}</td>
+      <td><a href="#article/${l.article_id}">${codeHtml(l.code)} ${esc(l.designation)}</a>${l.stupefiant ? ` <span class="badge petit alerte">stup.</span>` : ""}${l.reference ? ` <span class="discret">réf. ${esc(l.reference)}</span>` : ""}</td>
       <td>${esc(l.conditionnement || l.unite)}</td>
       <td class="num">${prepa ? `<input type="text" inputmode="decimal" class="cd-qte" value="${unites(l, l.quantite)}" aria-label="Quantité">` : unites(l, l.quantite)}${soit(l, l.quantite)}</td>
       ${prepa ? "" : `<td class="num">${Number(l.recu) ? `${unites(l, l.recu)}${soit(l, l.recu)}` : ""}${Number(l.renvoye_sans)
@@ -647,10 +809,10 @@ async function dessinerAchat(id) {
       ${aEnvoyer.length ? `<button type="button" class="principal" id="ach-envoyer">${aEnvoyer.length > 1 ? `Marquer les ${aEnvoyer.length} envoyées` : "Marquer envoyée"}</button>` : ""}</div>
     <table class="cd-lignes"><thead><tr><th>Commande</th><th>Fournisseur</th><th class="num">Lignes</th><th class="num">Montant HT</th><th>Avancement</th><th>Envoi</th></tr></thead><tbody>
     ${a.commandes.map((c) => `<tr${c.statut === "annulee" ? ` class="discret"` : ""}>
-      <td><a href="#commande/${c.id}">${codeHtml(c.code)}</a>${c.stupefiants ? ` <span class="badge petit">stupéfiants</span>` : ""}</td>
+      <td><a href="#commande/${c.id}">${codeHtml(c.code)}</a>${c.stupefiants ? ` <span class="badge petit alerte">stupéfiants</span>` : ""}</td>
       <td><a href="#fournisseur/${c.fournisseur_id}">${avecCodes(c.fournisseur)}</a>${c.email || c.telephone ? `<div class="discret">${[c.email, c.telephone].filter(Boolean).map(esc).join(" · ")}</div>` : ""}</td>
       <td class="num">${nf.format(c.lignes)}</td>
-      <td class="num">${euros(c.montant)}${c.statut === "brouillon" && franco(c) ? `<div><span class="badge petit attention">${franco(c)}</span></div>` : ""}</td>
+      <td class="num">${euros(c.montant)}${c.statut !== "annulee" && franco(c) ? `<div><span class="badge petit ${c.statut === "brouillon" ? "attention" : "gris"}" title="${c.statut === "brouillon" ? "À compléter avant de valider" : "Commande validée sous ce seuil"}">${franco(c)}</span></div>` : ""}</td>
       <td class="nowrap"${commandeAttendue(c) && c.livraison_prevue ? ` title="Livraison prévue le ${dateFr(c.livraison_prevue)}"` : ""}>${avancementCommande(c)}</td>
       <td>${["brouillon", "annulee"].includes(c.statut) ? "" : `<a href="#bon_commande/${c.code}">Bon</a> `}${c.envoyee_le ? `<span class="hc-ok">✓</span> ${dateFr(c.envoyee_le)}`
         : commandeAEnvoyer(c) ? `<button type="button" class="petit" data-envoyer="${c.id}">Marquer envoyée</button>` : ""}</td></tr>`).join("")}</tbody></table>
@@ -680,19 +842,53 @@ function bonCommandeHtml(c) {
   const adresse = (x) => [x.adresse, [x.code_postal, x.commune].filter(Boolean).join(" ")].filter(Boolean).map(esc).join("<br>");
   const f = c.fournisseur, e = c.etablissement;
   const total = c.lignes.reduce((n, l) => n + l.quantite * l.prix_unitaire, 0);
+  const montant = (ls) => ls.reduce((n, l) => n + l.quantite * l.prix_unitaire, 0);
+  const rang = (l, lettres) => `<tr><td>${esc(l.reference || l.cip13 || l.code)}</td><td>${esc(l.designation)}</td><td>${esc(l.conditionnement || l.unite)}</td>
+          <td class="num"><b>${nf.format(Number(l.nombre))}</b>${lettres && nombreEnLettres(Number(l.nombre)) ? `<div class="bon-lettres">${nombreEnLettres(Number(l.nombre))}</div>` : ""}${Number(l.contenance) === 1 ? "" : `<div class="soit">= ${esc(enUnites(l.quantite, l.unite))}</div>`}</td><td class="num">${l.prix_unitaire === null ? "" : euros(l.prix_unitaire * l.contenance)}</td>
+          <td class="num">${euros(l.quantite * l.prix_unitaire)}</td></tr>`;
+  // Stupéfiants et assimilés : à part, quantités aussi en toutes lettres.
+  const stups = c.lignes.filter((l) => l.stupefiant), autres = c.lignes.filter((l) => !l.stupefiant);
+  const tete = `<thead><tr><th>Réf. fournisseur</th><th>Désignation</th><th>Conditionnement</th><th class="num">Quantité</th><th class="num">Prix HT</th><th class="num">Montant HT</th></tr></thead>`;
+  const tableaux = !stups.length ? `<table>${tete}<tbody>${autres.map((l) => rang(l, false)).join("")}</tbody>
+        <tfoot><tr><td colspan="5">Total HT</td><td class="num">${euros(total)}</td></tr></tfoot></table>`
+    : `${autres.length ? `<h3 class="bon-section">Produits</h3><table>${tete}<tbody>${autres.map((l) => rang(l, false)).join("")}</tbody>
+        <tfoot><tr><td colspan="5">Sous-total HT</td><td class="num">${euros(montant(autres))}</td></tr></tfoot></table>` : ""}
+      <h3 class="bon-section bon-stups">Stupéfiants et assimilés${autres.length ? " — à part" : ""}</h3>
+      <table class="bon-stups">${tete}<tbody>${stups.map((l) => rang(l, true)).join("")}</tbody>
+        <tfoot><tr><td colspan="5">${autres.length ? "Sous-total HT" : "Total HT"}</td><td class="num">${euros(montant(stups))}</td></tr>
+        ${autres.length ? `<tr class="bon-total"><td colspan="5">Total HT de la commande</td><td class="num">${euros(total)}</td></tr>` : ""}</tfoot></table>
+      <div class="bon-signature"><span>${pluriel(stups.length, "ligne")} de stupéfiants · Date, nom et signature du pharmacien :</span></div>`;
   return `<article class="bon">
       <header><div><strong>${esc(e.raison_sociale)}</strong><br>${adresse(e)}${e.siret ? `<br>SIRET ${esc(e.siret)}` : ""}</div>
         <div class="bon-titre"><h2>Bon de commande</h2>${codeHtml(c.code)}${c.statut === "brouillon" ? " (en préparation)" : c.statut === "annulee" ? " (annulée)" : ""}<br>${dateFr(c.validee_le)}</div></header>
       <div class="bon-parties"><div><span>Fournisseur</span><strong>${esc(f.raison_sociale)}</strong><br>${adresse(f)}${f.telephone ? `<br>Tél. ${esc(f.telephone)}` : ""}${f.email ? `<br>${esc(f.email)}` : ""}</div>
         <div><span>À livrer à</span><strong>${esc(decouper(c.magasin)[1])}</strong><br>${esc(e.nom_usuel || e.raison_sociale)}<br>${adresse(e)}
           ${c.livraison_prevue ? `<br>Livraison souhaitée le ${dateFr(c.livraison_prevue)}` : ""}</div></div>
-      <table><thead><tr><th>Réf. fournisseur</th><th>Désignation</th><th>Conditionnement</th><th class="num">Quantité</th><th class="num">Prix HT</th><th class="num">Montant HT</th></tr></thead>
-        <tbody>${c.lignes.map((l) => `<tr><td>${esc(l.reference || l.cip13 || l.code)}</td><td>${esc(l.designation)}</td><td>${esc(l.conditionnement || l.unite)}</td>
-          <td class="num"><b>${nf.format(Number(l.nombre))}</b>${Number(l.contenance) === 1 ? "" : `<div class="soit">= ${esc(enUnites(l.quantite, l.unite))}</div>`}</td><td class="num">${l.prix_unitaire === null ? "" : euros(l.prix_unitaire * l.contenance)}</td>
-          <td class="num">${euros(l.quantite * l.prix_unitaire)}</td></tr>`).join("")}</tbody>
-        <tfoot><tr><td colspan="5">Total HT</td><td class="num">${euros(total)}</td></tr></tfoot></table>
+      ${tableaux}
       ${c.observations ? `<p>${esc(c.observations).replace(/\n/g, "<br>")}</p>` : ""}
     </article>`;
+}
+
+/** Nombre entier en toutes lettres (« trois cent vingt »), pour les quantités de stupéfiants ; vide si non entier. */
+function nombreEnLettres(n) {
+  if (!Number.isInteger(n) || n < 0 || n >= 1e6) return "";
+  const u = ["zéro", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze", "treize", "quatorze", "quinze", "seize"];
+  const d = ["", "", "vingt", "trente", "quarante", "cinquante", "soixante", "soixante", "quatre-vingt", "quatre-vingt"];
+  const moinsDeCent = (x) => {
+    if (x <= 16) return u[x];
+    if (x < 20) return `dix-${u[x - 10]}`;
+    const dz = Math.floor(x / 10), un = x % 10, reste = dz === 7 || dz === 9 ? 10 + un : un;
+    if (!reste) return dz === 8 ? "quatre-vingts" : d[dz];
+    return `${d[dz]}${reste === 1 && dz !== 8 ? " et " : "-"}${moinsDeCent(reste)}`;
+  };
+  const moinsDeMille = (x) => {
+    const c = Math.floor(x / 100), r = x % 100;
+    const cents = c === 0 ? "" : c === 1 ? "cent" : `${u[c]} cent${r ? "" : "s"}`;
+    return [cents, r || !c ? moinsDeCent(r) : ""].filter(Boolean).join(" ");
+  };
+  if (n < 1000) return moinsDeMille(n);
+  const m = Math.floor(n / 1000), r = n % 1000;
+  return [m === 1 ? "mille" : `${moinsDeMille(m).replace(/s$/, "")} mille`, r ? moinsDeMille(r) : ""].filter(Boolean).join(" ");
 }
 
 /** #bon_commande/CDE… : le bon d'une commande ; #bon_commande/ACH… : ceux d'un achat groupé (validés), un par page. */
