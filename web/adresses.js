@@ -95,7 +95,8 @@ const codeAdresse = () => decoder(etat.hash.split("?")[0].split("/")[1] || "");
 
 function activerAdresses() {
   // Un clic sur un lien fait partir les deux événements : le second trouve l'adresse déjà traitée.
-  const suivre = () => { if (location.href !== etat.href) router(); };
+  // « Page précédente » alors qu'une fenêtre est ouverte par-dessus : elle se ferme, la page du dessous ne bouge pas.
+  const suivre = () => { if (location.href !== etat.href && !retourAvecTunnel()) router(); };
   window.addEventListener("hashchange", suivre);
   window.addEventListener("popstate", suivre);
   // Les liens « #… » partent de la racine (<base>), pour se copier proprement ; un clic simple reste dans la page.

@@ -118,6 +118,17 @@ async function fermerTunnel(fenetreCadre, { sansQuestion = false } = {}) {
   return true;
 }
 
+/** « Page précédente » (bouton, Alt+←, bouton de la souris) a quitté la page du haut alors qu'une fenêtre est ouverte
+ *  par-dessus : on remet la page du haut à son adresse et on ferme la fenêtre du dessus (après la question habituelle si
+ *  sa saisie n'est pas enregistrée). Les pas faits dans la fenêtre se défont d'abord dans la fenêtre, comme d'habitude.
+ *  Rend vrai si l'adresse a été prise en charge ainsi. */
+function retourAvecTunnel() {
+  if (window !== window.top || !pileTunnels.length) return false;
+  history.pushState(null, "", etat.href);
+  fermerTunnel(pileTunnels.at(-1).cadre.contentWindow);
+  return true;
+}
+
 /** Une fiche vient d'être enregistrée dans `source` (une fenêtre de tunnel) : les autres pages reprennent son libellé, et
  *  une fiche créée pour une liste de choix y est choisie. */
 function ficheEnregistree(source, nom, id, cree) {
