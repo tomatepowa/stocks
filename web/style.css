@@ -780,6 +780,14 @@ table.registre td.ecart { color: var(--alerte); font-weight: 700; }
 .ac-lignes td:first-child a:hover { text-decoration: underline; }
 .ac-lignes select { width: 100%; }
 .ac-lignes td.num input, .cd-lignes td.num input { width: 64px; text-align: right; }
+/* Conditionnement commandé : bien en vue sous le fournisseur, et rappelé à côté de la quantité et du prix. */
+.ac-cond { margin-top: 4px; font-size: 12.5px; }
+.ac-boite { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; color: var(--fg); background: #eef4fb; border: 1px solid #c9d9ec; border-radius: 5px; padding: 1px 7px 1px 3px; }
+.ac-boite .fa-niv { font-size: 10.5px; font-weight: 600; color: #2b5d8f; background: #fff; border: 1px solid #c9d9ec; border-radius: 4px; padding: 0 3px; }
+.ac-boite.ac-unite { padding-left: 7px; font-weight: 500; color: var(--fg-doux); background: transparent; }
+.ac-saisie { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+.ac-forme { font-size: 12px; font-weight: 600; color: #2b5d8f; min-width: 44px; text-align: left; }
+.ac-lignes td.num input.ac-qte { width: 52px; }
 .ac-lignes td.num input.ac-prix, .cd-lignes td.num input.cd-prix { width: 78px; }
 .ac-bilan { margin: 0 0 6px; }
 .ecart-prix { font-size: 11.5px; font-weight: 600; white-space: nowrap; }

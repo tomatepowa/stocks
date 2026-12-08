@@ -115,10 +115,12 @@ pub async fn a_commander(
                             'fournisseur_id', o.fournisseur_id, 'fournisseur', f.raison_sociale,
                             'minimum', f.minimum_commande, 'franco', f.franco_port,
                             'reference', o.reference_fournisseur, 'prix', o.prix_unitaire_ht, 'tarif_id', o.id, 'tarif_commun', o.etablissement_id is null,
-                            'conditionnement_id', k.id, 'conditionnement', k.libelle, 'contenance', coalesce(k.quantite, 1))
+                            'conditionnement_id', k.id, 'conditionnement', k.libelle, 'contenance', coalesce(k.quantite, 1),
+                            'niveau', k.niveau, 'forme', fc.libelle, 'formes', coalesce(fc.pluriel, fc.libelle))
                             order by o.rang, f.raison_sociale), '[]')
                          from offre o join fournisseur f on f.id = o.fournisseur_id
                          left join conditionnement k on k.id = o.conditionnement_id  -- pas de boîte : vendu à l'unité
+                         left join forme_conditionnement fc on fc.id = k.forme_id
                         where o.article_id = l.id))
                     order by l.designation, l.id), '[]') from choisies l))::text",
             &[&magasin, &etab, &fournisseur, &q, &catalogue, &limite, &panier],

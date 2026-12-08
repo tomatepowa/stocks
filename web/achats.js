@@ -281,8 +281,21 @@ const montantAchat = (x) => x.nombre * (prixAchat(x.article.id, x.offre) || 0);
 
 function conditionnementAchat(l) {
   const o = l.offre;
-  return `${esc(o.conditionnement || l.unite)}${o.reference ? ` · réf. ${esc(o.reference)}` : ""}`;
+  const cond = o.conditionnement_id
+    ? `<span class="ac-boite" title="Conditionnement commandé : la quantité et le prix sont comptés en ${esc(o.formes || "conditionnements")}"><span class="fa-niv">N${o.niveau}</span>${esc(o.conditionnement)}</span>`
+    : `<span class="ac-boite ac-unite" title="Vendu à l'unité de stock">à l'unité (${esc(l.unite)})</span>`;
+  return `${cond}${o.reference ? ` <span class="discret">réf. ${esc(o.reference)}</span>` : ""}`;
 }
+
+/** Nom de ce qu'on commande (« boîte », « boîtes »), sinon l'unité de stock. */
+const formeAchat = (l, n) => {
+  const o = l.offre, plusieurs = n > 1;
+  if (!o.conditionnement_id) return plusieurs && !/[sxz]$/i.test(l.unite) ? `${l.unite}s` : l.unite;
+  if (!o.forme) return "cond.";
+  // Pluriel de la forme s'il est renseigné, sinon un « s » (« boîtes », « cartons ») ; en minuscule à côté d'un nombre.
+  const mot = !plusieurs ? o.forme : o.formes && o.formes !== o.forme ? o.formes : /[sxz]$/i.test(o.forme) ? o.forme : `${o.forme}s`;
+  return mot.charAt(0).toLocaleLowerCase("fr") + mot.slice(1);
+};
 
 /** Options du choix du fournisseur : chacun avec son prix, ramené à l'unité de stock pour les comparer. */
 function choixFournisseurAchat(l, offres) {
@@ -304,9 +317,9 @@ function ligneAchat(l) {
       ${seuils ? `<br><span class="discret">${seuils}</span>` : ""}</td>
     <td>${minigraphe({ article_id: l.id, lieu_id: a.magasin }, l.designation, l.unite)}</td>
     ${l.offre ? `<td>${offres.length > 1 ? `<select title="Fournisseurs et leurs prix">${choixFournisseurAchat(l, offres)}</select>` : esc(l.offre.fournisseur)}
-      <div class="discret ac-cond">${conditionnementAchat(l)}</div></td>
-    <td class="num"><input type="text" class="ac-qte" inputmode="decimal" value="${x ? String(x.nombre).replace(".", ",") : ""}" aria-label="Quantité à commander de ${esc(l.designation)}"><div class="soit">${unitesAchat(x)}</div></td>
-    <td class="num"><input type="text" class="ac-prix" inputmode="decimal" value="${prixSaisie(prixAchat(l.id, l.offre), l.offre.contenance)}" placeholder="inconnu" aria-label="Prix HT de ${esc(l.designation)}">
+      <div class="ac-cond">${conditionnementAchat(l)}</div></td>
+    <td class="num"><span class="ac-saisie"><input type="text" class="ac-qte" inputmode="decimal" value="${x ? String(x.nombre).replace(".", ",") : ""}" aria-label="Quantité à commander de ${esc(l.designation)}"><span class="ac-forme">${esc(formeAchat(l, x ? x.nombre : 2))}</span></span><div class="soit">${unitesAchat(x)}</div></td>
+    <td class="num"><span class="ac-saisie"><input type="text" class="ac-prix" inputmode="decimal" value="${prixSaisie(prixAchat(l.id, l.offre), l.offre.contenance)}" placeholder="inconnu" aria-label="Prix HT de ${esc(l.designation)}"><span class="ac-forme">/ ${esc(formeAchat(l, 1))}</span></span>
       <div class="ac-ecart">${ecartAchat(l)}</div></td>
     <td class="num ac-montant">${x ? euros(montantAchat(x)) : ""}</td>`
     : `<td colspan="4"><span class="discret">Aucun fournisseur.</span> <a href="#article/${l.id}?section=fournisseurs-et-prix">Ajouter un prix</a></td>`}</tr>`;
@@ -323,6 +336,8 @@ const unitesAchat = (x) => (x ? `= ${esc(enUnites(x.nombre * x.offre.contenance,
 function majMontantAchat(tr, l) {
   const x = etat.achats.panier.get(l.id);
   $(".soit", tr).innerHTML = unitesAchat(x);
+  const [fq, fp] = $$(".ac-forme", tr);
+  if (fq) { fq.textContent = formeAchat(l, x ? x.nombre : 2); fp.textContent = `/ ${formeAchat(l, 1)}`; }
   $(".ac-montant", tr).textContent = x ? euros(montantAchat(x)) : "";
   $(".ac-ecart", tr).innerHTML = ecartAchat(l);
 }
