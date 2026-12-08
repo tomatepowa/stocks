@@ -318,6 +318,7 @@ const COMMANDE_JSON: &str = "json_build_object(
             'reference', l.reference_fournisseur, 'cip13', (select r.cip13 from reference r where r.id = l.reference_id),
             'reference_id', l.reference_id, 'produit', (select coalesce(r.designation, '') || coalesce(' · ' || r.laboratoire, '') from reference r where r.id = l.reference_id),
             'conditionnement_id', l.conditionnement_id, 'conditionnement', k.libelle, 'contenance', l.contenance,
+            'niveau', k.niveau, 'forme', fc.libelle, 'formes', coalesce(fc.pluriel, fc.libelle),
             'nombre', l.nombre, 'quantite', l.quantite, 'prix_unitaire', l.prix_unitaire,
             'tarif', t.prix_unitaire_ht, 'tarif_id', t.id, 'tarif_commun', t.etablissement_id is null,
             'stupefiant', coalesce(a.liste in ('stupefiant', 'assimile_stupefiant'), false),
@@ -331,6 +332,7 @@ const COMMANDE_JSON: &str = "json_build_object(
             order by a.designation, l.id), '[]')
         from commande_ligne l join article a on a.id = l.article_id
         left join conditionnement k on k.id = l.conditionnement_id
+        left join forme_conditionnement fc on fc.id = k.forme_id
         left join lateral prix_en_vigueur(l.article_id, c.fournisseur_id, c.etablissement_id) t on true
         where l.commande_id = c.id))";
 

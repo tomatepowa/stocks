@@ -791,6 +791,10 @@ table.registre td.ecart { color: var(--alerte); font-weight: 700; }
 .ac-boite.ac-unite { padding-left: 7px; font-weight: 500; color: var(--fg-doux); background: transparent; }
 .ac-saisie { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
 .ac-forme { font-size: 12px; font-weight: 600; color: #2b5d8f; min-width: 44px; text-align: left; }
+/* Ce que compte un nombre ou un prix : « 2 boîtes », « 28,08 € / boîte ». */
+.par-forme { font-size: 12px; font-weight: 600; color: #2b5d8f; }
+.cd-lignes .ac-saisie .par-forme { min-width: 44px; text-align: left; }
+.bon .par-forme { color: inherit; }
 .ac-lignes td.num input.ac-qte { width: 52px; }
 .ac-lignes td.num input.ac-prix, .cd-lignes td.num input.cd-prix { width: 78px; }
 .ac-bilan { margin: 0 0 6px; }

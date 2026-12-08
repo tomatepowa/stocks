@@ -287,15 +287,32 @@ function conditionnementAchat(l) {
   return `${cond}${o.reference ? ` <span class="discret">réf. ${esc(o.reference)}</span>` : ""}`;
 }
 
-/** Nom de ce qu'on commande (« boîte », « boîtes »), sinon l'unité de stock. */
-const formeAchat = (l, n) => {
-  const o = l.offre, plusieurs = n > 1;
-  if (!o.conditionnement_id) return plusieurs && !/[sxz]$/i.test(l.unite) ? `${l.unite}s` : l.unite;
-  if (!o.forme) return "cond.";
+/** Nom de ce qu'on compte (« boîte », « boîtes ») pour `x` qui porte conditionnement_id, forme, formes ; sinon l'unité de stock. */
+function nomForme(x, n, unite) {
+  const plusieurs = n > 1;
+  if (!x.conditionnement_id) return plusieurs && !/[sxz]$/i.test(unite) ? `${unite}s` : unite;
+  if (!x.forme) return "cond.";
   // Pluriel de la forme s'il est renseigné, sinon un « s » (« boîtes », « cartons ») ; en minuscule à côté d'un nombre.
-  const mot = !plusieurs ? o.forme : o.formes && o.formes !== o.forme ? o.formes : /[sxz]$/i.test(o.forme) ? o.forme : `${o.forme}s`;
+  const mot = !plusieurs ? x.forme : x.formes && x.formes !== x.forme ? x.formes : /[sxz]$/i.test(x.forme) ? x.forme : `${x.forme}s`;
   return mot.charAt(0).toLocaleLowerCase("fr") + mot.slice(1);
-};
+}
+
+/** Nom de ce qu'on commande (« boîte », « boîtes »), sinon l'unité de stock. */
+const formeAchat = (l, n) => nomForme(l.offre, n, l.unite);
+
+/** Prix d'un conditionnement « 28,08 € / boîte », le prix à l'unité de stock dessous ; à l'unité sinon.
+ *  `pu` : prix par unité de stock ; `x` : conditionnement_id, forme, formes. */
+function prixParForme(pu, contenance, x, unite) {
+  if (pu === null || pu === undefined) return "";
+  const c = Number(contenance) || 1;
+  if (c === 1) return `${prixFin(pu)} <span class="par-forme">/ ${esc(unite)}</span>`;
+  return `${euros(pu * c)} <span class="par-forme">/ ${esc(nomForme(x, 1, unite))}</span><div class="soit">${prixFin(pu)} / ${esc(unite)}</div>`;
+}
+
+/** Conditionnement d'une ligne, en pastille (N1 « Boîte de 30 comprimés »), sinon « à l'unité ». */
+const pastilleConditionnement = (x, unite) => (x.conditionnement_id
+  ? `<span class="ac-boite"><span class="fa-niv">N${x.niveau || "?"}</span>${esc(x.conditionnement)}</span>`
+  : `<span class="ac-boite ac-unite">à l'unité (${esc(unite)})</span>`);
 
 /** Options du choix du fournisseur : chacun avec son prix, ramené à l'unité de stock pour les comparer. */
 function choixFournisseurAchat(l, offres) {
@@ -710,8 +727,9 @@ async function dessinerCommande(id) {
   const bouton = (a, classe = "") => `<button type="button" class="${classe}" data-action="${a}">${ACTIONS_COMMANDE[a][0]}</button>`;
   const recu = c.receptions.length > 0;
   const total = c.lignes.reduce((n, l) => n + l.quantite * l.prix_unitaire, 0);
-  const unites = (l, q) => nf.format(+(Number(q) / Number(l.contenance)).toFixed(2));
-  const soit = (l, q) => `<div class="soit">= ${esc(enUnites(q, l.unite))}</div>`;
+  // Nombre de conditionnements (« 2 boîtes »), avec les unités de stock dessous quand ce n'est pas l'unité.
+  const unites = (l, q) => { const n = +(Number(q) / Number(l.contenance)).toFixed(2); return `${nf.format(n)} <span class="par-forme">${esc(nomForme(l, n, l.unite))}</span>`; };
+  const soit = (l, q) => `<div class="soit">${Number(l.contenance) === 1 ? "" : `= ${esc(enUnites(q, l.unite))}`}</div>`;
   const prixCond = (l, p) => (p === null ? null : +(Number(p) * Number(l.contenance)).toFixed(4));
   const ecart = (l, p, connu, quoi) => ecartPrix(prixCond(l, p), prixCond(l, connu), l.contenance, quoi);
   const ecartRecu = (l) => ecart(l, l.valeur_recue, l.prix_unitaire, "Commandé à");
@@ -735,14 +753,14 @@ async function dessinerCommande(id) {
     ${c.lignes.length ? `<table class="cd-lignes"><thead><tr><th>Article</th><th>Conditionnement</th><th class="num">Commandé</th>${prepa ? "" : `<th class="num">Reçu</th><th class="num">Reste</th>`}
       <th class="num">Prix HT</th><th class="num">Montant HT</th>${prepa ? "<th></th>" : ""}</tr></thead><tbody>${c.lignes.map((l) => `<tr data-ligne="${l.id}">
       <td><a href="#article/${l.article_id}">${codeHtml(l.code)} ${esc(l.designation)}</a>${l.stupefiant ? ` <span class="badge petit alerte">stup.</span>` : ""}${l.reference ? ` <span class="discret">réf. ${esc(l.reference)}</span>` : ""}</td>
-      <td>${esc(l.conditionnement || l.unite)}</td>
-      <td class="num">${prepa ? `<input type="text" inputmode="decimal" class="cd-qte" value="${unites(l, l.quantite)}" aria-label="Quantité">` : unites(l, l.quantite)}${soit(l, l.quantite)}</td>
+      <td>${pastilleConditionnement(l, l.unite)}</td>
+      <td class="num">${prepa ? `<span class="ac-saisie"><input type="text" inputmode="decimal" class="cd-qte" value="${nf.format(+(Number(l.quantite) / Number(l.contenance)).toFixed(2))}" aria-label="Quantité"><span class="par-forme">${esc(nomForme(l, 2, l.unite))}</span></span>` : unites(l, l.quantite)}${soit(l, l.quantite)}</td>
       ${prepa ? "" : `<td class="num">${Number(l.recu) ? `${unites(l, l.recu)}${soit(l, l.recu)}` : ""}${Number(l.renvoye_sans)
           ? `<div class="ac-bas" title="Renvoyé au fournisseur sans attendre de remplacement (avoir) : la commande le compte comme reçu, mais il n'est plus en stock">dont avoir : ${esc(enUnites(l.renvoye_sans, l.unite))}</div>` : ""}</td>
         <td class="num">${l.soldee && Number(l.recu) < Number(l.quantite) ? `<span class="badge petit gris">n'arrivera pas</span><br><button type="button" class="petit" data-solder="non">Attendre de nouveau</button>`
           : Number(l.reste) ? `<b class="ac-bas">${unites(l, l.reste)}</b>${soit(l, l.reste)}${attendue ? `<button type="button" class="petit" data-solder="oui" title="Cet article n'arrivera pas">Ne plus attendre</button>` : ""}` : "✓"}</td>`}
-      <td class="num">${prepa ? `<input type="text" inputmode="decimal" class="cd-prix" value="${prixSaisie(prixCond(l, l.prix_unitaire), l.contenance)}" aria-label="Prix HT"><div>${ecart(l, l.prix_unitaire, l.tarif)}</div>`
-        : `${l.prix_unitaire === null ? "" : euros(l.prix_unitaire * l.contenance)}${ecartRecu(l) ? `<br><span class="discret" title="Prix constaté à la réception">reçu à ${euros(l.valeur_recue * l.contenance)}</span> ${ecartRecu(l)}` : ""}`}</td>
+      <td class="num">${prepa ? `<span class="ac-saisie"><input type="text" inputmode="decimal" class="cd-prix" value="${prixSaisie(prixCond(l, l.prix_unitaire), l.contenance)}" aria-label="Prix HT"><span class="par-forme">/ ${esc(nomForme(l, 1, l.unite))}</span></span><div>${ecart(l, l.prix_unitaire, l.tarif)}</div>`
+        : `${prixParForme(l.prix_unitaire, l.contenance, l, l.unite)}${ecartRecu(l) ? `<br><span class="discret" title="Prix constaté à la réception">reçu à ${euros(l.valeur_recue * l.contenance)}</span> ${ecartRecu(l)}` : ""}`}</td>
       <td class="num">${euros(l.quantite * l.prix_unitaire)}</td>
       ${prepa ? `<td><button type="button" class="discret icone" title="Retirer de la commande">✕</button></td>` : ""}</tr>`).join("")}</tbody></table>`
     : `<p class="vide">Commande vide.</p>`}<div id="cd-message"></div>`;
@@ -781,7 +799,8 @@ async function dessinerCommande(id) {
     if (entree) {
       entree.addEventListener("input", () => {
         const l = c.lignes.find((x) => String(x.id) === tr.dataset.ligne), n = nombreSaisi(entree.value);
-        $(".soit", tr).textContent = n ? `= ${enUnites(n * l.contenance, l.unite)}` : "";
+        $(".soit", tr).textContent = n && Number(l.contenance) !== 1 ? `= ${enUnites(n * l.contenance, l.unite)}` : "";
+        $(".par-forme", tr).textContent = nomForme(l, n || 2, l.unite);
       });
       entree.addEventListener("change", () => faire(async () => {
         await api(url, { method: "PUT", body: JSON.stringify({ nombre: entree.value.replace(/\s/g, "").replace(",", ".") }) });
@@ -858,8 +877,8 @@ function bonCommandeHtml(c) {
   const f = c.fournisseur, e = c.etablissement;
   const total = c.lignes.reduce((n, l) => n + l.quantite * l.prix_unitaire, 0);
   const montant = (ls) => ls.reduce((n, l) => n + l.quantite * l.prix_unitaire, 0);
-  const rang = (l, lettres) => `<tr><td>${esc(l.reference || l.cip13 || l.code)}</td><td>${esc(l.designation)}</td><td>${esc(l.conditionnement || l.unite)}</td>
-          <td class="num"><b>${nf.format(Number(l.nombre))}</b>${lettres && nombreEnLettres(Number(l.nombre)) ? `<div class="bon-lettres">${nombreEnLettres(Number(l.nombre))}</div>` : ""}${Number(l.contenance) === 1 ? "" : `<div class="soit">= ${esc(enUnites(l.quantite, l.unite))}</div>`}</td><td class="num">${l.prix_unitaire === null ? "" : euros(l.prix_unitaire * l.contenance)}</td>
+  const rang = (l, lettres) => `<tr><td>${esc(l.reference || l.cip13 || l.code)}</td><td>${esc(l.designation)}</td><td>${l.conditionnement_id ? `<b>${esc(l.conditionnement)}</b>` : `à l'unité (${esc(l.unite)})`}</td>
+          <td class="num"><b>${nf.format(Number(l.nombre))} ${esc(nomForme(l, Number(l.nombre), l.unite))}</b>${lettres && nombreEnLettres(Number(l.nombre)) ? `<div class="bon-lettres">${nombreEnLettres(Number(l.nombre))}</div>` : ""}${Number(l.contenance) === 1 ? "" : `<div class="soit">= ${esc(enUnites(l.quantite, l.unite))}</div>`}</td><td class="num">${prixParForme(l.prix_unitaire, l.contenance, l, l.unite)}</td>
           <td class="num">${euros(l.quantite * l.prix_unitaire)}</td></tr>`;
   // Stupéfiants et assimilés : à part, quantités aussi en toutes lettres.
   const stups = c.lignes.filter((l) => l.stupefiant), autres = c.lignes.filter((l) => !l.stupefiant);

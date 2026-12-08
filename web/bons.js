@@ -44,7 +44,7 @@ function lierLignesDocument(zone, lignes) {
       const tr = b.closest("tr"), suite = tr.nextElementSibling;
       if (suite && suite.classList.contains("ligne-detail")) { suite.remove(); return; }
       const html = await detailLigne(lignes.find((m) => String(m.id) === b.dataset.detail));
-      tr.insertAdjacentHTML("afterend", `<tr class="ligne-detail"><td colspan="7">${html}</td></tr>`);
+      tr.insertAdjacentHTML("afterend", `<tr class="ligne-detail"><td colspan="${tr.children.length}">${html}</td></tr>`);
     });
   }
   const visee = etat.ligneVisee && $(`[data-detail="${etat.ligneVisee}"]`, zone);
@@ -55,14 +55,15 @@ function lierLignesDocument(zone, lignes) {
   if (lignes.length > 5) visee.closest("tr").scrollIntoView({ block: "center" });
 }
 
-function lignesDocument(lignes, titreLieu, lieu, valeur) {
-  return `<table><thead><tr><th>Article</th><th>Lot</th><th>Péremption</th><th>${titreLieu}</th><th class="num">Quantité</th><th class="num">Montant HT</th><th></th></tr></thead><tbody>
+/** Tableau des lignes d'un document ; `prix(m)`, s'il est donné, remplit une colonne « Prix HT ». */
+function lignesDocument(lignes, titreLieu, lieu, valeur, prix = null) {
+  return `<table><thead><tr><th>Article</th><th>Lot</th><th>Péremption</th><th>${titreLieu}</th><th class="num">Quantité</th>${prix ? `<th class="num">Prix HT</th>` : ""}<th class="num">Montant HT</th><th></th></tr></thead><tbody>
     ${lignes.sort((a, b) => a.id - b.id).map((m) => {
       const [code, lib] = decouper(m._l_article_id);
       return `<tr><td><a href="#article/${m.article_id}">${codeHtml(code)} ${esc(lib)}</a>${m.hors_regle ? ` <span class="badge petit alerte">Hors règle</span>` : ""}</td>
         <td>${esc(m.lot || "")}${m.numero_serie ? ` n° ${esc(m.numero_serie)}` : ""}</td><td class="${classePeremption(m.peremption)}">${dateFr(m.peremption)}</td>
         <td>${avecCodes(lieu(m) || "")}</td><td class="num">${m.type === "inventaire_moins" ? "−" : ""}${esc(enUnites(m.quantite, m.unite_stock))}${m.saisi_en ? `<div class="discret">${esc(m.saisi_en)}</div>` : ""}${Number(m.renvoye) ? `<div class="ac-bas">renvoyé : ${nf.format(Number(m.renvoye))}</div>` : ""}</td>
-        <td class="num">${valeur(m) === null ? "" : euros(m.quantite * valeur(m))}</td><td><button type="button" class="petit discret" data-detail="${m.id}">Détail</button></td></tr>`;
+        ${prix ? `<td class="num">${prix(m)}</td>` : ""}<td class="num">${valeur(m) === null ? "" : euros(m.quantite * valeur(m))}</td><td><button type="button" class="petit discret" data-detail="${m.id}">Détail</button></td></tr>`;
     }).join("")}</tbody></table>`;
 }
 
@@ -90,6 +91,24 @@ async function filDocuments(document, id) {
   return `<nav class="fil-docs" aria-label="Documents liés">${noeuds.join(`<span class="fd-fleche" aria-hidden="true">→</span>`)}</nav>`;
 }
 
+/** Prix de chaque ligne reçue, au conditionnement (« 28,08 € / boîte », le prix au comprimé dessous) : celui de la saisie,
+ *  sinon celui de la ligne de commande (reçu à l'unité, commandé en boîtes) ; à l'unité de stock s'il n'y en a pas. */
+async function prixReception(lignes, commandes) {
+  const parLigne = new Map(commandes.flatMap((c) => c.lignes.map((l) => [l.id, l])));
+  const ids = [...new Set(lignes.map((m) => m.conditionnement_id).filter(Boolean))];
+  const [conds, formes] = await Promise.all([Promise.all(ids.map((id) => api(`/api/e/conditionnement/${id}`).catch(() => null))), formesConditionnement()]);
+  const parCond = new Map(conds.filter(Boolean).map((k) => {
+    const f = formes.get(k.forme_id) || {};
+    return [k.id, { conditionnement_id: k.id, conditionnement: k.libelle, niveau: k.niveau, forme: f.libelle, formes: f.pluriel || f.libelle, contenance: k.quantite }];
+  }));
+  return (m) => {
+    if (m.prix_unitaire === null || m.prix_unitaire === undefined) return "";
+    const x = (m.conditionnement_id && parCond.get(m.conditionnement_id)) || parLigne.get(m.commande_ligne_id) || {};
+    const contenance = m.conditionnement_id ? m.contenance || x.contenance : x.contenance;
+    return prixParForme(m.prix_unitaire, x.conditionnement_id ? contenance : 1, x, m.unite_stock);
+  };
+}
+
 /** Fiche d'une réception : ses lignes (lots, péremptions, rangement) et les commandes qu'elle sert. */
 async function dessinerReception(r) {
   const zone = $("#bloc-reception");
@@ -97,6 +116,7 @@ async function dessinerReception(r) {
   const [lignes, commandes, fil] = await Promise.all([api(`/api/e/mouvement?reception_id=${r.id}&limit=1000`),
     Promise.all(codes.map(async (code) => api(`/api/commandes/${(await api(`/api/e/commande/${encodeURIComponent(code)}`)).id}`))),
     filDocuments("reception", r.id)]);
+  const prix = await prixReception(lignes, commandes);
   if (!zone || !zone.isConnected) return;
   const restent = commandes.filter(commandeAttendue);
   // Où en est chaque commande servie par ce colis.
@@ -110,7 +130,7 @@ async function dessinerReception(r) {
       ${!toutRenvoye ? `<a class="bouton" href="#preparer?type=retour_fournisseur&amp;reception=${r.code}" title="Reprend tout ce qui a été reçu et se trouve encore en stock">Renvoyer au fournisseur</a>` : `<span class="badge petit gris">Entièrement renvoyée</span>`}</div>
     ${fil}${restent.map((c) => `<div class="rc-commande" data-commande="${c.id}"><span>${codeHtml(c.code)} : il reste ${pluriel(resteALivrer(c), "article")} à livrer</span><span class="espace"></span>
       <a class="bouton petit" href="#receptionner/${c.code}">Réceptionner le reste</a><button type="button" class="petit">Le reste n'arrivera pas</button></div>`).join("")}
-    ${lignesDocument(lignes, "Rangé à", (m) => m._l_magasin_destination_id, (m) => m.prix_unitaire)}`;
+    ${lignesDocument(lignes, "Rangé à", (m) => m._l_magasin_destination_id, (m) => m.prix_unitaire, prix)}`;
   lierLignesDocument(zone, lignes);
   for (const b of $$(".rc-commande button", zone)) {
     b.addEventListener("click", async () => {
