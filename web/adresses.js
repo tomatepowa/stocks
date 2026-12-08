@@ -103,6 +103,13 @@ function activerAdresses() {
     const a = ev.target.closest && ev.target.closest('a[href^="#"]');
     if (!a || ev.defaultPrevented || ev.button || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey || a.target) return;
     ev.preventDefault();
+    // Saisie en cours : un lien du contenu de la page (article, magasin, fournisseur d'une ligne…) s'ouvre par-dessus,
+    // sans la quitter. Le menu, la liste latérale et « Aller à… » demandent plutôt quoi faire (router).
+    const but = a.getAttribute("href");
+    if (etat.modifie && a.closest("#page") && ouvrableEnTunnel(but) && but.split("?")[0] !== etat.hash.split("?")[0]) {
+      ouvrirTunnel(but);
+      return;
+    }
     location.hash = a.getAttribute("href");
   });
 }

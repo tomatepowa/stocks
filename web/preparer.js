@@ -117,7 +117,7 @@ async function pagePreparer() {
       for (const tr of $$("tbody tr", form)) if (tr._p) await chargerStockBon(form, tr);
       majBon(form);
       dessinerPropositions(form);
-    });
+    }, { creer: true });
   }
   $("#pb-ajouter").addEventListener("click", () => ajouterLigneBon(form).then((tr) => $(".combo-texte", tr).focus()));
   form.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && ev.target.matches("input")) ev.preventDefault(); });

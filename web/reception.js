@@ -71,7 +71,7 @@ async function pageReception() {
         totalReception(form);
         dessinerAttendues(form);
       }
-    }, { enTete: etat.lieu ? `Magasins de ${etat.lieu.nom}` : "" });
+    }, { enTete: etat.lieu ? `Magasins de ${etat.lieu.nom}` : "", creer: true });
   }
   form.addEventListener("input", () => { totalReception(form); etat.modifie = lignesReception(form).length + aSolder(form).length > 0; });
   form.addEventListener("change", () => totalReception(form));
@@ -385,7 +385,7 @@ async function ajouterLigneReception(form, init = {}) {
     remplirCombo("emplacement_destination_id", "", "", tr);
     preparerLigneReception(form, tr, $("[name=unite]", tr).value, true);
   }, { enTete: "Magasins de cet article" });
-  activerCombo($(".rc-emplacement > .combo", tr), () => (magasinLigne(form, tr) ? { magasin_id: magasinLigne(form, tr), actif: "true" } : { actif: "true" }));
+  activerCombo($(".rc-emplacement > .combo", tr), () => (magasinLigne(form, tr) ? { magasin_id: magasinLigne(form, tr), actif: "true" } : { actif: "true" }), null, { creer: true });
   $("button", tr.lastElementChild).addEventListener("click", () => {
     tr.remove();
     if (!$$("tbody tr", form).length) ajouterLigneReception(form);

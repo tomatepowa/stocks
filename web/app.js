@@ -157,15 +157,19 @@ async function comboHtml(col, cible, valeur, { id = "", placeholder = "Recherche
 
 /** Active un champ de lien : recherche côté serveur (30 propositions), filtres de contexte, clavier.
  *  `contexte()` : paramètres de filtre ; `surChoix(id)` : appelé après un choix ou un effacement.
- *  `enTete` : titre (ou fonction qui le rend) des fiches proposées en premier (contexte `_d_abord`), séparées des autres. */
-function activerCombo(div, contexte = () => ({}), surChoix = null, { enTete = "" } = {}) {
+ *  `enTete` : titre (ou fonction qui le rend) des fiches proposées en premier (contexte `_d_abord`), séparées des autres.
+ *  `creer` : liste d'une saisie (pas d'un filtre), où la fiche qui manque peut se créer par-dessus. */
+function activerCombo(div, contexte = () => ({}), surChoix = null, { enTete = "", creer: creerAutorise = false } = {}) {
   const texte = $(".combo-texte", div), cache = $("input[type=hidden]", div), liste = $(".combo-liste", div);
   let options = [], courant = -1, minuterie, libelle = texte.value, erreur = "";
   const fermer = () => { liste.hidden = true; courant = -1; };
   // Création à la volée : dans une petite fenêtre, quand le contexte fournit le rattachement obligatoire
   // (CREATION_VOLEE) ; ou directement d'après le texte tapé (CREATION_TEXTE : « boîte de 14 », avec le rattachement
   // du contexte, ex. le produit ou l'article).
+  // Sinon, la fiche complète s'ouvre par-dessus (tunnel), préremplie du contexte et du texte tapé ; une fois créée, elle
+  // est choisie.
   const aReprendre = CREATION_VOLEE[div.dataset.cible], parTexte = CREATION_TEXTE[div.dataset.cible];
+  const parTunnel = creerAutorise && !aReprendre && !parTexte && creableEnTunnel(div.dataset.cible);
   const tape = () => (texte.value.trim() && texte.value !== libelle ? texte.value.trim() : "");
   const rattachement = () => {
     const ctx = contexte(), r = {};
@@ -173,7 +177,7 @@ function activerCombo(div, contexte = () => ({}), surChoix = null, { enTete = ""
     return r;
   };
   const creable = () => (parTexte ? /\d/.test(tape()) && Object.keys(rattachement()).length > 0
-    : aReprendre && aReprendre.every((k) => Number(contexte()[k]) > 0));
+    : aReprendre ? aReprendre.every((k) => Number(contexte()[k]) > 0) : parTunnel);
   const nb = () => options.length + (creable() ? 1 : 0);
   const creer = async () => {
     if (parTexte) {
@@ -185,6 +189,12 @@ function activerCombo(div, contexte = () => ({}), surChoix = null, { enTete = ""
       return;
     }
     fermer();
+    if (parTunnel) {
+      const adresse = `#${div.dataset.cible}/nouveau?${initialesTunnel(div.dataset.cible, contexte(), tape())}`;
+      texte.value = libelle;
+      ouvrirTunnel(adresse, { surCreation: async (nom, id) => { choisir(await api(`/api/e/${nom}/${id}`)); texte.focus(); } });
+      return;
+    }
     const ctx = contexte(), initiales = {};
     for (const k of aReprendre) initiales[k] = ctx[k];
     const cree = await creerALaVolee(div.dataset.cible, initiales);
@@ -206,7 +216,8 @@ function activerCombo(div, contexte = () => ({}), surChoix = null, { enTete = ""
         + (total > options.length ? `<div class="combo-pied">${options.length} sur ${nf.format(total)} : précisez la recherche</div>` : "")
       : `<div class="combo-pied">Aucune fiche</div>`)
       + (creable() ? `<div class="combo-option combo-creer${courant === options.length ? " active" : ""}" data-creer="1">${parTexte
-        ? `＋ « ${esc(tape())} » <span class="discret">retrouvé ou créé</span>` : `＋ Nouveau ${esc(etat.entites[div.dataset.cible].libelle.toLowerCase())}…`}</div>` : "")
+        ? `＋ « ${esc(tape())} » <span class="discret">retrouvé ou créé</span>` : `＋ Nouveau ${esc(etat.entites[div.dataset.cible].libelle.toLowerCase())}…${parTunnel
+          ? ` <span class="discret">fiche complète, par-dessus la saisie</span>` : ""}`}</div>` : "")
       + (erreur ? `<div class="combo-pied message erreur">${esc(erreur)}</div>` : "");
     erreur = "";
     liste.hidden = false;
@@ -286,7 +297,7 @@ function creerALaVolee(nom, initiales) {
     for (const b of $$(".fermer", voile)) b.addEventListener("click", () => fermer(null));
     for (const div of $$(".combo", form)) {
       const c = e.champs.find((x) => x.col === div.dataset.col);
-      activerCombo(div, () => contexteFormulaire(form, c, e));
+      activerCombo(div, () => contexteFormulaire(form, c, e), null, { creer: true });
     }
     // Le rattachement repris du contexte (l'article) est montré mais ne se change pas ici.
     for (const k of Object.keys(initiales)) {
@@ -423,6 +434,7 @@ async function demarrer() {
   if (prefs.lire("navLargeur", null)) document.documentElement.style.setProperty("--nav-l", `${prefs.lire("navLargeur", null)}px`);
   $("#aller").addEventListener("click", ouvrirPalette);
   activerAdresses();
+  activerTunnels();
   activerEvolutions();
   window.addEventListener("beforeunload", (ev) => { if (etat.modifie) { ev.preventDefault(); ev.returnValue = ""; } });
   window.addEventListener("scroll", () => requestAnimationFrame(suivreSommaire), { passive: true });
@@ -623,11 +635,12 @@ function raccourcis(ev) {
 }
 
 function router(demandee = lireAdresse()) {
-  // Saisie en cours : on reste sur la page le temps de confirmer qu'on la quitte.
+  // Saisie en cours : on reste sur la page le temps de choisir entre ouvrir la page demandée par-dessus (tunnel) et
+  // abandonner la saisie.
   if (etat.modifie && demandee !== etat.hash) {
     poserAdresse(etat.hash);
-    demander("Abandonner la saisie en cours ?\nElle n'est pas enregistrée.", "Abandonner").then((oui) => {
-      if (!oui) return;
+    navigationPendantSaisie(demandee).then((choix) => {
+      if (choix !== "abandon") return;
       etat.modifie = false;
       router(demandee);
     });
@@ -1339,7 +1352,7 @@ async function pageFiche(id, valeursInitiales = {}) {
   if (e.nom === "article_fournisseur") afficherPrixConnus();
   for (const div of $$(".combo", form)) {
     const c = e.champs.find((x) => x.col === div.dataset.col);
-    activerCombo(div, () => contexteFormulaire(form, c));
+    activerCombo(div, () => contexteFormulaire(form, c), null, { creer: true });
   }
   if (etat.lectureSeule) {
     for (const el of $$("input, select, textarea", form)) { el.disabled = true; }
@@ -1923,15 +1936,22 @@ function message(texte, genre) {
 /** Question posée dans une fenêtre du logiciel (celles du navigateur peuvent être bloquées) : vrai si on confirme par le
  *  bouton `oui`. « Retour » a la main : une Entrée de la douchette ne confirme rien. */
 function demander(question, oui) {
+  return demanderChoix(question, [["oui", oui, true]]).then((v) => v === "oui");
+}
+
+/** La même question, avec plusieurs réponses : `boutons` = [[valeur, libellé, principal]] ; rend la valeur choisie,
+ *  ou "" pour « Retour ». */
+function demanderChoix(question, boutons) {
   const [titre, ...suite] = question.split("\n"), d = document.createElement("dialog");
   for (const x of $$("dialog.question")) x.close("");  // une seule question à la fois
   d.className = "question";
   d.innerHTML = `<form method="dialog"><h2>${esc(titre)}</h2>${suite.length ? `<p>${esc(suite.join("\n").trim())}</p>` : ""}
-    <div class="actions"><button value="" autofocus>Retour</button><button value="oui" class="principal">${esc(oui)}</button></div></form>`;
+    <div class="actions"><button value="" autofocus>Retour</button>${boutons.map(([v, lib, principal]) =>
+      `<button value="${esc(v)}"${principal ? ` class="principal"` : ""}>${esc(lib)}</button>`).join("")}</div></form>`;
   document.body.append(d);
   d.addEventListener("keydown", (ev) => ev.stopPropagation());  // pas de raccourci de la page derrière
   return new Promise((rendre) => {
-    d.addEventListener("close", () => { d.remove(); rendre(d.returnValue === "oui"); });
+    d.addEventListener("close", () => { d.remove(); rendre(d.returnValue); });
     d.showModal();
   });
 }
@@ -1983,6 +2003,7 @@ async function enregistrer(ev) {
     if (!etat.fiche || ["compteur", "referentiel"].includes(e.nom)) await chargerCodes();
     etat.nav.cle = null;  // le libellé ou les filtres de la liste latérale ont pu changer
     etat.modifie = false;
+    signalerEnregistrement(e.nom, ligne.id, !etat.fiche);
     if (!etat.fiche) {
       // Copie d'une fiche : ses fiches liées cochées sont recopiées à leur tour.
       const erreurs = await recopierLies(ligne);

@@ -1471,3 +1471,24 @@ a.mg-tuile:hover { border-color: var(--trait-fort); }
 .mg-emp.froid .badge { background: var(--accent-fond); color: var(--accent-fonce); }
 .mg-emps .bouton { margin-left: auto; }
 .suivi-ok { color: #2e7d32; font-weight: 600; }
+
+/* ------------------------------------------------------------------ Tunnels : une page ouverte par-dessus la saisie */
+
+.voile-tunnel { padding: calc(8px + var(--rang, 0) * 10px) calc(10px + var(--rang, 0) * 10px) 8px; overflow: hidden; z-index: 45; }
+.fenetre-tunnel {
+  width: 100%; height: 100%; max-width: 1340px; padding: 0; display: flex; flex-direction: column; overflow: hidden;
+  border: 1px solid var(--trait-fort); box-shadow: 0 12px 40px rgba(31, 30, 28, .32);
+}
+.tunnel-tete {
+  display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 12px; min-height: 34px;
+  background: #e4ecf3; border-bottom: 1px solid var(--trait); font-size: 13px;
+}
+.tunnel-signe { color: var(--accent); font-size: 16px; }
+.tunnel-titre { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tunnel-depuis { color: var(--fg-doux); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 2; }
+.tunnel-tete .bouton, .tunnel-tete button { height: 26px; padding: 0 10px; font-size: 13px; flex-shrink: 0; }
+.tunnel-cadre { flex: 1; width: 100%; border: 0; background: var(--fond-page); }
+/* Dans la fenêtre : ni barre de menu ni liste latérale, la page prend toute la place. */
+body.en-tunnel { --barre-h: 0px; }
+body.en-tunnel .barre, body.en-tunnel #navigation, body.en-tunnel #panneau-menu, body.en-tunnel #montrer-nav { display: none !important; }
+body.en-tunnel.mode-fiche .cadre { grid-template-columns: minmax(0, 1fr); }

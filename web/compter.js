@@ -31,7 +31,7 @@ async function pageCompter(type, p) {
     activerCombo(div, contexte[div.dataset.cible], async () => {
       if (div.dataset.col === "magasin_destination_id") await suivreProprietaire(form);
       for (const g of groupesComptes(form)) await chargerAttendus(form, g);  // ce qui est attendu dépend du magasin ou du service
-    });
+    }, { creer: true });
   }
   activerCombo($("tfoot .combo", form), () => ({ actif: "true", ...(magasin() ? { _utilisable_magasin: magasin() } : {}) }), async (id) => {
     if (!id) return;
