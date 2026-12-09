@@ -131,8 +131,11 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ CMD04 Commande validée annulée sans réception ; une commande annulée ne se rouvre pas.
 - ✅ CMD05 Commande de la PUI centrale pour le dépôt du Sud.
 - ✅ CMD06 Commande entière renvoyée au fournisseur d'un coup.
-- ✅ CMD07 Commandes passées d'un clic chez deux fournisseurs : un achat groupé (ACH…) ; envoi des bons noté, annulé, effacé par la remise en préparation, implicite si l'envoi n'est pas suivi.
-- ✅ CMD08 Franco et minimum : place jusqu'au maxi pour anticiper, commandes en préparation listées et complétées par le panier, puis rattachées à l'achat groupé.
+- ✅ CMD07 Commandes passées d'un clic chez deux fournisseurs : une commande par fournisseur ; envoi des bons noté, annulé, effacé par la remise en préparation, implicite si l'envoi n'est pas suivi.
+- ✅ CMD08 Franco et minimum : place jusqu'au maxi pour anticiper, commandes en préparation listées et complétées par le panier, même passées avec un autre fournisseur.
+- ✅ CMD09 Besoin d'après la consommation : moyenne par jour (sorties moins retours de service, période ramenée à l'ancienneté de l'article), déclenché sous délai + sécurité, de quoi couvrir délai + jours à couvrir + sécurité ; jours imposés à l'écran ; un article à seuils garde ses seuils.
+- ✅ RUP01 Ruptures et tensions de l'ANSM (BDPM) : vue « Articles en rupture » d'un magasin (fiche, produits touchés, jours de stock, équivalents du livret), et la même fiche sur l'article et le produit de chaque fournisseur au réapprovisionnement.
+- ⬜ RUP02 Produit en rupture chez un fournisseur, disponible chez un autre : retenu d'office (attend un produit réellement en rupture dans l'extrait des référentiels d'essai).
 
 ## Réceptions : REC
 

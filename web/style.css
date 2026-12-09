@@ -773,6 +773,9 @@ table.registre td.ecart { color: var(--alerte); font-weight: 700; }
 /* Préparation des commandes */
 .ac-tete { align-items: flex-end; }
 .ac-tete .filtre { flex: 1 1 200px; }
+.ac-tete .filtre.ac-court { flex: 0 0 auto; min-width: 0; }
+.ac-tete #ac-jours { width: 72px; text-align: right; }
+.badge.couv { font-variant-numeric: tabular-nums; }
 .ac-tete .ac-vue { flex: 0 0 auto; }
 .ac-lignes tbody tr { cursor: default; }
 .ac-lignes td { vertical-align: middle; }
@@ -1533,3 +1536,10 @@ body.en-tunnel.mode-fiche .cadre { grid-template-columns: minmax(0, 1fr); }
 /* Fiche du prix : le prix de la fiche parmi ceux de l'article. */
 .prix-connus tr.ici td { background: var(--fond-doux); font-weight: 600; }
 .prix-connus tr.ici td:first-child { box-shadow: inset 3px 0 0 var(--teinte, #b26a00); }
+
+/* Articles en rupture (#ruptures) */
+.ru-bilan { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 8px; }
+.ru-lignes tr.ru-manque td:first-child { box-shadow: inset 3px 0 0 var(--alerte); }
+.ru-produits { font-size: 12px; margin-top: 3px; }
+.ru-equiv { font-size: 12.5px; }
+.ru-equiv > div + div { margin-top: 2px; }

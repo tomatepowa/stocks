@@ -460,7 +460,8 @@ const OUTILS = {
   carte_referentiels: ["Carte des référentiels", "⇶", "Sources officielles et centrales, référentiels articles, établissements : qui utilise quoi."],
   creer: ["Créer depuis les référentiels", "✚", "Médicament, DM, DMI, économat, fournisseur : préremplis d'après la BDPM, EUDAMED, la LPP."],
   societes: ["Sociétés des référentiels", "◎", "Titulaires CIP et fabricants LPP, à reprendre comme fournisseurs."],
-  achats: ["Préparer des commandes", "＋", "Articles à commander et catalogues, une commande par fournisseur."],
+  achats: ["Réapprovisionnement", "＋", "Quantités à commander d'après la consommation (jours à couvrir) ou les seuils, une commande par fournisseur."],
+  ruptures: ["Articles en rupture", "⚠", "Ruptures, tensions et arrêts publiés par l'ANSM : jours de stock, équivalents disponibles."],
   tarifs: ["Tarifs des fournisseurs", "€", "Tous les prix d'un fournisseur, à mettre à jour ensemble."],
   receptionner: ["Réceptionner un colis", "▤", "Plusieurs produits d'un même bon de livraison, en une fois."],
   vue_stock: ["Vue du stock", "▦", "Stock par établissement, magasin et lot, valorisé, péremptions."],
@@ -564,7 +565,7 @@ function ligneFicheHtml(nom, id, etiq, i) {
 }
 
 /** Fichiers où « Aller à… » cherche des fiches. */
-const CIBLES_RECHERCHE = ["article", "commande", "achat", "reception", "bon", "etablissement", "magasin", "fournisseur", "uf", "service", "pui", "famille"];
+const CIBLES_RECHERCHE = ["article", "commande", "reception", "bon", "etablissement", "magasin", "fournisseur", "uf", "service", "pui", "famille"];
 
 function ouvrirPalette() {
   fermerPanneau();
@@ -1315,7 +1316,7 @@ async function pageFiche(id, valeursInitiales = {}) {
           <button type="button" class="discret icone suivant" title="Fiche suivante (Alt+↓)">›</button></div>`}
         ${extra}
         ${boutonDupliquer(e, ligne)}
-        ${etat.lectureSeule ? `<span class="compte">${e.mode === "lecture" && !["reception", "bon", "achat"].includes(e.nom) ? "Calculé par la base" : "Enregistré : ne se modifie pas"}</span>`
+        ${etat.lectureSeule ? `<span class="compte">${e.mode === "lecture" && !["reception", "bon"].includes(e.nom) ? "Calculé par la base" : "Enregistré : ne se modifie pas"}</span>`
           : `${nouveau ? "" : `<button type="button" class="${e.nom === "commande" ? "" : "principal"}" id="modifier" title="Modifier la fiche (F2 ou double-clic sur un champ)">Modifier</button>
              <button type="button" id="annuler" hidden>Annuler</button>`}
              <button type="submit" form="formulaire" class="principal" id="enregistrer" title="Enregistrer (Ctrl+S)"${nouveau ? "" : " hidden"}>Enregistrer</button>`}
@@ -1329,7 +1330,7 @@ async function pageFiche(id, valeursInitiales = {}) {
     </div>
     <div id="impacts" class="impacts" hidden></div>
     ${e.nom === "article" && !nouveau ? `<div id="parcours-article" class="parcours-article" hidden></div>${carteArticleHtml(ligne)}` : ""}
-    ${["commande", "reception", "bon", "achat"].includes(e.nom) ? `<div id="bloc-${e.nom}" class="prix-connus"></div>` : ""}
+    ${["commande", "reception", "bon"].includes(e.nom) ? `<div id="bloc-${e.nom}" class="prix-connus"></div>` : ""}
     ${e.nom === "article_fournisseur" ? `<div id="prix-connus" class="prix-connus" hidden></div>` : ""}
     <form id="formulaire" class="sections feuille" novalidate style="--teinte: ${teinte(e)}">${themes}</form>
     ${e.nom === "commande" ? `<div id="historique-commande" class="prix-connus"></div>` : ""}
@@ -1396,7 +1397,6 @@ async function pageFiche(id, valeursInitiales = {}) {
     dessinerParcoursArticle(ligne).then(() => { if (etat.fiche === ligne && $("#parcours-article") && $("#parcours-article").hidden) dessinerResumeStock(); });
   }
   if (e.nom === "commande") dessinerCommande(ligne.id);
-  if (e.nom === "achat") dessinerAchat(ligne.id);
   if (e.nom === "reception") dessinerReception(ligne);
   if (e.nom === "bon") dessinerBon(ligne);
   await dessinerRattachement();
@@ -2202,7 +2202,6 @@ const IDENTITE = {
   article_code_externe: ["#00838f", "CODE", "Code d'un article chez une centrale ou une autre source."],
   conditionnement: ["#558b2f", "COND", "Niveau de conditionnement d'un produit (boîte, carton, palette) et son contenu en unités de stock."],
   code_barre: ["#00796b", "CB", "Code-barres d'un produit : GTIN ou EAN d'une boîte ou de l'unité, IUD-ID d'un dispositif."],
-  achat: ["#b45309", "ACH", "Commandes passées en une fois chez plusieurs fournisseurs : leurs bons à envoyer et leur avancement."],
   commande: ["#ef6c00", "CDE", "Commande à un fournisseur : en préparation, envoyée, reçue en partie ou terminée."],
   bon: ["#9d174d", "BON", "Sortie, transfert, retour, destruction ou inventaire : un numéro et ses lignes."],
   reception: ["#c2410c", "REC", "Colis reçu d'un fournisseur : son bon de livraison, ses lots et les commandes servies."],
@@ -2840,7 +2839,7 @@ async function chargerLies(ligne) {
   const liens = [];
   for (const nom of etat.ordre) {
     for (const c of etat.entites[nom].champs) {
-      if ((e.nom === "commande" && nom === "commande_ligne") || (e.nom === "achat" && nom === "commande") || (["reception", "bon", "commande"].includes(e.nom) && nom === "mouvement")) continue;  // déjà en tête de la fiche
+      if ((e.nom === "commande" && nom === "commande_ligne") || (["reception", "bon", "commande"].includes(e.nom) && nom === "mouvement")) continue;  // déjà en tête de la fiche
       // Une même opération n'apparaît qu'une fois : ligne par ligne pour un magasin, par document pour les autres.
       if ((e.nom === "magasin" ? ["reception", "bon"] : ["fournisseur", "uf", "etablissement"].includes(e.nom) ? ["mouvement"] : []).includes(nom)) continue;
       if (c.genre === "ref" && c.extra === e.nom) liens.push({ autre: etat.entites[nom], col: c.col });

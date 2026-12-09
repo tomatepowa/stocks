@@ -81,7 +81,6 @@ async function filDocuments(document, id) {
   const suite = [...ch.receptions.map((r) => ({ ...r, doc: "reception" })), ...ch.retours.map((b) => ({ ...b, doc: "bon" }))]
     .sort((a, b) => new Date(a.le) - new Date(b.le) || a.id - b.id);
   const noeuds = [
-    ...(ch.achats || []).map((a) => noeud("achat", a, "Achat groupé", `${jour(a.le)} · ${pluriel(a.commandes, "commande")}`)),
     ...ch.commandes.map((k) => noeud("commande", k, "Commande", `${k.le ? `${jour(k.le)} · ` : ""}${esc(choixLibelle("commande", "statut", k.statut))}`)),
     ...suite.map((d) => d.doc === "reception"
       ? noeud("reception", d, d.remplacement ? "Remplacement" : "Réception", `${jour(d.le)} · ${pluriel(d.articles, "article")}${d.document ? ` · BL ${esc(d.document)}` : ""}`)

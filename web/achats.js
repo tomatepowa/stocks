@@ -1,6 +1,7 @@
-// Achats : préparer des commandes (#achats), fiche d'une commande (lignes et actions), achat groupé (#achat/ACH…)
-// et bons imprimables (#bon_commande/CDE… ou ACH…). On remplit un seul panier ; il donne une commande par fournisseur,
-// et plusieurs commandes passées d'un coup forment un achat groupé.
+// Achats : réapprovisionnement (#achats), fiche d'une commande (lignes et actions) et bons imprimables
+// (#bon_commande/CDE…, ou plusieurs : CDE…,CDE…). Le plan propose, article par article, de quoi couvrir un nombre de
+// jours de consommation (ou d'atteindre le maxi des seuils) ; on remplit un seul panier, qui donne une commande par
+// fournisseur.
 "use strict";
 
 /** Une ligne de commande (#commande_ligne/ID ou adresse lisible) s'ouvre dans sa commande, mise en évidence. */
@@ -53,7 +54,7 @@ async function pageAchats() {
   const requete = new URLSearchParams(etat.hash.split("?")[1] || "");
   const a = (etat.achats ??= { magasin: "", etab: "", panier: new Map(), prix: new Map() });
   Object.assign(a, { fournisseur: requete.get("fournisseur_id") || "", vue: "besoins", q: requete.get("q") || "", commande: null, copie: null,
-    brouillons: [], sans: new Set() });
+    brouillons: [], sans: new Set(), jours: requete.get("jours") || a.jours || "", periode: requete.get("periode") || a.periode || "" });
   viderPanier();
   // Commander la même chose (#achats?copie=CDE000022) : mêmes magasin, fournisseur, articles et quantités, au tarif du jour.
   if (requete.get("copie")) {
@@ -78,16 +79,19 @@ async function pageAchats() {
   }
   const fixe = a.commande;
   $("#page").innerHTML = `
-    <div class="tete-liste"><h1>${fixe ? `Compléter la commande ${codeHtml(fixe.code)}` : "Préparer des commandes"}</h1>
+    <div class="tete-liste"><h1>${fixe ? `Compléter la commande ${codeHtml(fixe.code)}` : "Réapprovisionnement"}</h1>
       <span class="compte">${fixe ? `${esc(fixe.fournisseur.raison_sociale)} · ${avecCodes(fixe.magasin)}`
-        : a.copie ? `Mêmes articles que ${codeHtml(a.copie.code)}, au tarif du jour : relisez les quantités` : "Un panier, une commande par fournisseur"}</span>
-      <span class="espace"></span>${fixe ? `<a class="bouton" href="#commande/${fixe.id}">Retour à la commande</a>` : `<a class="bouton" href="#commande">Commandes en cours</a>`}</div>
+        : a.copie ? `Mêmes articles que ${codeHtml(a.copie.code)}, au tarif du jour : relisez les quantités` : "D'après la consommation ou les seuils · une commande par fournisseur"}</span>
+      <span class="espace"></span>${fixe ? `<a class="bouton" href="#commande/${fixe.id}">Retour à la commande</a>`
+        : `<a class="bouton" href="#ruptures" title="Ruptures, tensions et arrêts publiés par l'ANSM, pour les articles de ce magasin">Articles en rupture</a><a class="bouton" href="#commande">Commandes en cours</a>`}</div>
     <div class="ligne-champs ac-tete">
       ${fixe ? "" : `<div class="filtre"><span>Livrer à</span>${await comboHtml("ac-magasin", "magasin", a.magasin, { placeholder: "Pharmacie, économat…" })}</div>
       <label class="filtre" id="ac-etab-zone" hidden><span title="À qui appartiendra la marchandise">Pour l'établissement</span><select id="ac-etab"></select></label>
       <div class="filtre"><span>Fournisseur</span>${await comboHtml("ac-fournisseur", "fournisseur", a.fournisseur, { placeholder: "Tous les fournisseurs" })}</div>`}
       <div class="filtre ac-vue"><span>Articles</span><div class="segments"><button type="button" data-vue="besoins">À commander</button><button type="button" data-vue="catalogue">Tout le catalogue</button></div></div>
-      <button type="button" id="ac-charger" title="Tous ses articles, avec la quantité à commander d'après les seuils de stock" hidden>Charger tous ses articles</button>
+      <button type="button" id="ac-charger" title="Tous ses articles, avec la quantité à commander d'après la consommation ou les seuils" hidden>Charger tous ses articles</button>
+      <label class="filtre ac-court" title="Jours de consommation que couvre la commande, en plus du délai de livraison et de la sécurité. Vide : ceux de l'article dans le magasin, sinon du fournisseur, sinon le réglage général"><span>Couvrir</span><span class="ac-saisie"><input type="text" inputmode="numeric" id="ac-jours" value="${esc(a.jours)}" placeholder="auto" autocomplete="off"><span class="ac-forme">jours</span></span></label>
+      <label class="filtre ac-court" title="Période sur laquelle se calcule la consommation moyenne par jour"><span>Consommation sur</span><select id="ac-periode">${["", "30", "60", "90", "180", "365"].map((j) => `<option value="${j}" ${String(a.periode) === j ? "selected" : ""}>${j ? `${j} jours` : "réglage général"}</option>`).join("")}</select></label>
       <label class="filtre"><span>Rechercher</span><input type="search" id="ac-q" value="${esc(a.q)}" placeholder="Nom, code, CIP, référence…" autocomplete="off"></label>
     </div>
     <div id="message"></div>
@@ -114,6 +118,14 @@ async function pageAchats() {
   }
   for (const b of $$("[data-vue]")) b.addEventListener("click", () => { a.vue = b.dataset.vue; recharger(); });
   $("#ac-charger").addEventListener("click", () => { a.vue = "catalogue"; a.q = $("#ac-q").value = ""; chargerAchats(true); });
+  // Jours à couvrir ou période changés : les quantités proposées (pas celles saisies) sont recalculées.
+  const reproposer = () => { for (const [id, x] of a.panier) if (x.auto) a.panier.delete(id); recharger(); };
+  let attente;
+  $("#ac-jours").addEventListener("input", (ev) => {
+    clearTimeout(attente);
+    attente = setTimeout(() => { const j = Number(ev.target.value.trim()); a.jours = j >= 1 && j <= 730 ? String(Math.round(j)) : ""; reproposer(); }, 400);
+  });
+  $("#ac-periode").addEventListener("change", (ev) => { a.periode = ev.target.value; reproposer(); });
   let minuterie;
   $("#ac-q").addEventListener("input", (ev) => { clearTimeout(minuterie); minuterie = setTimeout(() => { a.q = ev.target.value.trim(); recharger(); }, 250); });
   await recharger();
@@ -172,14 +184,16 @@ function viderPanier() {
 /** `proposer` : quantités d'après les seuils, même dans le catalogue (« Charger tous ses articles »). */
 async function chargerAchats(proposer = false) {
   const a = etat.achats, zone = $("#ac-liste");
-  noterReglages("achats", { ...(a.commande ? { commande: a.commande.id } : { magasin_id: a.magasin, fournisseur_id: a.fournisseur }), vue: a.vue, q: a.q },
-    { commande: "", magasin_id: (etat.lieu || {}).id || "", fournisseur_id: "", vue: a.commande || a.fournisseur ? "catalogue" : "besoins", q: "" });
+  noterReglages("achats", { ...(a.commande ? { commande: a.commande.id } : { magasin_id: a.magasin, fournisseur_id: a.fournisseur }), vue: a.vue, q: a.q, jours: a.jours, periode: a.periode },
+    { commande: "", magasin_id: (etat.lieu || {}).id || "", fournisseur_id: "", vue: a.commande || a.fournisseur ? "catalogue" : "besoins", q: "", jours: "", periode: "" });
   $("#ac-charger").hidden = !a.fournisseur;
   for (const b of $$("[data-vue]")) b.classList.toggle("actif", b.dataset.vue === a.vue);
   if (!a.magasin) { zone.innerHTML = `<p class="vide">Aucun magasin ne reçoit de fournisseurs.</p>`; return; }
   const p = new URLSearchParams({ magasin_id: a.magasin, etablissement_id: a.etab });
   if (a.fournisseur) p.set("fournisseur_id", a.fournisseur);
   if (a.q) p.set("q", a.q);
+  if (a.jours) p.set("jours", a.jours);
+  if (a.periode) p.set("periode", a.periode);
   // Ce qui est déjà au panier reste affiché, même hors besoin ou chez un autre fournisseur.
   if (a.panier.size) p.set("panier", [...a.panier.keys()].join(","));
   // Une recherche porte sur tout le catalogue : on cherche un article précis.
@@ -189,6 +203,9 @@ async function chargerAchats(proposer = false) {
   try { r = await api(`/api/achats?${p}`); } catch (err) { zone.innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; return; }
   if (a.demande !== demande || !zone.isConnected) return;  // une recherche plus récente est partie
   a.brouillons = a.commande ? [] : r.brouillons || [];
+  a.regle = r.regle;
+  const jours = $("#ac-jours");
+  if (jours) jours.placeholder = `auto (${r.regle.couverture_generale})`;
   // Proposition restée telle quelle chez un autre fournisseur que celui qu'on vient de choisir : retirée.
   if (a.fournisseur) for (const [id, x] of a.panier) if (x.auto && String(x.offre.fournisseur_id) !== String(a.fournisseur)) a.panier.delete(id);
   for (const l of r.lignes) {
@@ -205,7 +222,7 @@ async function chargerAchats(proposer = false) {
       continue;
     }
     if (x) { l.offre = l.offres.find((o) => o.fournisseur_id === x.offre.fournisseur_id) || l.offre; continue; }
-    if ((proposer || (a.vue === "besoins" && !a.q)) && l.offre && Number(l.besoin) > 0 && vaAvecCommande(l)) a.panier.set(l.id, { article: l, offre: l.offre, nombre: nombrePropose(l), auto: true });
+    if ((proposer || (a.vue === "besoins" && !a.q)) && l.offre && besoinPour(l, l.offre) > 0 && vaAvecCommande(l)) a.panier.set(l.id, { article: l, offre: l.offre, nombre: nombrePropose(l), auto: true });
   }
   a.lignes = r.lignes;
   // Articles de la commande copiée qu'on ne peut plus commander ici (inactifs, plus de fournisseur…) : signalés, pas repris.
@@ -213,14 +230,14 @@ async function chargerAchats(proposer = false) {
   for (const l of perdus) a.panier.delete(l.article_id);
   if (!r.lignes.length) {
     zone.innerHTML = `<p class="vide">${a.q ? "Aucun article pour cette recherche." : a.vue === "besoins"
-      ? "Rien à commander : aucun article sous son point de commande. « Tout le catalogue » montre les autres."
+      ? "Rien à commander : le stock de chaque article couvre son délai de livraison et sa sécurité, ou reste au-dessus de son point de commande. « Tout le catalogue » montre les autres."
       : `Aucun article chez ce fournisseur pour cet établissement. <a href="#tarifs?fournisseur_id=${a.fournisseur}">Saisir ses tarifs</a>`}</p>`;
     dessinerPanier();
     return;
   }
   const aCommander = r.lignes.filter((l) => a.panier.has(l.id)).length;
   zone.innerHTML = `${perdus.length ? `<p class="message erreur">Non repris de ${codeHtml(a.copie.code)} (plus commandable ici) : ${perdus.map((l) => `${codeHtml(l.code)} ${esc(l.designation)}`).join(", ")}</p>` : ""}${proposer ? `<p class="discret ac-bilan">${pluriel(r.total, "article")} chez ce fournisseur, ${aCommander
-      ? `${nf.format(aCommander)} avec une quantité proposée d'après les seuils` : "aucun sous son seuil de commande"}.</p>` : ""}<div class="tableau principal"><table class="ac-lignes"><thead><tr><th>Article</th><th>Stock</th><th>${choixDuree()}</th><th>Fournisseur et conditionnement</th>
+      ? `${nf.format(aCommander)} avec une quantité proposée` : "aucun à commander"}.</p>` : ""}<div class="tableau principal"><table class="ac-lignes"><thead><tr><th>Article</th><th title="Stock utilisable et jours qu'il couvre, avec ce qui est déjà commandé">Stock et couverture</th><th>${choixDuree()}</th><th>Fournisseur et conditionnement</th>
       <th class="num">Commander</th><th class="num">Prix HT</th><th class="num">Montant HT</th></tr></thead><tbody>${r.lignes.map(ligneAchat).join("")}</tbody></table></div>
     ${r.total > r.lignes.length ? `<p class="discret">${nf.format(r.lignes.length)} articles affichés sur ${nf.format(r.total)} : précisez la recherche.</p>` : ""}`;
   for (const tr of $$("tbody tr", zone)) {
@@ -257,6 +274,10 @@ async function chargerAchats(proposer = false) {
       l.offre = l.offres.find((o) => String(o.fournisseur_id) === choix.value);
       if (x && x.auto) entree.value = nombrePropose(l);
       $(".ac-cond", tr).innerHTML = conditionnementAchat(l);
+      const couv = $(".badge.couv", tr);
+      if (couv) couv.outerHTML = pastilleCouverture(l);
+      const vise = $("[title^='Commande pour']", tr);
+      if (vise) vise.outerHTML = viseAchat(l);
       prix.value = prixSaisie(prixAchat(l.id, l.offre), l.offre.contenance);
       retenir(!!(x && x.auto));
     });
@@ -264,8 +285,31 @@ async function chargerAchats(proposer = false) {
   dessinerPanier();
 }
 
+/** Besoin d'un article (unités de stock) avec ce fournisseur : les seuils ne dépendent pas de lui ; d'après la
+ *  consommation, son délai et ses jours à couvrir comptent (même calcul que le serveur, `GET /api/achats`). */
+function besoinPour(l, o) {
+  if (l.methode === "seuils" || !o) return Number(l.besoin);
+  const cj = Number(l.conso_jour), dispo = Number(l.stock) + Number(l.en_commande);
+  if (!(cj > 0)) return 0;
+  const a = etat.achats, delai = Number(o.delai) || 0, secu = Number(l.securite) || 0;
+  const couv = Number(a.jours) || Number(l.couverture_article) || Number(o.couverture) || Number((a.regle || {}).couverture_generale) || 30;
+  return dispo <= cj * (delai + secu) ? Math.max(cj * (delai + couv + secu) - dispo, 0) : 0;
+}
+
 /** Besoin arrondi au conditionnement supérieur. */
-const nombrePropose = (l) => Math.ceil(Number(l.besoin) / Number(l.offre.contenance) - 1e-9);
+const nombrePropose = (l) => Math.ceil(besoinPour(l, l.offre) / Number(l.offre.contenance) - 1e-9);
+
+const ROUGE_ANSM = (d) => !!d && [1, 3].includes(Number(d.statut));
+
+/** Jours que couvre le stock (avec ce qui est commandé), en pastille : rouge sous le délai de livraison, orange sous
+ *  délai + sécurité. */
+function pastilleCouverture(l) {
+  if (l.couverture === null || l.couverture === undefined) return Number(l.stock) > 0 ? `<span class="badge petit gris" title="Aucune consommation sur la période">pas de conso.</span>` : "";
+  const j = Number(l.couverture), o = l.offre || {}, delai = Number(o.delai) || 0;
+  const classe = j < delai || j < 1 ? "alerte" : j < delai + Number(l.securite) ? "attention" : "ok";
+  const texte = j >= 365 ? "plus d'un an" : `${nf.format(Math.floor(j))} j`;
+  return `<span class="badge petit couv ${classe}" title="Le stock et ce qui est commandé couvrent ${nf.format(j)} jours de consommation (délai de livraison ${delai} j, sécurité ${l.securite} j)">${texte}</span>`;
+}
 
 /** Une commande en préparation garde son genre : stupéfiants à part du reste, si c'est le réglage. */
 function vaAvecCommande(l) {
@@ -284,7 +328,20 @@ function conditionnementAchat(l) {
   const cond = o.conditionnement_id
     ? `<span class="ac-boite" title="Conditionnement commandé : la quantité et le prix sont comptés en ${esc(o.formes || "conditionnements")}"><span class="fa-niv">N${o.niveau}</span>${esc(o.conditionnement)}</span>`
     : `<span class="ac-boite ac-unite" title="Vendu à l'unité de stock">à l'unité (${esc(l.unite)})</span>`;
-  return `${cond}${o.reference ? ` <span class="discret">réf. ${esc(o.reference)}</span>` : ""}`;
+  return `${cond}${o.reference ? ` <span class="discret">réf. ${esc(o.reference)}</span>` : ""}${o.disponibilite ? `<div>${badgeDisponibilite(o.disponibilite)}</div>` : ""}`;
+}
+
+/** Ce que vise la commande d'après la consommation : délai, jours à couvrir et sécurité, avec le fournisseur retenu. */
+function viseAchat(l) {
+  const a = etat.achats, o = l.offre || {}, delai = Number(o.delai) || 0;
+  const couv = Number(a.jours) || Number(l.couverture_article) || Number(o.couverture) || Number((a.regle || {}).couverture_generale) || 30;
+  const d = a.jours ? "imposés à l'écran" : l.couverture_article ? "de l'article dans ce magasin" : o.couverture ? "du fournisseur" : "du réglage général";
+  return `<span title="Commande pour ${delai} j de délai de livraison + ${couv} j à couvrir (${d}) + ${l.securite} j de sécurité">vise ${nf.format(delai + couv + Number(l.securite))} j</span>`;
+}
+
+/** Disponibilité ANSM d'un article : la pastille de la fiche, et combien de ses produits sont touchés. */
+function dispoArticle(d) {
+  return `${badgeDisponibilite(d)}${d.produits > 1 ? ` <span class="discret" title="Produits de l'article touchés, sur ceux que la BDPM connaît">${d.touches} produit${d.touches > 1 ? "s" : ""} sur ${d.produits}</span>` : ""}`;
 }
 
 /** Nom de ce qu'on compte (« boîte », « boîtes ») pour `x` qui porte conditionnement_id, forme, formes ; sinon l'unité de stock. */
@@ -318,21 +375,25 @@ const pastilleConditionnement = (x, unite) => (x.conditionnement_id
 function choixFournisseurAchat(l, offres) {
   const connus = offres.filter((o) => o.prix !== null).map((o) => Number(o.prix)), mini = Math.min(...connus), differents = new Set(connus).size > 1;
   return offres.map((o) => `<option value="${o.fournisseur_id}" ${o === l.offre ? "selected" : ""}>${o.prix === null
-    ? "prix inconnu" : `${prixFin(o.prix)} / ${esc(l.unite)}${differents && Number(o.prix) === mini ? " ✓" : ""}`} · ${esc(o.fournisseur)}</option>`).join("");
+    ? "prix inconnu" : `${prixFin(o.prix)} / ${esc(l.unite)}${differents && Number(o.prix) === mini ? " ✓" : ""}`} · ${esc(o.fournisseur)}${
+    o.disponibilite ? ` · ${ROUGE_ANSM(o.disponibilite) ? "⚠ " : ""}${esc(o.disponibilite.libelle.toLocaleLowerCase("fr"))}` : ""}</option>`).join("");
 }
 
 function ligneAchat(l) {
   const a = etat.achats, x = a.panier.get(l.id);
-  const seuils = [l.point !== null ? `commander à ${nf.format(Number(l.point))}` : l.mini !== null ? `mini ${nf.format(Number(l.mini))}` : "",
-    l.maxi !== null ? `maxi ${nf.format(Number(l.maxi))}` : "", Number(l.sorties) ? `${nf.format(Number(l.sorties))} sortis en 30 j` : ""].filter(Boolean).join(" · ");
+  const seuils = l.methode === "seuils"
+    ? [l.point !== null ? `commander à ${nf.format(Number(l.point))}` : l.mini !== null ? `mini ${nf.format(Number(l.mini))}` : "",
+      l.maxi !== null ? `maxi ${nf.format(Number(l.maxi))}` : ""].filter(Boolean).join(" · ")
+    : Number(l.conso_jour) > 0 ? viseAchat(l) : "";
   const deja = a.commande && a.commande.lignes.find((c) => c.article_id === l.id);
   const offres = a.commande ? l.offres.filter((o) => o.fournisseur_id === a.commande.fournisseur_id) : l.offres;
   return `<tr data-id="${l.id}">
     <td><a href="#article/${l.id}" data-tunnel="1" title="Ouvrir la fiche par-dessus (Ctrl+clic : dans un autre onglet)">${esc(l.designation)}</a>
-      ${l.stupefiant ? `<span class="badge petit alerte">stup.</span>` : ""}<br><span class="discret">${codeHtml(l.code)}${deja ? ` · déjà ${nf.format(Number(deja.nombre))} dans la commande` : ""}</span></td>
-    <td><b class="${Number(l.besoin) > 0 ? "ac-bas" : ""}">${nf.format(Number(l.stock))}</b> ${esc(l.unite)}${Number(l.en_commande) ? ` <span class="badge petit">+ ${nf.format(Number(l.en_commande))} en commande</span>` : ""}
+      ${l.stupefiant ? `<span class="badge petit alerte">stup.</span>` : ""}${l.disponibilite ? ` ${dispoArticle(l.disponibilite)}` : ""}<br><span class="discret">${codeHtml(l.code)}${deja ? ` · déjà ${nf.format(Number(deja.nombre))} dans la commande` : ""}</span></td>
+    <td><b class="${Number(l.besoin) > 0 ? "ac-bas" : ""}">${nf.format(Number(l.stock))}</b> ${esc(l.unite)} ${pastilleCouverture(l)}${Number(l.en_commande) ? ` <span class="badge petit">+ ${nf.format(Number(l.en_commande))} en commande</span>` : ""}
       ${seuils ? `<br><span class="discret">${seuils}</span>` : ""}</td>
-    <td>${minigraphe({ article_id: l.id, lieu_id: a.magasin }, l.designation, l.unite)}</td>
+    <td>${minigraphe({ article_id: l.id, lieu_id: a.magasin }, l.designation, l.unite)}${Number(l.conso_jour) > 0
+      ? `<div class="discret" title="${nf.format(Number(l.sorties))} ${esc(l.unite)} consommés en ${l.jours_conso} jours (sorties et transferts, moins les retours de service)">${nf.format(Number(l.conso_jour))} / jour</div>` : ""}</td>
     ${l.offre ? `<td>${offres.length > 1 ? `<select title="Fournisseurs et leurs prix">${choixFournisseurAchat(l, offres)}</select>` : esc(l.offre.fournisseur)}
       <div class="ac-cond">${conditionnementAchat(l)}</div></td>
     <td class="num"><span class="ac-saisie"><input type="text" class="ac-qte" inputmode="decimal" value="${x ? String(x.nombre).replace(".", ",") : ""}" aria-label="Quantité à commander de ${esc(l.designation)}"><span class="ac-forme">${esc(formeAchat(l, x ? x.nombre : 2))}</span></span><div class="soit">${unitesAchat(x)}</div></td>
@@ -428,7 +489,7 @@ function relireCommandes(parFour) {
     notes: [`${n} commandes validées${n > fours.length ? " (stupéfiants à part)" : ""} : prix et quantités figés.`,
       ...(fours.some((f) => f.brouillon) ? ["Les commandes déjà en préparation sont complétées puis validées avec le reste."] : []),
       ...(!aPart && fours.some((f) => f.stup) ? ["Stupéfiants sur la même commande que le reste, à part sur le bon."] : []),
-      suivreEnvoi() ? "Leurs bons seront ensuite à envoyer, rassemblés dans un achat groupé." : "Rassemblées dans un achat groupé."],
+      ...(suivreEnvoi() ? ["Leurs bons seront ensuite à envoyer : ils s'impriment ensemble, un par page."] : [])],
     oui: `Valider les ${n} commandes`,
   });
 }
@@ -497,7 +558,8 @@ async function completerFournisseur(fid) {
       const offre = offreChez(l), q = Number(l.besoin) > 0 ? Number(l.besoin) : Number(l.place);
       const nombre = Math.max(1, Math.ceil(q / Number(offre.contenance) - 1e-9));
       return { l, offre, nombre, montant: nombre * (tarifAchat(offre) || 0),
-        couverture: Number(l.cible) ? (Number(l.stock) + Number(l.en_commande)) / Number(l.cible) : 1 };
+        couverture: l.couverture !== null && l.couverture !== undefined ? Number(l.couverture) / 1000
+          : Number(l.cible) ? (Number(l.stock) + Number(l.en_commande)) / Number(l.cible) : 1 };
     })
     .sort((x, y) => (Number(y.l.besoin) > 0) - (Number(x.l.besoin) > 0) || x.couverture - y.couverture || x.l.designation.localeCompare(y.l.designation))
     .slice(0, 40);
@@ -591,8 +653,10 @@ async function creerCommandes(valider) {
   viderPanier();
   etat.modifie = false;
   etat.nav.cle = null;
-  // Plusieurs commandes : leur achat groupé les rassemble (bons à envoyer, avancement), même après être passé ailleurs.
-  location.hash = faites[0].achat ? `#achat/${faites[0].achat}` : `#commande/${faites[0].id}`;
+  // Une commande : sa fiche. Plusieurs : validées, leurs bons à imprimer ensemble (et à marquer envoyés) ; en
+  // préparation, la liste des commandes à valider.
+  location.hash = faites.length === 1 ? `#commande/${faites[0].id}`
+    : valider ? `#bon_commande/${faites.map((c) => c.code).join(",")}` : "#commande?etape=Commander&statut=brouillon";
 }
 
 // ------------------------------------------------------------------ Fiche d'une commande
@@ -819,56 +883,6 @@ async function dessinerCommande(id) {
   }
 }
 
-// ------------------------------------------------------------------ Achat groupé
-
-/** Fiche d'un achat groupé : ses commandes, une par fournisseur, leur avancement, leurs bons à envoyer. */
-async function dessinerAchat(id) {
-  const zone = $("#bloc-achat");
-  const a = await api(`/api/achat/${id}`);
-  if (!zone || !zone.isConnected) return;
-  const actives = a.commandes.filter((c) => c.statut !== "annulee");
-  const prepa = actives.filter((c) => c.statut === "brouillon"), aEnvoyer = actives.filter(commandeAEnvoyer);
-  const imprimables = actives.filter((c) => c.statut !== "brouillon");
-  const total = actives.reduce((n, c) => n + Number(c.montant), 0);
-  const compte = (n, mot, classe = "") => (n ? `<span class="badge petit ${classe}">${pluriel(n, mot)}</span>` : "");
-  const enLivraison = actives.filter((c) => commandeAttendue(c) && !commandeAEnvoyer(c)).length;
-  const franco = (c) => alerteFranco({ o: c, total: Number(c.montant) });
-  marquerClos(zone, actives.every((c) => c.statut === "terminee"));
-  zone.innerHTML = `<div class="prix-connus-tete cd-tete">
-      <strong>${pluriel(actives.length, "commande")} · ${euros(total)} HT</strong>
-      ${compte(prepa.length, "en préparation")} ${compte(aEnvoyer.length, "à envoyer", "attention")} ${compte(enLivraison, "en livraison")}
-      ${compte(actives.filter((c) => c.statut === "terminee").length, "terminée", "gris")}<span class="espace"></span>
-      ${prepa.length ? `<button type="button" id="ach-valider"${aEnvoyer.length ? "" : ` class="principal"`}>Valider ${prepa.length > 1 ? `les ${prepa.length} commandes en préparation` : "la commande en préparation"}</button>` : ""}
-      ${imprimables.length ? `<a class="bouton" href="#bon_commande/${a.code}" title="Tous les bons de commande validés, un par page">Imprimer les bons</a>` : ""}
-      ${aEnvoyer.length ? `<button type="button" class="principal" id="ach-envoyer">${aEnvoyer.length > 1 ? `Marquer les ${aEnvoyer.length} envoyées` : "Marquer envoyée"}</button>` : ""}</div>
-    <table class="cd-lignes"><thead><tr><th>Commande</th><th>Fournisseur</th><th class="num">Lignes</th><th class="num">Montant HT</th><th>Avancement</th><th>Envoi</th></tr></thead><tbody>
-    ${a.commandes.map((c) => `<tr${c.statut === "annulee" ? ` class="discret"` : ""}>
-      <td><a href="#commande/${c.id}">${codeHtml(c.code)}</a>${c.stupefiants ? ` <span class="badge petit alerte">stupéfiants</span>` : ""}</td>
-      <td><a href="#fournisseur/${c.fournisseur_id}">${avecCodes(c.fournisseur)}</a>${c.email || c.telephone ? `<div class="discret">${[c.email, c.telephone].filter(Boolean).map(esc).join(" · ")}</div>` : ""}</td>
-      <td class="num">${nf.format(c.lignes)}</td>
-      <td class="num">${euros(c.montant)}${c.statut !== "annulee" && franco(c) ? `<div><span class="badge petit ${c.statut === "brouillon" ? "attention" : "gris"}" title="${c.statut === "brouillon" ? "À compléter avant de valider" : "Commande validée sous ce seuil"}">${franco(c)}</span></div>` : ""}</td>
-      <td class="nowrap"${commandeAttendue(c) && c.livraison_prevue ? ` title="Livraison prévue le ${dateFr(c.livraison_prevue)}"` : ""}>${avancementCommande(c)}</td>
-      <td>${["brouillon", "annulee"].includes(c.statut) ? "" : `<a href="#bon_commande/${c.code}">Bon</a> `}${c.envoyee_le ? `<span class="hc-ok">✓</span> ${dateFr(c.envoyee_le)}`
-        : commandeAEnvoyer(c) ? `<button type="button" class="petit" data-envoyer="${c.id}">Marquer envoyée</button>` : ""}</td></tr>`).join("")}</tbody></table>
-    <div id="ach-message"></div>`;
-  const faire = async (f) => {
-    try { await f(); } catch (err) { $("#ach-message").innerHTML = `<span class="message erreur">${esc(err.message)}</span>`; return; }
-    etat.nav.cle = null;
-    await dessinerAchat(id);
-  };
-  const envoyer = (liste) => faire(async () => { for (const c of liste) await api(`/api/commandes/${c.id}/envoyer`, { method: "POST", body: "{}" }); });
-  for (const b of $$("[data-envoyer]", zone)) b.addEventListener("click", () => envoyer(aEnvoyer.filter((c) => String(c.id) === b.dataset.envoyer)));
-  $("#ach-envoyer", zone)?.addEventListener("click", () => envoyer(aEnvoyer));
-  $("#ach-valider", zone)?.addEventListener("click", async () => {
-    const details = await Promise.all(prepa.map((c) => api(`/api/commandes/${c.id}`)));
-    const prixCond = (l, p) => (p === null ? null : +(Number(p) * Number(l.contenance)).toFixed(4));
-    if (!(await confirmerPrix(details.flatMap((c) => c.lignes.map((l) => ({ nom: `${c.code} · ${l.designation}`, prix: prixCond(l, l.prix_unitaire), connu: prixCond(l, l.tarif) }))),
-      "Valider à ces prix ?", "Valider"))) return;
-    if (!(await demander(`Valider ${prepa.length > 1 ? `les ${prepa.length} commandes` : "la commande"} en préparation ?\n${prepa.map((c) => `${c.code} · ${decouper(c.fournisseur)[1]} : ${euros(c.montant)}`).join("\n")}\nPrix et quantités seront figés.`, "Valider"))) return;
-    await faire(async () => { for (const c of prepa) await api(`/api/commandes/${c.id}/valider`, { method: "POST", body: "{}" }); });
-  });
-}
-
 // ------------------------------------------------------------------ Bon de commande (imprimer ou PDF)
 
 /** Un bon de commande, prêt à imprimer. */
@@ -925,22 +939,17 @@ function nombreEnLettres(n) {
   return [m === 1 ? "mille" : `${moinsDeMille(m).replace(/s$/, "")} mille`, r ? moinsDeMille(r) : ""].filter(Boolean).join(" ");
 }
 
-/** #bon_commande/CDE… : le bon d'une commande ; #bon_commande/ACH… : ceux d'un achat groupé (validés), un par page. */
+/** #bon_commande/CDE… : le bon d'une commande ; #bon_commande/CDE…,CDE… : ceux de plusieurs commandes (passées
+ *  ensemble chez plusieurs fournisseurs), un par page. */
 async function pageBonCommande() {
-  const cle = codeAdresse();
-  let commandes, retour, titre;
-  const k = await api(`/api/e/commande/${encodeURIComponent(cle)}`).catch(() => null);
-  if (k) {
-    poserAdresse(`#bon_commande/${encodeURIComponent(k.code)}`);
-    commandes = [await api(`/api/commandes/${k.id}`)];
-    [retour, titre] = [`<a class="bouton" href="#commande/${k.id}">Retour à la commande</a>`, `Bon de commande ${codeHtml(k.code)}`];
-  } else {
-    const a = await api(`/api/e/achat/${encodeURIComponent(cle)}`);
-    poserAdresse(`#bon_commande/${encodeURIComponent(a.code)}`);
-    const groupe = await api(`/api/achat/${a.id}`);
-    commandes = await Promise.all(groupe.commandes.filter((c) => !["brouillon", "annulee"].includes(c.statut)).map((c) => api(`/api/commandes/${c.id}`)));
-    [retour, titre] = [`<a class="bouton" href="#achat/${a.id}">Retour à l'achat groupé</a>`, `Bons de commande de ${codeHtml(a.code)} <span class="compte">${pluriel(commandes.length, "bon")}, un par page</span>`];
-  }
+  const codes = codeAdresse().split(",").map((x) => x.trim()).filter(Boolean);
+  const ks = (await Promise.all(codes.map((c) => api(`/api/e/commande/${encodeURIComponent(c)}`).catch(() => null)))).filter(Boolean);
+  if (!ks.length) { $("#page").innerHTML = `<p class="message erreur">Commande introuvable : ${esc(codes.join(", "))}</p>`; return; }
+  poserAdresse(`#bon_commande/${ks.map((k) => encodeURIComponent(k.code)).join(",")}`);
+  const commandes = await Promise.all(ks.map((k) => api(`/api/commandes/${k.id}`)));
+  const [retour, titre] = ks.length === 1
+    ? [`<a class="bouton" href="#commande/${ks[0].id}">Retour à la commande</a>`, `Bon de commande ${codeHtml(ks[0].code)}`]
+    : [`<a class="bouton" href="#commande?etape=Commander">Commandes</a>`, `Bons de commande ${ks.map((k) => codeHtml(k.code)).join(" ")} <span class="compte">${pluriel(ks.length, "bon")}, un par page</span>`];
   const aEnvoyer = commandes.filter(commandeAEnvoyer);
   $("#page").innerHTML = `
     <div class="tete-liste sans-impression"><h1>${titre}</h1><span class="espace"></span>${retour}

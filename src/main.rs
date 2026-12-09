@@ -82,6 +82,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("016_conditionnement_actif", include_str!("../migrations/016_conditionnement_actif.sql")),
     ("017_bdpm_complements", include_str!("../migrations/017_bdpm_complements.sql")),
     ("018_prescription_hospitaliere", include_str!("../migrations/018_prescription_hospitaliere.sql")),
+    ("019_reapprovisionnement", include_str!("../migrations/019_reapprovisionnement.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {
@@ -146,7 +147,7 @@ async fn main() -> Result<()> {
         .route("/api/commandes/attendues", get(commandes::attendues))
         .route("/api/commandes/{id}", get(commandes::detail))
         .route("/api/commandes/{id}/{action}", post(commandes::agir))
-        .route("/api/achat/{id}", get(commandes::achat))
+        .route("/api/ruptures", get(commandes::ruptures))
         .route("/api/chaine/{document}/{id}", get(commandes::chaine))
         .route("/api/registre", get(registre::registre))
         .route("/api/rappel", get(rapports::rappel))

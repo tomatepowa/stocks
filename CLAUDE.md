@@ -65,7 +65,7 @@ référentiels officiels dans [README.md](README.md).
 | `src/schema.rs` | Métadonnées des entités : tables et colonnes exposées, et dessin des pages |
 | `src/crud.rs` | API générique `/api/e/{entite}`, filtres spéciaux, traduction des erreurs SQL en français, journal |
 | `src/reception.rs` | Réception d'un colis et bons multi-articles (sortie, transfert, retour, destruction), en une seule transaction |
-| `src/commandes.rs` | Commandes fournisseurs : besoins, création (une par fournisseur, réunies dans un achat groupé ACH…), envoi, livraisons attendues |
+| `src/commandes.rs` | Commandes fournisseurs : plan de réapprovisionnement (consommation ou seuils), création (une par fournisseur), envoi, livraisons attendues ; articles en rupture (ANSM) |
 | `src/tarifs.rs` | Tarifs d'un fournisseur : lecture, application en une fois, tarifs payés à un autre prix |
 | `src/registre.rs` | Registre des stupéfiants, déduit des mouvements |
 | `src/evolution.rs` | Évolution du stock (quantités et valeur au PUMP de chaque date) et du PUMP (`mouvement.pump_apres`), déduite des mouvements |
@@ -84,7 +84,8 @@ référentiels officiels dans [README.md](README.md).
 | `web/parametres.js`, `codes.js`, `plan.js`, `vuestock.js`, `reception.js` | Paramètres généraux, codes et scan GS1, plan de la structure, vue du stock, réception |
 | `web/carte.js` | Carte des référentiels : sources officielles et centrales → référentiels articles (produits reconnus) → établissements |
 | `web/assistant.js` | Page `#creer` (médicament, DM/DMI, économat, fournisseur) et fenêtre ouverte depuis un scan inconnu (`ouvrirAssistantCreation`) |
-| `web/achats.js` | Préparation des commandes (relecture avant de commander chez plusieurs fournisseurs), fiche commande et sa frise, achat groupé, bons de commande |
+| `web/achats.js` | Réapprovisionnement (jours à couvrir, couverture, relecture avant de commander chez plusieurs fournisseurs), fiche commande et sa frise, bons de commande (un ou plusieurs : `#bon_commande/CDE…,CDE…`) |
+| `web/ruptures.js` | Articles en rupture (`#ruptures`) : ruptures, tensions et arrêts de l'ANSM d'un magasin, jours de stock, équivalents du livret |
 | `web/evolution.js` | Minigraphes du stock et du PUMP (`minigraphe(serie, titre, unite)`, série `{ pump: … }`) et courbe agrandie, durée commune à toutes les vues |
 | `web/article.js` | Fiche article rassemblée : parcours, fournisseurs et prix, conditionnements, établissements et magasins |
 | `web/tarifs.js` | Tarifs par fournisseur, relecture avant application, confirmation des prix inhabituels |
@@ -136,6 +137,12 @@ référentiels officiels dans [README.md](README.md).
   Stupéfiants commandés avec le reste par défaut, en section à part sur le bon (réglage `commande_stupefiants_a_part`
   pour des commandes distinctes). Franco et minimum suivis à la préparation : jauge, « Compléter » (articles sous leur
   maxi, ou pris à un autre fournisseur), commande déjà en préparation complétée plutôt qu'une nouvelle (`ajouter`).
+  **Besoin** (`article_magasin.methode`, vide : seuils s'il y en a, sinon consommation) : seuils (sous le point de commande,
+  jusqu'au maxi) ou consommation moyenne par jour (`consommations()`, période `reappro_periode_jours`) : déclenché sous
+  délai de livraison + sécurité, de quoi couvrir délai + jours à couvrir + sécurité. Jours à couvrir : écran, sinon
+  article-magasin, fournisseur (`couverture_jours`), réglage `reappro_couverture_jours`. Fournisseur retenu d'office : le premier
+  dont le produit n'est ni en rupture ni arrêté (`disponibilite_bdpm`, `disponibilite_article`). Pas d'achat groupé : les
+  commandes passées ensemble s'impriment ensemble.
 - **Retours fournisseur** : une réception ou une commande entière se renvoie d'un coup ; chaque ligne désigne la ligne reçue (`retour_de_id`).
   Liée aussi à la ligne de commande, elle attend un remplacement. Le fournisseur n'est jamais mémorisé d'une réception à l'autre.
 - **Tarifs** : un prix saisi en commande ou en réception ne change jamais le tarif. Le tarif se change dans « Tarifs des fournisseurs »

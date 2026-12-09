@@ -17,7 +17,7 @@ def construire(S):
                "conditionnement_id": S["prix"][f"MED-GRP:{c}:grossiste"]["conditionnement_id"], "nombre": 2}
               for c in ("morphine", "para500")]
     crees = ok("/commandes", {**ctx, "lignes": lignes})
-    assert len(crees) == 1 and crees[0]["achat"] is None, crees
+    assert len(crees) == 1, crees
     return {"commande": crees[0]["id"], "lignes": lignes, "_liens": [lien("commande", lire("commande", crees[0]["id"]))]}
 
 

@@ -21,11 +21,20 @@ fn entier(params: &HashMap<String, String>, cle: &str) -> Option<i64> {
     params.get(cle).and_then(|v| v.trim().parse().ok())
 }
 
-/// `GET /api/achats?magasin_id=…&etablissement_id=…[&fournisseur_id=…][&q=…][&catalogue=oui][&compte=oui]` : articles à
-/// commander pour ce magasin et ceux qu'il remplit avec lui (frigo, coffre…). Sans `catalogue`, seulement ceux
-/// sous leur seuil. Chaque article vient avec son stock, ce qui est déjà en commande, ses sorties des 30
-/// derniers jours et les prix en vigueur de ses fournisseurs. Quantités en unités de stock. `compte` : seulement leur nombre.
-/// `panier=1,2,3` : articles déjà dans le panier, toujours montrés (sauf recherche), quels que soient le fournisseur et le besoin.
+/// `GET /api/achats?magasin_id=…&etablissement_id=…[&fournisseur_id=…][&q=…][&catalogue=oui][&compte=oui][&jours=…][&periode=…]` :
+/// plan de réapprovisionnement de ce magasin et de ceux qu'il remplit avec lui (frigo, coffre…). Sans `catalogue`,
+/// seulement les articles à commander. Chaque article vient avec son stock, ce qui est déjà en commande, sa consommation
+/// moyenne par jour, sa couverture en jours, sa disponibilité ANSM et les prix en vigueur de ses fournisseurs (avec leur
+/// délai, leurs jours à couvrir et la disponibilité de leur produit). Quantités en unités de stock.
+///
+/// Besoin, selon la méthode de l'article dans le magasin (`article_magasin.methode` ; vide : les seuils s'il y en a,
+/// sinon la consommation) :
+/// - seuils : sous le point de commande (ou le mini), jusqu'au maxi ;
+/// - consommation : quand le stock et ce qui est commandé ne couvrent plus délai + sécurité, de quoi couvrir
+///   délai + jours à couvrir + sécurité. Jours à couvrir : `jours`, sinon l'article dans le magasin, le fournisseur, le
+///   réglage général. Le fournisseur retenu d'office : le premier dont le produit n'est ni en rupture ni arrêté.
+///
+/// `compte` : seulement leur nombre. `panier=1,2,3` : articles déjà dans le panier, toujours montrés (sauf recherche).
 pub async fn a_commander(
     State(etat): State<Arc<Etat>>,
     Query(params): Query<HashMap<String, String>>,
@@ -36,6 +45,8 @@ pub async fn a_commander(
     let q = params.get("q").map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
     let catalogue = params.get("catalogue").is_some_and(|v| v == "oui");
     let limite: i64 = if params.get("compte").is_some_and(|v| v == "oui") { 0 } else { 500 };
+    let jours = entier(&params, "jours").filter(|j| (1..=730).contains(j)).map(|j| j as i32);
+    let periode = entier(&params, "periode").filter(|j| (7..=730).contains(j)).map(|j| j as i32);
     let panier: Vec<i64> = params
         .get("panier")
         .map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect())
@@ -44,37 +55,44 @@ pub async fn a_commander(
     let t: String = c
         .query_one(
             r"with mag as (select magasins_commandes_ensemble($1) as id),
+            regle as (select coalesce($9::int, parametre_texte('reappro_periode_jours')::int, 90) as periode,
+                             coalesce(parametre_texte('reappro_couverture_jours')::int, 30) as couverture,
+                             coalesce(parametre_texte('reappro_securite_jours')::int, 7) as securite),
             offre as (
-                select distinct on (f.article_id, f.fournisseur_id) f.*
+                select distinct on (f.article_id, f.fournisseur_id) f.*, x.delai_livraison, x.couverture_jours as couverture_four,
+                       d.statut as dispo_statut, d.libelle as dispo_libelle, d.lien as dispo_lien, d.debut as dispo_debut, d.cip13 as dispo_cip13
                   from article_fournisseur f join fournisseur x on x.id = f.fournisseur_id and x.actif
+                  join reference r on r.id = f.reference_id
+                  left join lateral disponibilite_bdpm(r.cis, r.cip13) d on true
                  where f.actif and (f.etablissement_id is null or f.etablissement_id = $2)
                    and current_date between coalesce(f.date_debut, '-infinity') and coalesce(f.date_fin, 'infinity')
                  order by f.article_id, f.fournisseur_id, f.etablissement_id is null, f.rang, f.id),
+            -- Fournisseur retenu d'office : son produit n'est ni en rupture ni arrêté, puis le rang de son prix.
+            premiere as (select distinct on (article_id) * from offre
+                          order by article_id, coalesce(dispo_statut in (1, 3), false), rang, id),
             -- Un lot périmé ne compte pas comme disponible.
             st as (select article_id, sum(quantite) as q from stock
                     where magasin_id in (select id from mag) and (peremption is null or peremption >= current_date) group by 1),
             seuil as (select article_id, sum(stock_mini) as mini, sum(point_commande) as point,
                              sum(coalesce(point_commande, stock_mini)) as declenche,
-                             sum(coalesce(stock_maxi, point_commande, stock_mini)) as cible, sum(stock_maxi) as maxi
+                             sum(coalesce(stock_maxi, point_commande, stock_mini)) as cible, sum(stock_maxi) as maxi,
+                             max(methode) as methode, max(couverture_jours) as couverture, max(securite_jours) as securite
                         from article_magasin where actif and magasin_id in (select id from mag) group by 1),
             cde as (select l.article_id, sum(commande_reste(l)) as q
                       from commande_ligne l join commande k on k.id = l.commande_id
                      where k.statut in ('brouillon', 'validee', 'partielle') and k.magasin_id in (select id from mag) group by 1),
-            conso as (select article_id, sum(case when magasin_source_id in (select id from mag) then quantite else -quantite end) as q
-                        from mouvement
-                       where le > now() - interval '30 days' and type in ('sortie', 'retour_service', 'transfert')
-                         and coalesce(magasin_source_id in (select id from mag), false)
-                             <> coalesce(magasin_destination_id in (select id from mag), false)
-                       group by 1),
-            lignes as (
+            conso as (select * from consommations(array(select id from mag), (select periode from regle))),
+            base as (
                 select a.id, a.code, a.designation, a.liste, a.unite_stock as unite,
-                       coalesce(st.q, 0) as stock, coalesce(cde.q, 0) as en_commande, coalesce(conso.q, 0) as sorties,
-                       seuil.mini, seuil.maxi, seuil.point,
-                       case when coalesce(st.q, 0) + coalesce(cde.q, 0) <= seuil.declenche
-                                 and seuil.cible > coalesce(st.q, 0) + coalesce(cde.q, 0)
-                            then seuil.cible - coalesce(st.q, 0) - coalesce(cde.q, 0) else 0 end as besoin,
-                       -- Place jusqu'au maxi (ou au point de commande) : de quoi anticiper pour atteindre un franco.
-                       greatest(seuil.cible - coalesce(st.q, 0) - coalesce(cde.q, 0), 0) as place, seuil.cible
+                       coalesce(st.q, 0) as stock, coalesce(cde.q, 0) as en_commande, coalesce(conso.quantite, 0) as sorties,
+                       coalesce(conso.jours, (select periode from regle)) as jours_conso,
+                       coalesce(conso.quantite / conso.jours, 0) as conso_jour,
+                       seuil.mini, seuil.maxi, seuil.point, seuil.declenche as s_declenche, seuil.cible as s_cible,
+                       coalesce(seuil.methode, case when seuil.declenche is not null or seuil.maxi is not null then 'seuils' else 'consommation' end) as methode,
+                       seuil.couverture as couverture_article,
+                       coalesce(seuil.securite, (select securite from regle)) as securite,
+                       coalesce($8::int, seuil.couverture, p1.couverture_four, (select couverture from regle)) as couverture_visee,
+                       coalesce(p1.delai_livraison, 0) as delai
                   from article a
                   join nature n on n.code = a.nature
                   join magasin m on m.id = $1 and m.type = case when n.circuit = 'economat' then 'economat' else 'pui' end
@@ -82,6 +100,7 @@ pub async fn a_commander(
                   left join seuil on seuil.article_id = a.id
                   left join cde on cde.article_id = a.id
                   left join conso on conso.article_id = a.id
+                  left join premiere p1 on p1.article_id = a.id
                  where a.actif and article_utilisable(a.id, $2)
                    and ($3::bigint is null or exists (select 1 from offre o where o.article_id = a.id and o.fournisseur_id = $3)
                         or (a.id = any($7) and $4::text is null))
@@ -89,11 +108,27 @@ pub async fn a_commander(
                         (select string_agg(concat_ws(' ', r.laboratoire, r.cip13), ' ') from reference r where r.article_id = a.id and r.actif),
                         (select string_agg(b.valeur, ' ') from code_barre b where b.article_id = a.id and b.actif),
                         (select string_agg(o.reference_fournisseur, ' ') from offre o where o.article_id = a.id)) ilike '%' || $4 || '%')),
-            -- Liste trop longue : ce qui est à commander passe d'abord.
+            calcul as (
+                select b.*, b.stock + b.en_commande as dispo,
+                       case when b.methode = 'seuils' then b.s_declenche else b.conso_jour * (b.delai + b.securite) end as declenche,
+                       case when b.methode = 'seuils' then b.s_cible else b.conso_jour * (b.delai + b.couverture_visee + b.securite) end as cible
+                  from base b),
+            lignes as (
+                select c.*,
+                       case when c.conso_jour > 0 then round((c.dispo / c.conso_jour)::numeric, 1) end as couverture,
+                       case when c.dispo <= c.declenche and c.cible > c.dispo
+                                 and (c.methode = 'seuils' or c.conso_jour > 0)
+                            then round((c.cible - c.dispo)::numeric, 3) else 0 end as besoin,
+                       -- Place jusqu'à la cible : de quoi anticiper pour atteindre un franco.
+                       greatest(round((c.cible - c.dispo)::numeric, 3), 0) as place
+                  from calcul c),
+            -- Liste trop longue : ce qui est à commander passe d'abord, le plus urgent en tête.
             choisies as (select * from lignes where $5 or besoin > 0 or id = any($7)
-                          order by id = any($7) or besoin > 0 desc, designation, id limit $6)
+                          order by id = any($7) or besoin > 0 desc, couverture nulls last, designation, id limit $6)
             select json_build_object(
                 'total', (select count(*) from lignes where $5 or besoin > 0 or id = any($7)),
+                'regle', (select json_build_object('periode', periode, 'couverture', coalesce($8::int, couverture), 'securite', securite,
+                                                   'couverture_generale', couverture, 'jours_imposes', $8::int is not null) from regle),
                 -- Commandes déjà en préparation pour ce magasin : le panier peut les compléter (franco, minimum).
                 'brouillons', (select coalesce(json_agg(json_build_object(
                         'id', k.id, 'code', k.code, 'fournisseur_id', k.fournisseur_id,
@@ -106,24 +141,32 @@ pub async fn a_commander(
                 'lignes', (select coalesce(json_agg(json_build_object(
                     'id', l.id, 'code', l.code, 'designation', l.designation, 'unite', l.unite,
                     'stupefiant', l.liste in ('stupefiant', 'assimile_stupefiant'),
-                    'stock', l.stock, 'en_commande', l.en_commande, 'sorties', l.sorties,
-                    'mini', l.mini, 'maxi', l.maxi, 'point', l.point, 'besoin', l.besoin, 'place', l.place, 'cible', l.cible,
+                    'stock', l.stock, 'en_commande', l.en_commande, 'sorties', l.sorties, 'jours_conso', l.jours_conso,
+                    'conso_jour', round(l.conso_jour::numeric, 3), 'couverture', l.couverture,
+                    'methode', l.methode, 'securite', l.securite, 'couverture_article', l.couverture_article,
+                    'delai', l.delai, 'couverture_visee', l.couverture_visee,
+                    'mini', l.mini, 'maxi', l.maxi, 'point', l.point, 'besoin', l.besoin, 'place', l.place,
+                    'cible', round(l.cible::numeric, 3), 'declenche', round(l.declenche::numeric, 3),
+                    'disponibilite', (select to_json(d) from disponibilite_article(l.id) d),
                     'lot', tracabilite_effective(l.id, $2, 'lot_entree'),
                     'serie', tracabilite_effective(l.id, $2, 'serie_entree'),
                     'peremption', tracabilite_effective(l.id, $2, 'peremption_entree'),
                     'offres', (select coalesce(json_agg(json_build_object(
                             'fournisseur_id', o.fournisseur_id, 'fournisseur', f.raison_sociale,
                             'minimum', f.minimum_commande, 'franco', f.franco_port,
+                            'delai', o.delai_livraison, 'couverture', o.couverture_four,
                             'reference', o.reference_fournisseur, 'prix', o.prix_unitaire_ht, 'tarif_id', o.id, 'tarif_commun', o.etablissement_id is null,
                             'conditionnement_id', k.id, 'conditionnement', k.libelle, 'contenance', coalesce(k.quantite, 1),
-                            'niveau', k.niveau, 'forme', fc.libelle, 'formes', coalesce(fc.pluriel, fc.libelle))
-                            order by o.rang, f.raison_sociale), '[]')
+                            'niveau', k.niveau, 'forme', fc.libelle, 'formes', coalesce(fc.pluriel, fc.libelle),
+                            'disponibilite', case when o.dispo_statut is not null then json_build_object('statut', o.dispo_statut,
+                                'libelle', o.dispo_libelle, 'lien', o.dispo_lien, 'debut', o.dispo_debut, 'cip13', o.dispo_cip13) end)
+                            order by coalesce(o.dispo_statut in (1, 3), false), o.rang, f.raison_sociale), '[]')
                          from offre o join fournisseur f on f.id = o.fournisseur_id
                          left join conditionnement k on k.id = o.conditionnement_id  -- pas de boîte : vendu à l'unité
                          left join forme_conditionnement fc on fc.id = k.forme_id
                         where o.article_id = l.id))
-                    order by l.designation, l.id), '[]') from choisies l))::text",
-            &[&magasin, &etab, &fournisseur, &q, &catalogue, &limite, &panier],
+                    order by l.id = any($7) or l.besoin > 0 desc, l.couverture nulls last, l.designation, l.id), '[]') from choisies l))::text",
+            &[&magasin, &etab, &fournisseur, &q, &catalogue, &limite, &panier, &jours, &periode],
         )
         .await?
         .get(0);
@@ -167,18 +210,6 @@ pub async fn creer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> R
         };
         groupes.entry(cle).or_default().push(l);
     }
-    // Plusieurs commandes d'un coup : un achat groupé les retrouve ensemble.
-    let achat: Option<i64> = if existante.is_none() && groupes.len() > 1 {
-        let magasin = id(&corps, "magasin_id").ok_or_else(|| refus("Choisissez le magasin à livrer"))?;
-        let etab = id(&corps, "etablissement_id").ok_or_else(|| refus("Choisissez l'établissement qui commande"))?;
-        Some(
-            tx.query_one("insert into achat (etablissement_id, magasin_id) values ($1, $2) returning id", &[&etab, &magasin])
-                .await?
-                .get(0),
-        )
-    } else {
-        None
-    };
     let ajouter = corps.get("ajouter").and_then(Value::as_object);
     let mut crees = Vec::new();
     for ((fournisseur, stup), lignes) in groupes {
@@ -209,18 +240,13 @@ pub async fn creer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> R
             _ => None,
         };
         let commande: i64 = match existante.or(jointe) {
-            Some(k) => {
-                if jointe.is_some() && achat.is_some() {
-                    tx.execute("update commande set achat_id = coalesce(achat_id, $2) where id = $1", &[&k, &achat]).await?;
-                }
-                k
-            }
+            Some(k) => k,
             None => {
                 let magasin = id(&corps, "magasin_id").ok_or_else(|| refus("Choisissez le magasin à livrer"))?;
                 let etab = id(&corps, "etablissement_id").ok_or_else(|| refus("Choisissez l'établissement qui commande"))?;
                 tx.query_one(
-                    "insert into commande (fournisseur_id, etablissement_id, magasin_id, achat_id) values ($1, $2, $3, $4) returning id",
-                    &[&fournisseur, &etab, &magasin, &achat],
+                    "insert into commande (fournisseur_id, etablissement_id, magasin_id) values ($1, $2, $3) returning id",
+                    &[&fournisseur, &etab, &magasin],
                 )
                 .await?
                 .get(0)
@@ -261,7 +287,6 @@ pub async fn creer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> R
     let t: String = tx
         .query_one(
             "select json_agg(json_build_object('id', c.id, 'code', c.code, 'statut', c.statut,
-                    'achat_id', c.achat_id, 'achat', (select a.code from achat a where a.id = c.achat_id),
                     'fournisseur', f.code || ' – ' || f.raison_sociale,
                     'lignes', (select count(*) from commande_ligne l where l.commande_id = c.id),
                     'montant', (select round(sum(l.quantite * l.prix_unitaire), 2) from commande_ligne l where l.commande_id = c.id))
@@ -278,8 +303,6 @@ pub async fn creer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> R
 /// Une commande et ses lignes (alias `c` : commande), pour la fiche, le bon imprimé et la réception.
 const COMMANDE_JSON: &str = "json_build_object(
     'id', c.id, 'code', c.code, 'statut', c.statut, 'cree_le', c.cree_le, 'validee_le', c.validee_le, 'envoyee_le', c.envoyee_le,
-    'achat', (select json_build_object('id', a.id, 'code', a.code,
-            'commandes', (select count(*) from commande k where k.achat_id = a.id)) from achat a where a.id = c.achat_id),
     'receptions', (select coalesce(json_agg(r order by r.id), '[]') from (
             select x.id, x.code, x.le::date as le, x.document, count(distinct v.article_id) as articles
               from mouvement v join commande_ligne l on l.id = v.commande_ligne_id join reception x on x.id = v.reception_id
@@ -391,9 +414,6 @@ pub async fn chaine(
                    where v.type = 'retour_fournisseur' and v.bon_id is not null
                      and (v.commande_ligne_id in (select id from cl) or o.reception_id in (select id from r)))
             select json_build_object(
-                'achats', (select coalesce(json_agg(json_build_object('id', a.id, 'code', a.code, 'le', a.le,
-                        'commandes', (select count(*) from commande k where k.achat_id = a.id)) order by a.id), '[]')
-                    from achat a where a.id in (select k.achat_id from commande k where k.id in (select id from c))),
                 'commandes', (select coalesce(json_agg(json_build_object('id', k.id, 'code', k.code, 'statut', k.statut,
                         'envoyee', k.envoyee_le is not null, 'le', coalesce(k.validee_le, k.cree_le)) order by k.id), '[]')
                     from commande k where k.id in (select id from c)),
@@ -445,30 +465,111 @@ pub async fn agir(
     Ok(json_brut(json!({ "ok": true }).to_string(), StatusCode::OK))
 }
 
-/// `GET /api/achat/{id}` : un achat groupé et ses commandes, chacune avec son avancement, son envoi et son montant.
-pub async fn achat(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
+/// `GET /api/ruptures?magasin_id=…&etablissement_id=…[&sans_stock=oui][&tous=oui][&periode=…]` : articles de ce magasin
+/// (et de ceux qu'il remplit avec lui) touchés par une rupture, une tension ou un arrêt de commercialisation publiés par
+/// l'ANSM, pour le pharmacien. Articles du magasin : suivis par un seuil, en stock, consommés ou en commande ; `tous` :
+/// tout le livret de l'établissement. Chacun avec ses produits touchés ou non, son stock, sa consommation par jour, le
+/// nombre de jours que tient le stock (avec ce qui est commandé), et les articles du livret que la BDPM dit
+/// équivalents et qui restent disponibles. `sans_stock` : aussi les articles suivis ici dont il ne reste rien, sans
+/// fiche de l'ANSM. Les plus urgents d'abord : tous les produits touchés par une rupture ou un arrêt, puis le moins de jours.
+pub async fn ruptures(
+    State(etat): State<Arc<Etat>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Response, Erreur> {
+    let magasin = entier(&params, "magasin_id").ok_or_else(|| refus("Choisissez le magasin"))?;
+    let etab = entier(&params, "etablissement_id").ok_or_else(|| refus("Choisissez l'établissement"))?;
+    let sans_stock = params.get("sans_stock").is_some_and(|v| v == "oui");
+    let tous = params.get("tous").is_some_and(|v| v == "oui");
+    let periode = entier(&params, "periode").filter(|j| (7..=730).contains(j)).map(|j| j as i32);
     let c = etat.pool.get().await?;
-    let l = c
-        .query_opt(
-            "select json_build_object('id', a.id, 'code', a.code, 'le', a.le, 'utilisateur', a.utilisateur,
-                    'magasin_id', a.magasin_id, 'etablissement_id', a.etablissement_id,
-                    'commandes', (select coalesce(json_agg(json_build_object(
-                            'id', k.id, 'code', k.code, 'statut', k.statut, 'validee_le', k.validee_le, 'envoyee_le', k.envoyee_le,
-                            'livraison_prevue', k.livraison_prevue,
-                            'fournisseur', f.code || ' – ' || f.raison_sociale, 'fournisseur_id', f.id,
-                            'email', f.email, 'telephone', f.telephone,
-                            'minimum', f.minimum_commande, 'franco', f.franco_port,
-                            'lignes', (select count(*) from commande_ligne l where l.commande_id = k.id),
-                            'stupefiants', exists (select 1 from commande_ligne l join article x on x.id = l.article_id
-                                                    where l.commande_id = k.id and x.liste in ('stupefiant', 'assimile_stupefiant')),
-                            'a_livrer', (select count(*) from commande_ligne l where l.commande_id = k.id and commande_reste(l) > 0),
-                            'montant', (select coalesce(round(sum(l.quantite * l.prix_unitaire), 2), 0) from commande_ligne l where l.commande_id = k.id))
-                            order by f.raison_sociale, k.id), '[]')
-                        from commande k join fournisseur f on f.id = k.fournisseur_id where k.achat_id = a.id))::text
-               from achat a where a.id = $1",
-            &[&id],
+    let t: String = c
+        .query_one(
+            r"with mag as (select magasins_commandes_ensemble($1) as id),
+            regle as (select coalesce($5::int, parametre_texte('reappro_periode_jours')::int, 90) as periode),
+            st as (select article_id, sum(quantite) as q from stock
+                    where magasin_id in (select id from mag) and (peremption is null or peremption >= current_date) group by 1),
+            cde as (select l.article_id, sum(commande_reste(l)) as q, min(k.livraison_prevue) as livraison
+                      from commande_ligne l join commande k on k.id = l.commande_id
+                     where k.statut in ('validee', 'partielle') and k.magasin_id in (select id from mag) and commande_reste(l) > 0 group by 1),
+            conso as (select * from consommations(array(select id from mag), (select periode from regle))),
+            suivis as (select article_id from article_magasin where actif and magasin_id in (select id from mag)
+                       union select article_id from st where q > 0
+                       union select article_id from conso where quantite > 0
+                       union select article_id from cde),
+            candidats as (
+                select a.*, d.statut, d.libelle, d.debut, d.remise_dispo, d.mise_a_jour, d.lien, d.touches, d.produits
+                  from article a
+                  join nature n on n.code = a.nature
+                  join magasin m on m.id = $1 and m.type = case when n.circuit = 'economat' then 'economat' else 'pui' end
+                  left join lateral disponibilite_article(a.id) d on true
+                 where a.actif and article_utilisable(a.id, $2)
+                   and ($4 or a.id in (select article_id from suivis))
+                   and (d.statut is not null
+                        or ($3 and a.id in (select article_id from article_magasin where actif and magasin_id in (select id from mag)
+                                               and coalesce(point_commande, stock_mini) > 0
+                                            union select article_id from conso where quantite > 0)
+                            and coalesce((select q from st where st.article_id = a.id), 0) <= 0))),
+            lignes as (
+                select x.*, coalesce(st.q, 0) as stock, coalesce(cde.q, 0) as en_commande, cde.livraison,
+                       coalesce(conso.quantite / conso.jours, 0) as conso_jour,
+                       x.statut in (1, 3) and x.touches = x.produits as manque
+                  from candidats x
+                  left join st on st.article_id = x.id
+                  left join cde on cde.article_id = x.id
+                  left join conso on conso.article_id = x.id),
+            calcul as (
+                select l.*, case when l.conso_jour > 0 then floor((l.stock / l.conso_jour)::numeric) end as jours_stock,
+                       case when l.conso_jour > 0 then floor(((l.stock + l.en_commande) / l.conso_jour)::numeric) end as jours
+                  from lignes l)
+            select json_build_object(
+                'regle', (select json_build_object('periode', periode) from regle),
+                'imports', (select json_object_agg(source, json_build_object('version', version, 'le', importe_le))
+                              from ref_import where source in ('ref_disponibilite', 'ref_mitm')),
+                'lignes', (select coalesce(json_agg(json_build_object(
+                    'id', l.id, 'code', l.code, 'designation', l.designation, 'unite', l.unite_stock, 'dci', l.dci,
+                    'stupefiant', coalesce(l.liste in ('stupefiant', 'assimile_stupefiant'), false),
+                    'mitm', exists (select from reference r join ref_mitm mi on mi.cis = r.cis where r.article_id = l.id and r.actif),
+                    'disponibilite', case when l.statut is not null then json_build_object('statut', l.statut, 'libelle', l.libelle,
+                        'debut', l.debut, 'remise_dispo', l.remise_dispo, 'mise_a_jour', l.mise_a_jour, 'lien', l.lien,
+                        'touches', l.touches, 'produits', l.produits) end,
+                    'manque', coalesce(l.manque, false),
+                    'stock', l.stock, 'en_commande', l.en_commande, 'livraison', l.livraison,
+                    'conso_jour', round(l.conso_jour::numeric, 3), 'jours_stock', l.jours_stock, 'jours', l.jours,
+                    'jusqu_au', case when l.jours is not null then current_date + least(l.jours, 3650)::int end,
+                    -- Produits de l'article : touchés ou non, et qui les vend.
+                    'produits', (select coalesce(json_agg(json_build_object('id', r.id, 'code', r.code, 'designation', r.designation,
+                            'laboratoire', r.laboratoire, 'cip13', r.cip13,
+                            'disponibilite', case when d.statut is not null then json_build_object('statut', d.statut, 'libelle', d.libelle,
+                                'debut', d.debut, 'mise_a_jour', d.mise_a_jour, 'lien', d.lien, 'cip13', d.cip13) end,
+                            'fournisseurs', (select coalesce(json_agg(distinct fo.raison_sociale), '[]') from article_fournisseur af
+                                              join fournisseur fo on fo.id = af.fournisseur_id and fo.actif
+                                             where af.reference_id = r.id and af.actif and (af.etablissement_id is null or af.etablissement_id = $2)))
+                            order by d.statut is not null, r.code), '[]')
+                          from reference r left join lateral disponibilite_bdpm(r.cis, r.cip13) d on true
+                         where r.article_id = l.id and r.actif and (r.cis is not null or r.cip13 is not null)),
+                    -- Articles du livret que la BDPM dit équivalents (même spécialité, même groupe générique, ou mêmes
+                    -- substances, dosages et forme), dont un produit n'est ni en rupture ni arrêté.
+                    'equivalents', (select coalesce(json_agg(e order by e.rang, e.stock desc, e.designation), '[]') from (
+                            select distinct on (a2.id) a2.id, a2.code, a2.designation, a2.unite_stock as unite,
+                                   case eq.niveau when 'specialite' then 1 when 'groupe' then 2 else 3 end as rang, eq.niveau,
+                                   coalesce((select q from st where st.article_id = a2.id), 0) as stock,
+                                   (select json_build_object('statut', d2.statut, 'libelle', d2.libelle) from disponibilite_article(a2.id) d2) as disponibilite
+                              from reference r1
+                              join reference r2 on r2.actif and r2.article_id <> l.id and r2.cis is not null
+                              join article a2 on a2.id = r2.article_id and a2.actif and a2.nature = l.nature
+                              cross join lateral (select equivalence_cis(r1.cis, r2.cis) as niveau) eq
+                              left join lateral disponibilite_bdpm(r2.cis, r2.cip13) d on true
+                             where r1.article_id = l.id and r1.actif and r1.cis is not null and l.statut is not null
+                               and eq.niveau is not null and coalesce(d.statut not in (1, 3), true)
+                               and article_utilisable(a2.id, $2)
+                               and (r2.cis in (select g2.cis from ref_generique g1 join ref_generique g2 on g2.groupe = g1.groupe where g1.cis = r1.cis)
+                                    or r2.cis in (select c2.cis from ref_composition c1 join ref_composition c2 on c2.code_substance = c1.code_substance
+                                                   where c1.cis = r1.cis))
+                             order by a2.id, rang) e))
+                    order by l.manque desc, l.statut is null, l.jours nulls last, l.designation, l.id), '[]') from calcul l))::text",
+            &[&magasin, &etab, &sans_stock, &tous, &periode],
         )
         .await?
-        .ok_or_else(|| Erreur(StatusCode::NOT_FOUND, "Achat groupé inconnu".into()))?;
-    Ok(json_brut(l.get(0), StatusCode::OK))
+        .get(0);
+    Ok(json_brut(t, StatusCode::OK))
 }

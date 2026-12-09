@@ -546,6 +546,7 @@ pub static ENTITES: &[Entite] = &[
             c("delai_livraison", "Délai de livraison (jours)", Entier).s("Conditions de commande").aide("Donne la date de livraison prévue des commandes."),
             c("minimum_commande", "Minimum de commande HT", Decimal).s("Conditions de commande").aide("Signalé à la préparation des commandes."),
             c("franco_port", "Franco de port HT", Decimal).s("Conditions de commande").aide("Montant à partir duquel la livraison est offerte."),
+            c("couverture_jours", "Jours à couvrir par commande", Entier).s("Conditions de commande").aide("Jours de consommation que couvre une commande chez ce fournisseur, selon la fréquence de ses commandes (grossiste livré chaque jour : peu ; laboratoire commandé tous les deux mois : davantage). Vide : le réglage général."),
         ],
     },
     Entite {
@@ -580,24 +581,6 @@ pub static ENTITES: &[Entite] = &[
         ],
     },
     Entite {
-        nom: "achat",
-        table: "achat",
-        libelle: "Achat groupé",
-        pluriel: "Achats groupés",
-        groupe: "Achats",
-        etiquette: "t.code || ' – ' || (select count(*) || case when count(*) > 1 then ' commandes' else ' commande' end from commande k where k.achat_id = t.id)",
-        champs: &[
-            c("code", "Numéro", Texte).l().aide(CODE_AUTO).s("Achat groupé"),
-            c("fournisseurs", "Fournisseurs", Texte).l().calc().s("Achat groupé").derive("(select string_agg(f.raison_sociale, ', ' order by f.raison_sociale) from commande k join fournisseur f on f.id = k.fournisseur_id where k.achat_id = t.id)"),
-            c("magasin_id", "Livré à", Ref("magasin")).req().l().s("Achat groupé"),
-            c("etablissement_id", "Pour l'établissement", Ref("etablissement")).req().l().s("Achat groupé"),
-            c("le", "Passé le", Horodatage).l().calc().s("Suivi"),
-            c("utilisateur", "Par", Texte).calc().s("Suivi"),
-            c("a_envoyer", "Bons à envoyer", Entier).l().calc().s("Suivi").derive("(select nullif(count(*), 0) from commande k where k.achat_id = t.id and k.statut in ('validee', 'partielle') and k.envoyee_le is null)"),
-            c("montant", "Montant HT", Decimal).l().calc().s("Suivi").derive("(select round(sum(l.quantite * l.prix_unitaire), 2) from commande k join commande_ligne l on l.commande_id = k.id where k.achat_id = t.id and k.statut <> 'annulee')"),
-        ],
-    },
-    Entite {
         nom: "commande",
         table: "commande",
         libelle: "Commande",
@@ -616,7 +599,6 @@ pub static ENTITES: &[Entite] = &[
             c("cree_le", "Créée le", Horodatage).calc().s("Suivi"),
             c("validee_le", "Validée le", Horodatage).l().calc().s("Suivi"),
             c("envoyee_le", "Envoyée le", Horodatage).l().calc().s("Suivi").aide("Bon de commande parti chez le fournisseur : « Marquer envoyée » sur la fiche ou le bon."),
-            c("achat_id", "Achat groupé", Ref("achat")).calc().s("Suivi").aide("Commandes passées en même temps chez plusieurs fournisseurs."),
             c("montant", "Montant HT", Decimal).l().calc().s("Suivi").derive("(select round(sum(l.quantite * l.prix_unitaire), 2) from commande_ligne l where l.commande_id = t.id)"),
         ],
     },
@@ -702,6 +684,9 @@ pub static ENTITES: &[Entite] = &[
             c("stock_mini", "Stock mini", Decimal).l().s("Seuils"),
             c("stock_maxi", "Stock maxi", Decimal).l().s("Seuils"),
             c("point_commande", "Point de commande", Decimal).l().s("Seuils"),
+            c("methode", "Calcul du besoin", Choix(&[("seuils", "Seuils : sous le point de commande, jusqu'au maxi"), ("consommation", "Consommation : jours de couverture")])).l().s("Réapprovisionnement").aide("Vide : les seuils s'il y en a, sinon la consommation moyenne."),
+            c("couverture_jours", "Jours à couvrir", Entier).s("Réapprovisionnement").aide("Jours de consommation que couvre une commande de cet article ici ; vide : ceux du fournisseur, sinon le réglage général."),
+            c("securite_jours", "Sécurité (jours)", Entier).s("Réapprovisionnement").aide("Jours de consommation gardés en réserve ; vide : le réglage général."),
         ],
     },
     Entite {
@@ -923,7 +908,7 @@ pub static ENTITES: &[Entite] = &[
                     || coalesce(' / ' || (select e.code from etablissement e where e.id = t.etablissement_id), '') \
                     || ' : ' || t.prefixe || lpad(t.prochain::text, t.longueur, '0')",
         champs: &[
-            c("entite", "Fichier", Choix(&[("article", "Articles"), ("fournisseur", "Fournisseurs"), ("achat", "Achats groupés"), ("commande", "Commandes"), ("reception", "Réceptions"), ("bon", "Bons"), ("mouvement", "Mouvements"), ("famille", "Familles"), ("etablissement", "Établissements"), ("entite_juridique", "Entités juridiques"), ("pui", "PUI"), ("referentiel", "Référentiels"), ("pole", "Pôles"), ("service", "Services"), ("uf", "UF"), ("magasin", "Magasins"), ("emplacement", "Emplacements"), ("source_externe", "Sources externes"), ("nature", "Types de produits"), ("role_magasin", "Rôles des magasins"), ("type_emplacement", "Types d'emplacement")])).req().l(),
+            c("entite", "Fichier", Choix(&[("article", "Articles"), ("fournisseur", "Fournisseurs"), ("commande", "Commandes"), ("reception", "Réceptions"), ("bon", "Bons"), ("mouvement", "Mouvements"), ("famille", "Familles"), ("etablissement", "Établissements"), ("entite_juridique", "Entités juridiques"), ("pui", "PUI"), ("referentiel", "Référentiels"), ("pole", "Pôles"), ("service", "Services"), ("uf", "UF"), ("magasin", "Magasins"), ("emplacement", "Emplacements"), ("source_externe", "Sources externes"), ("nature", "Types de produits"), ("role_magasin", "Rôles des magasins"), ("type_emplacement", "Types d'emplacement")])).req().l(),
             c("variante", "Variante", Texte).l().aide("Nature (articles) ou type (magasins, fournisseurs…) concerné ; vide : toutes les fiches du fichier."),
             c("prefixe", "Préfixe", Texte).l(),
             c("longueur", "Nombre de chiffres", Entier).req().l(),
@@ -938,7 +923,7 @@ pub static ENTITES: &[Entite] = &[
 /// par la base) ou « ajout » (mouvements : on en saisit, on ne les modifie ni ne les supprime).
 pub fn mode(nom: &str) -> &'static str {
     match nom {
-        "stock" | "valorisation" | "lot" | "reception" | "bon" | "achat" => "lecture",
+        "stock" | "valorisation" | "lot" | "reception" | "bon" => "lecture",
         "mouvement" => "ajout",
         _ => "normal",
     }

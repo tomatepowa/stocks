@@ -328,7 +328,7 @@ pub async fn lister(
                 "(t.id in (select magasins_commandes_ensemble($::text::bigint))
                   or t.magasin_source_id in (select magasins_commandes_ensemble($::text::bigint)))",
             ),
-            ("_lieu", "commande" | "reception" | "stock" | "article_magasin" | "achat") => {
+            ("_lieu", "commande" | "reception" | "stock" | "article_magasin") => {
                 Some("t.magasin_id in (select magasins_commandes_ensemble($::text::bigint))")
             }
             ("_lieu", "bon") => Some(
@@ -445,7 +445,7 @@ pub async fn lister(
     // (L'expression de l'étiquette, pas son alias : le tri sert aussi au rang, où l'alias n'existe pas.)
     let tri_t = if e.champ("ordre").is_some() {
         format!("t.ordre, {}", e.etiquette)
-    } else if matches!(e.table, "commande" | "reception" | "bon" | "mouvement" | "achat") {
+    } else if matches!(e.table, "commande" | "reception" | "bon" | "mouvement") {
         "t.id desc".into() // les plus récentes d'abord
     } else {
         e.etiquette.to_string()

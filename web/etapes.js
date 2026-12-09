@@ -5,7 +5,7 @@
 // ------------------------------------------------------------------ Lieu de travail
 
 /** Listes ouvertes d'office sur le lieu de travail (filtre « Lieu », à retirer d'un clic). */
-const LISTES_DU_LIEU = new Set(["achat", "commande", "reception", "bon", "stock", "mouvement", "article_magasin", "magasin"]);
+const LISTES_DU_LIEU = new Set(["commande", "reception", "bon", "stock", "mouvement", "article_magasin", "magasin"]);
 
 /** Lieux de travail : les magasins livrés par les fournisseurs, regroupés comme pour les commandes (réserve,
  *  frigo et coffre d'une même pharmacie font un seul lieu). `id` : magasin qui représente le lieu. */
@@ -45,7 +45,7 @@ function dessinerLieu() {
     // Tout ce qui était réglé sur l'ancien lieu repart sur le nouveau.
     for (const nom of Object.keys(etat.memo)) if (LISTES_DU_LIEU.has(nom) || etat.memo[nom].passage) delete etat.memo[nom];
     etat.nav = { cle: null };
-    delete etat.achats; delete etat.reception; delete etat.registre; delete etat.adminPui; delete etat.vueStock;
+    delete etat.achats; delete etat.ruptures; delete etat.reception; delete etat.registre; delete etat.adminPui; delete etat.vueStock;
     // Une liste ou une commande de l'ancien lieu n'a plus de sens ici ; une fiche de référentiel, si.
     const [nom, id] = etat.hash.slice(1).split("?")[0].split("/");
     const fiche = id && id !== "nouveau" && (!LISTES_DU_LIEU.has(nom) || nom === "magasin") && nom !== "receptionner";
@@ -107,7 +107,7 @@ function preparerListe(nom, requete, ancien) {
 function actionListe(nom, f) {
   if (nom === "stock" && f._peremption === "perime") return ["Retirer les périmés", "#preparer?type=destruction&perimes=oui"];
   if (nom === "article_magasin" && f._a_remplir) return ["Remplir les armoires", "#preparer?type=transfert"];
-  if (nom === "article" && f._rupture) return ["Préparer des commandes", "#achats"];
+  if (nom === "article" && f._rupture) return ["Réapprovisionnement", "#achats"];
   if (nom === "commande" && f._attendue) return ["Réceptionner un colis", "#receptionner"];
   if (nom === "mouvement" && f.circuit === "distribution") return ["Sortie vers un service", OUTILS.sortie[3]];
   if (nom === "article") return ["Créer depuis les référentiels", "#creer"];
@@ -120,7 +120,7 @@ function actionListe(nom, f) {
 
 /** Étapes du parcours : ce qu'on y fait (fichiers et outils). Le reste va dans les référentiels ou les réglages. */
 const ETAPES = {
-  Commander: ["achats", "commande", "achat", "tarifs"],
+  Commander: ["achats", "ruptures", "commande", "tarifs"],
   Recevoir: ["receptionner", "attendues", "reception", "retour_fournisseur"],
   Stocker: ["vue_stock", "stock", "lot", "mouvement", "transfert", "deplacement", "inventaire", "destruction", "article_magasin"],
   Distribuer: ["sortie", "retour_service", "armoires", "distributions"],
@@ -158,10 +158,11 @@ function travailDuLieu(l) {
   return {
     Commander: {
       compteurs: [["article à commander", "articles à commander", "#achats"],
+        ...(pui ? [["article en rupture ou en tension (ANSM)", "articles en rupture ou en tension (ANSM)", "#ruptures", true]] : []),
         ["commande à valider", "commandes à valider", "#commande?etape=Commander&statut=brouillon"],
         ...(suivreEnvoi() ? [["bon de commande à envoyer", "bons de commande à envoyer", "#commande?etape=Commander&_a_envoyer=oui", true]] : []),
         ["tarif à vérifier", "tarifs à vérifier", "#tarifs?ecarts=oui"]],
-      actions: [["Préparer des commandes", "#achats"]],
+      actions: [["Réapprovisionner", "#achats"]],
     },
     Recevoir: {
       compteurs: [["commande à recevoir", "commandes à recevoir", "#commande?etape=Recevoir&_attendue=oui"],
@@ -191,6 +192,7 @@ function travailDuLieu(l) {
 async function compter(lien, l) {
   const [nom, requete] = lien.slice(1).split("?");
   if (nom === "achats") return Number((await api(`/api/achats?magasin_id=${l.id}&etablissement_id=${l.etablissement_id}&compte=oui`)).total);
+  if (nom === "ruptures") return (await api(`/api/ruptures?magasin_id=${l.id}&etablissement_id=${l.etablissement_id}`)).lignes.length;
   if (nom === "tarifs") return Number((await api(`/api/tarifs?ecarts=oui&compte=oui&magasin_id=${l.id}`)).total);
   const p = parametresListe(filtresAdresse(nom, requete));
   p.set("limit", "0");

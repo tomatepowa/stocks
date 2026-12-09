@@ -27,6 +27,8 @@ ECRANS = {
     "versions des référentiels": "/officiel",
     "achats : besoins": "/achats?magasin_id={m}&etablissement_id={e}",
     "achats : catalogue": "/achats?magasin_id={m}&etablissement_id={e}&catalogue=oui",
+    "achats : jours imposés": "/achats?magasin_id={m}&etablissement_id={e}&jours=30&periode=30",
+    "articles en rupture": "/ruptures?magasin_id={m}&etablissement_id={e}&sans_stock=oui&tous=oui",
     "commandes attendues": "/commandes/attendues",
     "tarifs d'un fournisseur": "/tarifs?fournisseur_id={f}",
     "tarifs à vérifier": "/tarifs?ecarts=oui&magasin_id={m}",
