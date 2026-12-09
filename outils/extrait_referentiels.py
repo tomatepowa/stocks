@@ -45,7 +45,9 @@ def liste(valeurs):
     return ", ".join("'" + v.replace("'", "''") + "'" for v in valeurs)
 
 
-cips = produits.tous_les_cip()
+# Présentations retenues pour un cas sans être des produits du socle : AMBISOME 50 mg, en prescription hospitalière (COD04).
+CIP_EN_PLUS = ["3400956240821"]
+cips = produits.tous_les_cip() + CIP_EN_PLUS
 lpp = produits.tous_les_lpp()
 
 # Spécialités (CIS) retenues : celles des CIP choisis, plus leurs équivalents BDPM.

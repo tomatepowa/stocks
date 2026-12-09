@@ -416,7 +416,7 @@ pub static ENTITES: &[Entite] = &[
             c("forme", "Forme", Texte).s("Produit › Médicament").quand("nature", MED).x(),
             c("voie_administration", "Voie d'administration", Texte).s("Produit › Médicament").quand("nature", MED).x(),
             c("code_atc", "Code ATC", Texte).s("Produit › Médicament").quand("nature", MED).x(),
-            c("prescription_restreinte", "Prescription restreinte", Choix(&[("aucune", "Aucune"), ("reserve_hospitaliere", "Réserve hospitalière"), ("prescription_initiale_hospitaliere", "Prescription initiale hospitalière"), ("prescription_reservee_specialistes", "Prescription réservée à des spécialistes"), ("surveillance_particuliere", "Surveillance particulière")])).s("Produit › Médicament").quand("nature", MED).badge("*").x(),
+            c("prescription_restreinte", "Prescription restreinte", Choix(&[("aucune", "Aucune"), ("reserve_hospitaliere", "Réserve hospitalière"), ("prescription_hospitaliere", "Prescription hospitalière"), ("prescription_initiale_hospitaliere", "Prescription initiale hospitalière"), ("prescription_reservee_specialistes", "Prescription réservée à des spécialistes"), ("surveillance_particuliere", "Surveillance particulière")])).s("Produit › Médicament").quand("nature", MED).badge("*").x(),
 
             c("classe_dm", "Classe du DM", Choix(&[("I", "I"), ("Is", "I stérile"), ("Im", "I avec mesurage"), ("IIa", "IIa"), ("IIb", "IIb"), ("III", "III")])).s("Produit › Dispositif médical").quand("nature", DM).x(),
             c("sterile", "Stérile", Booleen).s("Produit › Dispositif médical").quand("nature", DM).x(),

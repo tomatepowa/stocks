@@ -111,7 +111,7 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ COD03 Assistants de création : proposition d'article d'après la BDPM (DCI, dosage, forme, voie, présentations), EUDAMED
   (fabricant, référence, classe, IUD-ID) ou la LPP (fabricant d'une ligne de marque) ; article, produits et codes-barres créés
   en une fois et référencés dans l'établissement ; tout ou rien ; un code déjà porté dans le référentiel refusé.
-- ✅ COD04 BDPM complète : classement (listes, stupéfiants) et prescription restreinte proposés d'après les conditions de
+- ✅ COD04 BDPM complète : classement (listes, stupéfiants) et prescription restreinte (dont la prescription hospitalière) proposés d'après les conditions de
   délivrance, écart avec l'article signalé ; tension d'approvisionnement de l'ANSM sur l'article, son produit et la
   présentation à choisir ; derniers SMR et ASMR de la HAS avec le lien vers l'avis ; MITM ; agrément aux collectivités.
 

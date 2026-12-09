@@ -1,6 +1,7 @@
 """Fichiers complémentaires de la BDPM : conditions de prescription et de délivrance (classement et prescription
 restreinte proposés par l'assistant, écart avec l'article signalé), disponibilité publiée par l'ANSM (tension sur le
 furosémide Arrow), avis SMR et ASMR de la HAS, médicaments d'intérêt thérapeutique majeur, agrément aux collectivités.
+Prescription hospitalière (AMBISOME) proposée telle quelle.
 L'extrait d'essai fige ces fichiers : le résultat ne dépend pas de la date."""
 from api import creer, lire, ok
 from cas._aide import lien, page
@@ -20,6 +21,7 @@ CIS_MORPHINE = "60339717"      # MORPHINE (CHLORHYDRATE) RENAUDIN : stupéfiant
 CIS_MVASI = "61409314"         # MVASI : réservé à l'usage hospitalier
 CIS_MIDAZOLAM = "67824655"     # MIDAZOLAM VIATRIS : liste I (l'assimilation aux stupéfiants n'est pas dans la BDPM)
 CIS_PARA = "65701216"          # PARACETAMOL BIOGARAN 500 mg gélule : non listé
+CIP_AMBISOME = "3400956240821"  # AMBISOME 50 mg : liste I, prescription hospitalière
 
 
 def construire(S):
@@ -60,6 +62,9 @@ def verifier(S, R):
     assert proposition(CIS_MVASI)[:2] == ("liste_I", "reserve_hospitaliere")
     assert proposition(CIS_MIDAZOLAM)[:2] == ("liste_I", "aucune")
     assert proposition(CIS_PARA)[:2] == ("aucune", "aucune")
+    m = ok(f"/assistant/medicament?cip13={CIP_AMBISOME}")
+    assert (m["article"]["liste"], m["article"]["prescription_restreinte"]) == ("liste_I", "prescription_hospitaliere"), m["article"]
+    assert "prescription hospitalière" in m["cpd"], m["cpd"]
     # La tension se voit sur la présentation, au choix des produits.
     m = ok(f"/assistant/medicament?cis={CIS_FURO}")
     p = next(x for x in m["presentations"] if x["cip13"] == FURO_ARROW)

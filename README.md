@@ -79,7 +79,8 @@ changent souvent) :
 
 Ce qu'elle apporte se lit sur la fiche du produit (carte « Référentiels officiels » : délivrance, avis de la HAS, rupture,
 MITM, agrément aux collectivités) et de l'article (bandeau BDPM : ruptures en cours, classement qui contredit celui de
-l'article) ; l'assistant de création propose le classement et la prescription restreinte d'après les conditions de
+l'article) ; l'assistant de création propose le classement et la prescription restreinte (réserve hospitalière,
+prescription hospitalière, prescription initiale hospitalière…) d'après les conditions de
 délivrance (l'assimilation aux stupéfiants, absente de la BDPM, reste à choisir).
 
 EUDAMED se télécharge et s'importe d'une seule commande, à planifier chaque semaine (tâche planifiée Windows, cron) :
