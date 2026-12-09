@@ -65,24 +65,6 @@ pub struct Etat {
 /// Migrations, dans l'ordre ; une migration appliquée ne se modifie plus, on en ajoute une nouvelle.
 const MIGRATIONS: &[(&str, &str)] = &[
     ("001_schema", include_str!("../migrations/001_schema.sql")),
-    ("002_risque_medicament", include_str!("../migrations/002_risque_medicament.sql")),
-    ("003_produit_dangereux", include_str!("../migrations/003_produit_dangereux.sql")),
-    ("004_pump_historique", include_str!("../migrations/004_pump_historique.sql")),
-    ("005_eudamed_en_ligne", include_str!("../migrations/005_eudamed_en_ligne.sql")),
-    ("006_eudamed_difference", include_str!("../migrations/006_eudamed_difference.sql")),
-    ("007_produit_vocabulaire", include_str!("../migrations/007_produit_vocabulaire.sql")),
-    ("008_retour_au_prix_recu", include_str!("../migrations/008_retour_au_prix_recu.sql")),
-    ("009_protections_lot_gtin", include_str!("../migrations/009_protections_lot_gtin.sql")),
-    ("010_achat_groupe_envoi", include_str!("../migrations/010_achat_groupe_envoi.sql")),
-    ("011_emplacements_speciaux", include_str!("../migrations/011_emplacements_speciaux.sql")),
-    ("012_stupefiants_avec_le_reste", include_str!("../migrations/012_stupefiants_avec_le_reste.sql")),
-    ("013_fenetres_par_dessus", include_str!("../migrations/013_fenetres_par_dessus.sql")),
-    ("014_niveau_par_conditionnement", include_str!("../migrations/014_niveau_par_conditionnement.sql")),
-    ("015_fuseau_de_la_base", include_str!("../migrations/015_fuseau_de_la_base.sql")),
-    ("016_conditionnement_actif", include_str!("../migrations/016_conditionnement_actif.sql")),
-    ("017_bdpm_complements", include_str!("../migrations/017_bdpm_complements.sql")),
-    ("018_prescription_hospitaliere", include_str!("../migrations/018_prescription_hospitaliere.sql")),
-    ("019_reapprovisionnement", include_str!("../migrations/019_reapprovisionnement.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {

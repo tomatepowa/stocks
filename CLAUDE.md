@@ -32,7 +32,7 @@ référentiels officiels dans [README.md](README.md).
 ## Lancer et tester
 
 - Base : PostgreSQL 16 dans Docker, conteneur `stocks-db-1`, `127.0.0.1:5433`, utilisateur, mot de passe,
-  base : `stocks` / `stocks_dev` / `stocks`. Fuseau de la base : Europe/Paris (migration 015), pour toute connexion.
+  base : `stocks` / `stocks_dev` / `stocks`. Fuseau de la base : Europe/Paris (réglé dans `001_schema.sql`), pour toute connexion.
 - Serveur : conteneur `stocks-serveur-1` → http://127.0.0.1:8090. `docker compose up -d --build` construit et
   lance tout ; à refaire après une modification Rust ou une migration. Journal : `docker compose logs serveur`.
   Ne pas lancer `cargo run` sur 8090 (port pris par le conteneur).
@@ -114,7 +114,7 @@ référentiels officiels dans [README.md](README.md).
 
 - Appliquées au démarrage, suivies dans la table `_migration`. **Une migration appliquée ne se modifie
   pas** : on en ajoute une nouvelle. Comme la base est jetable, on peut aussi, sur demande, regrouper les
-  migrations dans `001_schema.sql` et reconstruire la base (dernière fois le 7 décembre 2026 : 001 à 006 regroupées dans 001 ; les 002 et suivantes ont été ajoutées depuis). Garder son rangement (tables par
+  migrations dans `001_schema.sql` et reconstruire la base (dernière fois le 10 décembre 2026 : 001 à 019 regroupées dans 001 ; les commentaires de colonnes y sont écrits en commentaires SQL, pas en `comment on`). Garder son rangement (tables par
   thème, données de référence, puis chaque fonction suivie de ses triggers) et ses commentaires ; vérifier que le `pg_dump`
   d'une base neuve est le même avant et après, objet par objet. Mettre de côté les tables `ref_*` et les remettre ensuite.
 - Les triggers d'un même moment s'exécutent par ordre alphabétique : nommer en conséquence
