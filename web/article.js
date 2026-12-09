@@ -118,13 +118,24 @@ function carteArticleHtml(a) {
       <div class="fa-carte">${cases.join("")}</div></section>`;
 }
 
-/** Libellé ATC du code de l'article (classification importée), sans bloquer la page. */
+/** Libellé ATC du code de l'article (classification importée), et ce que dit la BDPM de ses produits : ruptures et
+ *  tensions en cours, classement qui contredit celui de l'article, intérêt thérapeutique majeur. Sans bloquer la page. */
 async function completerAtc(a) {
-  const zone = $("#ca-atc");
-  if (!zone) return;
   const d = await api(`/api/officiel/article/${a.id}`).catch(() => null);
-  const n = d && d.atc && d.atc[d.atc.length - 1];
-  if (n && zone.isConnected) zone.insertAdjacentHTML("afterend", ` ${esc(libelleCourt(n.libelle))}`);
+  if (!d || etat.fiche !== a) return;
+  const zone = $("#ca-atc");
+  const n = d.atc && d.atc[d.atc.length - 1];
+  if (n && zone && zone.isConnected) zone.insertAdjacentHTML("afterend", ` ${esc(libelleCourt(n.libelle))}`);
+  const carte = $("#carte-article .fa-carte");
+  if (!carte) return;
+  const plusieurs = new Set((d.disponibilites || []).map((x) => x.reference_id)).size > 1;
+  const morceaux = [
+    ...(d.disponibilites || []).map((x) => `${plusieurs || x.cip13 ? `${codeHtml(x.code)} ` : ""}${badgeDisponibilite(x)}`),
+    ...(d.listes || []).filter((l) => ecartListe(a.liste, l)).map((l) =>
+      `<span class="badge petit alerte" title="Classement déduit des conditions de délivrance de la BDPM">BDPM : ${esc(LISTES_BDPM[l] || l)}, à vérifier</span>`),
+    d.mitm ? `<span class="badge petit" title="Médicament d'intérêt thérapeutique majeur (ANSM)">MITM</span>` : "",
+  ].filter(Boolean);
+  if (morceaux.length) carte.insertAdjacentHTML("afterbegin", `<div class="entier" id="ca-bdpm"><label>BDPM</label><span>${morceaux.join(" ")}</span></div>`);
 }
 
 /** Lecture : la carte ; saisie : le formulaire complet. */

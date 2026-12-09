@@ -5,6 +5,7 @@ aux produits de `tests/produits.py`, tiré d'une base où les fichiers publics c
 Contenu :
 - présentations (CIP) des spécialités choisies, et de toutes celles que la BDPM dit équivalentes (même groupe
   générique, ou mêmes substances, dosages et forme), avec leur composition, leurs groupes génériques et leurs UCD ;
+- pour ces mêmes spécialités : conditions de délivrance, disponibilité (ruptures, tensions), avis de la HAS, MITM ;
 - toute la classification ATC et toute l'arborescence de la LPP (petites) ;
 - les codes LPP choisis ;
 - quelques dispositifs d'EUDAMED (`EUDAMED`) : implantable, conditionnements, retirés du marché, déclaré deux fois.
@@ -71,6 +72,14 @@ TABLES = {
                       f"select * from ref_generique where groupe in (select groupe from ref_generique where cis in ({SPECIALITES}))"),
     "ref_composition": ("Composition des spécialités (BDPM de l'ANSM)",
                         f"select * from ref_composition where cis in ({SPECIALITES})"),
+    "ref_cpd": ("Conditions de prescription et de délivrance (BDPM de l'ANSM)",
+                f"select * from ref_cpd where cis in ({SPECIALITES})"),
+    "ref_disponibilite": ("Disponibilité des médicaments : ruptures et tensions (BDPM de l'ANSM)",
+                          f"select * from ref_disponibilite where cis in ({SPECIALITES})"),
+    "ref_avis_has": ("Avis SMR et ASMR de la HAS (BDPM de l'ANSM)",
+                     f"select * from ref_avis_has where cis in ({SPECIALITES})"),
+    "ref_mitm": ("Médicaments d'intérêt thérapeutique majeur (BDPM de l'ANSM)",
+                 f"select * from ref_mitm where cis in ({SPECIALITES})"),
     "ref_eudamed": ("Dispositifs médicaux (EUDAMED, Commission européenne)",
                     f"select * from ref_eudamed where primary_di in ({liste(EUDAMED)})"),
 }

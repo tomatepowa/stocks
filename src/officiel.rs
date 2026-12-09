@@ -14,8 +14,10 @@ use crate::crud::{json_brut, Erreur};
 use crate::Etat;
 
 /// Tables des référentiels officiels : seules celles-ci s'importent.
-const TABLES: &[&str] =
-    &["ref_atc", "ref_lpp_arbo", "ref_lpp", "ref_ucd", "ref_cip", "ref_generique", "ref_composition", "ref_eudamed"];
+const TABLES: &[&str] = &[
+    "ref_atc", "ref_lpp_arbo", "ref_lpp", "ref_ucd", "ref_cip", "ref_generique", "ref_composition", "ref_cpd",
+    "ref_disponibilite", "ref_avis_has", "ref_mitm", "ref_eudamed",
+];
 
 fn texte(params: &HashMap<String, String>, cle: &str) -> Option<String> {
     params.get(cle).map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
@@ -309,6 +311,10 @@ pub async fn carte(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
                        exists(select 1 from ref_atc x where x.code = a.code_atc) as ref_atc,
                        exists(select 1 from ref_generique x where x.cis = r.cis) as ref_generique,
                        exists(select 1 from ref_composition x where x.cis = r.cis) as ref_composition,
+                       exists(select 1 from ref_cpd x where x.cis = r.cis) as ref_cpd,
+                       (disponibilite_bdpm(r.cis, r.cip13)).cis is not null as ref_disponibilite,
+                       exists(select 1 from ref_avis_has x where x.cis = r.cis) as ref_avis_has,
+                       exists(select 1 from ref_mitm x where x.cis = r.cis) as ref_mitm,
                        exists(select 1 from code_barre b join ref_eudamed e on e.cles @> array[cle_code('iud_id', b.valeur)]
                                where b.reference_id = r.id and b.actif and b.type in ('gtin', 'iud_id')) as ref_eudamed
                   from reference r join article a on a.id = r.article_id
@@ -318,7 +324,8 @@ pub async fn carte(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
                 select p.rid, v.source, count(*) as n
                   from p, lateral (values ('ref_cip', p.ref_cip), ('ref_ucd', p.ref_ucd), ('ref_lpp', p.ref_lpp),
                         ('ref_atc', p.ref_atc), ('ref_generique', p.ref_generique), ('ref_composition', p.ref_composition),
-                        ('ref_eudamed', p.ref_eudamed)) v(source, reconnu)
+                        ('ref_cpd', p.ref_cpd), ('ref_disponibilite', p.ref_disponibilite), ('ref_avis_has', p.ref_avis_has),
+                        ('ref_mitm', p.ref_mitm), ('ref_eudamed', p.ref_eudamed)) v(source, reconnu)
                  where v.reconnu group by 1, 2
                 union all
                 select a.referentiel_id, 'centrale:' || x.source_id, count(*)
@@ -355,7 +362,8 @@ pub async fn carte(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
     Ok(json_brut(t, StatusCode::OK))
 }
 
-/// `GET /api/officiel/article/{id}` : la classe ATC de l'article et ses niveaux.
+/// `GET /api/officiel/article/{id}` : la classe ATC de l'article et ses niveaux ; d'après la BDPM, pour ses produits
+/// actifs : ruptures et tensions en cours, classement (listes, stupéfiants), intérêt thérapeutique majeur.
 pub async fn article(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let t: String = c
@@ -363,6 +371,14 @@ pub async fn article(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Resu
             "select json_build_object(
                 'atc', (select json_agg(r order by r.niveau) from ref_atc r
                          where a.code_atc is not null and a.code_atc like r.code || '%'),
+                'disponibilites', (select json_agg(json_build_object('reference_id', r.id, 'code', r.code, 'cip13', r.cip13,
+                                       'statut', d.statut, 'libelle', d.libelle, 'debut', d.debut, 'mise_a_jour', d.mise_a_jour,
+                                       'lien', d.lien) order by d.statut, r.code)
+                                     from reference r cross join lateral disponibilite_bdpm(r.cis, r.cip13) d
+                                    where r.article_id = a.id and r.actif and d.cis is not null),
+                'listes', (select json_agg(distinct liste_bdpm(r.cis)) from reference r
+                            where r.article_id = a.id and r.actif and liste_bdpm(r.cis) is not null),
+                'mitm', exists (select from reference r join ref_mitm m on m.cis = r.cis where r.article_id = a.id and r.actif),
                 'imports', (select json_object_agg(source, json_build_object('version', version, 'le', importe_le)) from ref_import)
              )::text
              from article a where a.id = $1",
@@ -374,7 +390,8 @@ pub async fn article(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Resu
 }
 
 /// `GET /api/officiel/reference/{id}` : ce que disent les référentiels officiels des codes d'une référence
-/// (ligne LPP et son chapitre, UCD, présentation CIP, groupe générique).
+/// (ligne LPP et son chapitre, UCD, présentation CIP, groupe générique ; et pour la spécialité : conditions de
+/// prescription et de délivrance, classement qui s'en déduit, disponibilité en cours, derniers SMR et ASMR, MITM).
 pub async fn reference(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let t: String = c
@@ -388,6 +405,14 @@ pub async fn reference(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Re
                 'cip', (select to_json(p) from ref_cip p where p.cip13 = a.cip13 or p.cip7 = a.cip7 limit 1),
                 'generique', (select json_build_object('groupe', g.groupe, 'libelle', g.libelle, 'type', g.type)
                                 from ref_generique g where g.cis = a.cis order by g.type limit 1),
+                'cpd', (select json_agg(x.condition order by x.condition) from ref_cpd x where x.cis = a.cis),
+                'liste', liste_bdpm(a.cis),
+                'prescription', prescription_bdpm(a.cis),
+                'disponibilite', (select to_json(d) from disponibilite_bdpm(a.cis, a.cip13) d where d.cis is not null),
+                'avis', (select json_agg(v order by v.avis desc) from (
+                            select distinct on (h.avis) h.* from ref_avis_has h where h.cis = a.cis
+                             order by h.avis, h.date_avis desc nulls last) v),
+                'mitm', (select to_json(m) from ref_mitm m where m.cis = a.cis),
                 -- Dispositif d'EUDAMED désigné par un code-barres de la référence (IUD-ID, GTIN d'un conditionnement).
                 'eudamed', (select to_jsonb(e) - 'cles' - 'recherche' || jsonb_build_object('code', b.valeur)
                               from code_barre b join ref_eudamed e on e.cles @> array[cle_code('iud_id', b.valeur)]

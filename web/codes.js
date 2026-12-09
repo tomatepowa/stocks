@@ -27,6 +27,24 @@ function bulle(contenu, titre, niveaux) {
     ${niveaux.map(([code, lib], i) => `<span class="bulle-niveau" style="--decalage: ${i}"><b>${esc(code)}</b> ${esc(lib)}</span>`).join("")}</span></span>`;
 }
 
+/** Classement d'après la BDPM, tel qu'on le dit. */
+const LISTES_BDPM = { aucune: "non listé", liste_I: "liste I", liste_II: "liste II", stupefiant: "stupéfiant" };
+
+/** Le classement de l'article contredit-il la BDPM ? Un assimilé stupéfiant (que la BDPM ne connaît pas) est inscrit
+ *  sur une liste I ou II. */
+const ecartListe = (article, bdpm) => !!bdpm && !!article && article !== bdpm
+  && !(article === "assimile_stupefiant" && ["liste_I", "liste_II"].includes(bdpm));
+
+/** Fiche de disponibilité de l'ANSM en pastille : rupture ou arrêt en alerte, tension en attention, lien vers la fiche. */
+function badgeDisponibilite(d) {
+  const classe = { 1: "alerte", 2: "attention", 3: "alerte" }[d.statut] || "gris";
+  const depuis = d.debut ? ` depuis le ${afficher({ genre: "date" }, d.debut)}` : "";
+  const titre = `Disponibilité publiée par l'ANSM${d.mise_a_jour ? `, mise à jour le ${afficher({ genre: "date" }, d.mise_a_jour)}` : ""}${d.cip13 ? "" : " (toutes les présentations)"}`;
+  const texte = `${esc(d.libelle)}${depuis}`;
+  return d.lien ? `<a class="badge petit ${classe}" href="${esc(d.lien)}" target="_blank" rel="noopener" title="${esc(titre)}">${texte} ↗</a>`
+    : `<span class="badge petit ${classe}" title="${esc(titre)}">${texte}</span>`;
+}
+
 /** Carte « Référentiels officiels » : sur l'article, sa classe ATC ; sur une référence, ses codes (CIP, UCD, LPP)
  *  et son groupe générique. `nom` : « article » ou « reference ». */
 async function decorerArticleOfficiel(form, article, nom = "article") {
@@ -46,7 +64,8 @@ async function decorerArticleOfficiel(form, article, nom = "article") {
     const id = form.elements.article_id && form.elements.article_id.value;
     const a = id ? await api(`/api/e/article/${id}`).catch(() => null) : null;
     form.dataset.nature = a ? a.nature : "";
-    form.dataset.article = a ? JSON.stringify({ designation: a.designation, code_atc: a.code_atc }) : "";
+    form.dataset.article = a ? JSON.stringify({ designation: a.designation, code_atc: a.code_atc, liste: a.liste,
+      prescription_restreinte: a.prescription_restreinte }) : "";
     appliquerConditions();
   }
   if (!article) { $(".officiel-corps", carte).innerHTML = `<p class="discret">${ref ? "Choisissez le CIP, l'UCD ou la LPP dans les référentiels officiels : la désignation et le laboratoire suivent." : "Choisissez la classe ATC dans la classification officielle."}</p>`; return; }
@@ -84,8 +103,26 @@ async function decorerArticleOfficiel(form, article, nom = "article") {
     const c = d.cip;
     lignes.push(c ? `<div><b>CIP</b> ${esc(c.cip13)}${c.cip7 ? ` (${esc(c.cip7)})` : ""} · ${esc(c.specialite || "")}${c.presentation && c.presentation !== c.specialite ? ` · ${esc(c.presentation)}` : ""}
         ${c.titulaire ? ` · <span class="discret">${esc(c.titulaire)}</span>` : ""}${c.prix ? ` · ${eur(c.prix)}` : ""}
-        ${c.commercialise && /arr[eê]t/i.test(c.commercialise) ? alerte(c.commercialise) : ""}${c.etat && /abrog|retir/i.test(c.etat) ? alerte(c.etat) : ""}</div>`
+        ${c.commercialise && /arr[eê]t/i.test(c.commercialise) ? alerte(c.commercialise) : ""}${c.etat && /abrog|retir/i.test(c.etat) ? alerte(c.etat) : ""}
+        ${c.agrement_collectivites === false ? alerte("non agréée aux collectivités") : ""}${c.surveillance_renforcee ? `<span class="badge petit attention" title="Triangle noir">▼ surveillance renforcée</span>` : ""}
+        ${d.disponibilite ? badgeDisponibilite(d.disponibilite) : ""}${d.mitm ? ` <span class="badge petit" title="Médicament d'intérêt thérapeutique majeur (ANSM), publié le ${esc(date(d.mitm.publie_le))}">MITM</span>` : ""}</div>`
       : `<div><b>CIP</b> ${esc(article.cip13 || article.cip7)} ${sansImport("ref_cip") ? info("référentiel non importé") : alerte("présentation inconnue")}</div>`);
+  }
+  if (ref && (d.cpd || []).length) {
+    // Conditions de délivrance, et le classement qui s'en déduit, comparé à celui de l'article.
+    const a = form.dataset.article ? JSON.parse(form.dataset.article) : {};
+    const choix = (col, v) => ((etat.entites.article.champs.find((x) => x.col === col) || {}).extra || []).find(([k]) => k === v)?.[1] || v;
+    const ecarts = [ecartListe(a.liste, d.liste) && `l'article est classé « ${choix("liste", a.liste)} »`,
+      d.prescription && a.prescription_restreinte && d.prescription !== a.prescription_restreinte
+        && `prescription de l'article : « ${choix("prescription_restreinte", a.prescription_restreinte)} »`].filter(Boolean);
+    lignes.push(`<div><b>Délivrance</b> ${d.liste ? `<b>${esc(LISTES_BDPM[d.liste] || d.liste)}</b>` : ""}
+      ${d.cpd.filter((x) => !/^(liste I|liste II|stup.fiants)$/i.test(x)).map(esc).join(" · ")}
+      ${ecarts.length ? alerte(`à vérifier : ${ecarts.join(", ")}`) : ""}</div>`);
+  }
+  if (ref && (d.avis || []).length) {
+    lignes.push(`<div><b>HAS</b> ${d.avis.map((h) => `<span title="${esc(h.libelle || "")}">${esc(h.avis)} ${esc(h.avis === "ASMR" ? h.valeur : (h.valeur || "").toLowerCase())}</span>`).join(" · ")}
+      <span class="discret">· ${esc(d.avis[0].motif || "avis")} du ${esc(date(d.avis[0].date_avis))}</span>
+      ${d.avis[0].lien ? `<a href="${esc(d.avis[0].lien)}" target="_blank" rel="noopener">avis de la commission ↗</a>` : ""}</div>`);
   }
   if (ref && d.eudamed) lignes.push(`<div><b>EUDAMED</b> ${ligneEudamed(d.eudamed)}${boutonMajEudamed(article.id)}</div>`);
   if (ref && d.generique) {

@@ -256,15 +256,21 @@ async function propositionMedicament(cle) {
   z.innerHTML = `<form class="as-prop" id="as-prop" novalidate>
     <div class="as-tete"><h2>${esc(d.specialite || "")}</h2><span class="discret">${esc(d.titulaire || "")}${d.cis ? ` · CIS ${esc(d.cis)}` : ""}</span>
       ${d.groupe ? `<span class="plan-puce" title="Répertoire des génériques">${d.princeps ? "princeps · " : ""}${esc(libelleCourt(d.groupe))}</span>` : ""}
-      ${d.en_sus ? `<span class="badge petit attention" title="Une seule UCD par article (FICHCOMP)">en sus</span>` : ""}</div>
+      ${d.en_sus ? `<span class="badge petit attention" title="Une seule UCD par article (FICHCOMP)">en sus</span>` : ""}
+      ${d.mitm ? `<span class="badge petit" title="Médicament d'intérêt thérapeutique majeur (ANSM)">MITM</span>` : ""}
+      ${d.surveillance_renforcee ? `<span class="badge petit attention" title="Surveillance renforcée (triangle noir)">▼ surveillance renforcée</span>` : ""}</div>
     <div id="as-apparentes"></div>
     <div class="as-grille">
       <fieldset class="as-bloc"><legend>Article</legend>
         ${await enteteArticleHtml("medicament", nature)}
         ${CHAMPS_MEDICAMENT.map(([col, lib]) => champAssistant(col, lib, a[col], src[col], col === "designation" ? "required" : "")).join("")}
         ${d.atc_libelle ? `<p class="discret as-note">ATC ${esc(a.code_atc)} : ${esc(d.atc_libelle)}</p>` : ""}
-        <label class="as-champ"><span>Classement <small class="as-source attention" title="La BDPM importée ne donne pas les listes I, II ni les stupéfiants">à vérifier</small></span>
-          <select name="liste">${optionsHtml(choixArticle("liste"), "aucune")}</select></label>
+        <label class="as-champ"><span>Classement ${a.liste ? sourceHtml(src.liste) : `<small class="as-source attention" title="Conditions de délivrance de la BDPM non importées">à vérifier</small>`}</span>
+          <select name="liste">${optionsHtml(choixArticle("liste"), a.liste || "aucune")}</select></label>
+        ${a.liste === "liste_I" || a.liste === "liste_II" ? `<p class="discret as-note">Assimilé stupéfiant : la BDPM ne le dit pas, à choisir s'il y a lieu.</p>` : ""}
+        <label class="as-champ"><span>Prescription restreinte ${sourceHtml(src.prescription_restreinte)}</span>
+          <select name="prescription_restreinte">${optionsHtml(choixArticle("prescription_restreinte"), a.prescription_restreinte || "aucune")}</select></label>
+        ${(d.cpd || []).length ? `<p class="discret as-note" title="Conditions de prescription et de délivrance (BDPM)">${d.cpd.map(esc).join(" · ")}</p>` : ""}
         <label class="as-champ"><span>Conservation</span><select name="conservation">${optionsHtml(choixArticle("conservation"), "", "Celle du type de produit")}</select></label>
       </fieldset>
       <fieldset class="as-bloc"><legend>Produits : présentations de la BDPM</legend>
@@ -275,7 +281,9 @@ async function propositionMedicament(cle) {
           <td class="court"><span class="code-officiel">${esc(p.cip13)}</span></td>
           <td>${esc(p.presentation || "")}${p.quantite ? ` <span class="discret">· ${nf.format(p.quantite)} ${esc(p.unite || "")}</span>` : ""}
             ${p.commercialise ? "" : `<span class="badge petit gris">${esc(p.etat || "non commercialisée")}</span>`}
-            ${p.prix ? `<span class="discret"> · ${nf.format(p.prix)} €</span>` : ""}</td>
+            ${p.prix ? `<span class="discret"> · ${nf.format(p.prix)} €</span>` : ""}
+            ${p.agrement === false ? `<span class="badge petit gris" title="Présentation non agréée aux collectivités">non agréée collectivités</span>` : ""}
+            ${p.dispo ? badgeDisponibilite(p.dispo) : ""}</td>
           <td class="court">${p.ucd ? `<span class="code-officiel" title="${esc(p.ucd.libelle)}">${esc(p.ucd.ucd7)}</span>${p.ucd.en_sus ? ` <span class="badge petit attention">en sus</span>` : ""}` : `<span class="discret">${esc(p.ucd7 || "")}</span>`}</td>
           <td>${p.deja.length ? `déjà : ${articlesDejaHtml(p.deja)}` : ""}</td></tr>`).join("")}</tbody></table></div>
       </fieldset>
@@ -299,6 +307,7 @@ async function propositionMedicament(cle) {
     const { article, etablissement_id } = lireEntete(form);
     for (const [col] of CHAMPS_MEDICAMENT) article[col] = form.elements[col].value.trim() || null;
     article.liste = form.elements.liste.value;
+    article.prescription_restreinte = form.elements.prescription_restreinte.value;
     if (form.elements.conservation.value) article.conservation = form.elements.conservation.value;
     if (!article.designation) { $("#as-message", z).innerHTML = `<span class="message erreur">Désignation obligatoire.</span>`; return; }
     const produits = cochees().map((p) => ({ reference: { cip13: p.cip13 } }));

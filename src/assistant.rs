@@ -125,9 +125,10 @@ fn substances(compo: &[Value]) -> Vec<(String, Option<String>)> {
     out
 }
 
-/// Proposition d'article pour une spécialité : désignation (DCI, dosage, forme), DCI, dosage, forme, voie, ATC ;
-/// `sources` dit d'où vient chaque champ. Un champ qu'aucun référentiel ne donne n'est pas proposé.
-fn proposer_medicament(cip: &Value, compo: &[Value], ucd: &Value) -> (Map<String, Value>, Map<String, Value>) {
+/// Proposition d'article pour une spécialité : désignation (DCI, dosage, forme), DCI, dosage, forme, voie, ATC (de
+/// l'UCD, sinon de la liste des MITM), classement (d'après les conditions de délivrance) ; `sources` dit d'où vient
+/// chaque champ. Un champ qu'aucun référentiel ne donne n'est pas proposé.
+fn proposer_medicament(cip: &Value, compo: &[Value], ucd: &Value, bdpm: &Value) -> (Map<String, Value>, Map<String, Value>) {
     let mut a = Map::new();
     let mut s = Map::new();
     let mut poser = |col: &str, v: Option<String>, source: &str| {
@@ -157,7 +158,12 @@ fn proposer_medicament(cip: &Value, compo: &[Value], ucd: &Value) -> (Map<String
     poser("dosage", dosage, "BDPM (composition)");
     poser("forme", forme, "BDPM");
     poser("voie_administration", cip["voies"].as_str().map(|v| v.split(';').map(str::trim).collect::<Vec<_>>().join(", ")), "BDPM");
-    poser("code_atc", ucd["code_atc"].as_str().map(String::from), "UCD");
+    match ucd["code_atc"].as_str().filter(|c| !c.trim().is_empty()) {
+        Some(atc) => poser("code_atc", Some(atc.to_string()), "UCD"),
+        None => poser("code_atc", bdpm["mitm_atc"].as_str().map(String::from), "BDPM (MITM)"),
+    }
+    poser("liste", bdpm["liste"].as_str().map(String::from), "BDPM (conditions de délivrance)");
+    poser("prescription_restreinte", bdpm["prescription"].as_str().map(String::from), "BDPM (conditions de délivrance)");
     (a, s)
 }
 
@@ -182,6 +188,9 @@ pub async fn medicament(State(etat): State<Arc<Etat>>, Query(params): Query<Hash
                     'cip13', p.cip13, 'cip7', p.cip7, 'ucd7', p.ucd7, 'specialite', p.specialite, 'presentation', p.presentation,
                     'titulaire', p.titulaire, 'forme', p.forme, 'voies', p.voies, 'etat', p.commercialise, 'prix', p.prix,
                     'commercialise', coalesce(p.commercialise ilike 'D_claration de commercialisation%', false),
+                    'agrement', p.agrement_collectivites,
+                    'dispo', (select json_build_object('statut', d.statut, 'libelle', d.libelle, 'debut', d.debut, 'lien', d.lien)
+                                from disponibilite_bdpm(p.cis, p.cip13) d where d.cis is not null),
                     'unite', (presentation_unites(p.presentation)).unite, 'quantite', (presentation_unites(p.presentation)).quantite,
                     'ucd', (select json_build_object('ucd7', u.ucd7, 'ucd13', u.ucd13, 'libelle', u.libelle, 'dci', u.dci,
                                                      'code_atc', u.code_atc, 'en_sus', u.en_sus, 'radie_le', u.radie_le)
@@ -195,6 +204,12 @@ pub async fn medicament(State(etat): State<Arc<Etat>>, Query(params): Query<Hash
                 'composition', (select coalesce(json_agg(to_json(x) order by x.liaison, x.nature desc), '[]') from ref_composition x where x.cis = $1),
                 'groupe', (select g.libelle from ref_generique g where g.cis = $1 order by g.type limit 1),
                 'princeps', exists (select 1 from ref_generique g where g.cis = $1 and g.type = 0),
+                'liste', liste_bdpm($1),
+                'prescription', prescription_bdpm($1),
+                'cpd', (select json_agg(x.condition order by x.condition) from ref_cpd x where x.cis = $1),
+                'mitm_atc', (select m.code_atc from ref_mitm m where m.cis = $1),
+                'mitm', exists (select from ref_mitm m where m.cis = $1),
+                'surveillance_renforcee', (select bool_or(p.surveillance_renforcee) from ref_cip p where p.cis = $1),
                 'apparentes', (select coalesce(json_agg(y order by y.rang, y.code), '[]') from (
                     select distinct on (a.id) a.id, a.code, a.designation, a.referentiel_id, e.niveau,
                            case e.niveau when 'specialite' then 1 when 'groupe' then 2 else 3 end as rang
@@ -221,7 +236,7 @@ pub async fn medicament(State(etat): State<Arc<Etat>>, Query(params): Query<Hash
         .clone();
     let compo = v["composition"].as_array().cloned().unwrap_or_default();
     let ucd = presentations.iter().map(|p| &p["ucd"]).find(|u| !u.is_null()).cloned().unwrap_or(Value::Null);
-    let (article, sources) = proposer_medicament(&base, &compo, &ucd);
+    let (article, sources) = proposer_medicament(&base, &compo, &ucd, &v);
     let atc = match article.get("code_atc").and_then(Value::as_str) {
         Some(code) => c.query_opt("select libelle from ref_atc where code = $1", &[&code]).await?.map(|r| r.get::<_, String>(0)),
         None => None,

@@ -24,13 +24,14 @@ MEDICAMENTS = {
                   ["3400958308123",   # PARACETAMOL B. BRAUN, 10 flacons de 100 mL
                    "3400958007804"],  # PARACETAMOL KABI, 10 flacons de 100 mL
                   dict(dci="Paracétamol", dosage="10 mg/mL", forme="Solution pour perfusion", voie_administration="IV",
-                       code_atc="N02BE01", famille="ANTALG")),
+                       code_atc="N02BE01", famille="ANTALG", liste="liste_I",
+                       prescription_restreinte="reserve_hospitaliere")),
     # Deux boîtes du même produit (30 et 90 comprimés).
     "furo40": ("Furosémide 40 mg comprimé", "comprimé",
                ["3400936476769",   # FUROSEMIDE ARROW, boîte de 30
                 "3400937394383"],  # FUROSEMIDE ARROW, boîte de 90
                dict(dci="Furosémide", dosage="40 mg", forme="Comprimé sécable", voie_administration="Orale", code_atc="C03CA01",
-                    famille="CARDIO", liste="liste_I")),
+                    famille="CARDIO", liste="liste_II")),
     # Seringues : boîtes de 2, 6, 10 ; un générique du même groupe.
     "enox4000": ("Énoxaparine 4 000 UI/0,4 mL seringue", "seringue",
                  ["3400936468665",   # LOVENOX, 2 seringues
@@ -43,7 +44,7 @@ MEDICAMENTS = {
     "kcl": ("Chlorure de potassium 10 % ampoule de 10 mL", "ampoule",
             ["3400956654192"],  # CHLORURE DE POTASSIUM PROAMP 0,10 g/mL, 50 ampoules
             dict(dci="Chlorure de potassium", dosage="0,10 g/mL", forme="Solution à diluer pour perfusion",
-                 voie_administration="IV", famille="SOLUTES")),
+                 voie_administration="IV", famille="SOLUTES", liste="liste_I")),
     # Stupéfiants et assimilés.
     "morphine": ("Morphine 1 mg/mL ampoule", "ampoule",
                  ["3400936901988",   # MORPHINE (CHLORHYDRATE) RENAUDIN, 10 ampoules
@@ -62,7 +63,8 @@ MEDICAMENTS = {
     "rocuronium": ("Rocuronium 50 mg/5 mL flacon", "flacon",
                    ["3400955076551"],  # ROCURONIUM KABI, 10 flacons
                    dict(dci="Rocuronium", dosage="10 mg/mL", forme="Solution injectable", voie_administration="IV",
-                        famille="ANESTH", liste="liste_I", conservation="refrigere")),
+                        famille="ANESTH", liste="liste_I", conservation="refrigere",
+                        prescription_restreinte="reserve_hospitaliere")),
     "insuline": ("Insuline humaine rapide 100 UI/mL flacon", "flacon",
                  ["3400936120112"],  # ACTRAPID, flacon de 10 mL
                  dict(dci="Insuline humaine", dosage="100 UI/mL", forme="Solution injectable", voie_administration="SC",

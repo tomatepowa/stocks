@@ -62,11 +62,25 @@ ATC, LPP, UCD, CIP et dispositifs médicaux d'EUDAMED sont importés des sources
 | LPP, tarifs, liste en sus | Assurance Maladie (data.gouv.fr), ATIH | `lpp-dbf-*.zip`, `arborescencecodelpp.xlsx`, `Historique liste LPP en sus MMAAAA.xls` |
 | Classification ATC | Open Medic, Assurance Maladie | `NB_AAAA_atc1.CSV.gz` à `NB_AAAA_atc5.CSV.gz` |
 | Répertoire des génériques, composition des spécialités | BDPM de l'ANSM | `CIS_GENER_bdpm.txt`, `CIS_COMPO_bdpm.txt` |
+| Conditions de prescription et de délivrance (listes, stupéfiants, réserve hospitalière…) | BDPM de l'ANSM | `CIS_CPD_bdpm.txt` |
+| Disponibilité : ruptures, tensions, arrêts de commercialisation | BDPM de l'ANSM | `CIS_CIP_Dispo_Spec.txt` |
+| Avis SMR et ASMR de la commission de la transparence | BDPM (HAS) | `CIS_HAS_SMR_bdpm.txt`, `CIS_HAS_ASMR_bdpm.txt`, `HAS_LiensPageCT_bdpm.txt` |
+| Médicaments d'intérêt thérapeutique majeur | BDPM de l'ANSM | `CIS_MITM.txt` |
 | Dispositifs médicaux (IUD-ID, fabricant, classe, EMDN, conditionnements) | EUDAMED, Commission européenne (fichier complet refait chaque jour, plus de 1,8 Go) | `eudamed-udi-full.json.gz` |
 
 Mise à jour : déposer les fichiers téléchargés dans un dossier, puis
 
     python -I outils/import_officiel.py DOSSIER
+
+La BDPM (tous ses fichiers) se télécharge et s'importe d'une seule commande, à planifier chaque jour (les ruptures
+changent souvent) :
+
+    python -I outils/import_officiel.py DOSSIER --seulement=bdpm --telecharger
+
+Ce qu'elle apporte se lit sur la fiche du produit (carte « Référentiels officiels » : délivrance, avis de la HAS, rupture,
+MITM, agrément aux collectivités) et de l'article (bandeau BDPM : ruptures en cours, classement qui contredit celui de
+l'article) ; l'assistant de création propose le classement et la prescription restreinte d'après les conditions de
+délivrance (l'assimilation aux stupéfiants, absente de la BDPM, reste à choisir).
 
 EUDAMED se télécharge et s'importe d'une seule commande, à planifier chaque semaine (tâche planifiée Windows, cron) :
 

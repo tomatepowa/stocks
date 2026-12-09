@@ -47,12 +47,14 @@ def verifier(S, R):
     assert [x["cis"] for x in l] == ["60091086"], l
     assert [x["cis"] for x in ok(f"/assistant/medicaments?q={CIP_TEVA}")] == ["60091086"]
 
-    # Proposition : désignation DCI, dosage, forme ; chaque champ avec sa source ; rien d'inventé (pas de classement).
+    # Proposition : désignation DCI, dosage, forme ; chaque champ avec sa source ; classement et prescription d'après les
+    # conditions de délivrance de la BDPM (cas COD04).
     m = ok(f"/assistant/medicament?cis=60091086")
     a = m["article"]
     assert (a["designation"], a["dci"], a["dosage"], a["forme"], a["voie_administration"]) == \
         ("Paracétamol 500 mg gélule", "Paracétamol", "500 mg", "gélule", "orale"), a
-    assert set(m["sources"]) == set(a) and "liste" not in a, m["sources"]
+    assert set(m["sources"]) == set(a), m["sources"]
+    assert (a["liste"], a["prescription_restreinte"]) == ("aucune", "aucune"), a
     # Le paracétamol Biogaran du socle a la même composition et la même forme : signalé avant de créer un doublon.
     para = S["art"]["MED-GRP:para500"]["id"]
     assert any(x["id"] == para and x["niveau"] == "composition" for x in m["apparentes"]), m["apparentes"]

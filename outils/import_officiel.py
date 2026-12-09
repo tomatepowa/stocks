@@ -1,11 +1,16 @@
 """Import des référentiels officiels dans le serveur : ATC, LPP (et son arborescence), UCD, CIP, répertoire des
-génériques, composition des spécialités et dispositifs médicaux d'EUDAMED.
+génériques, composition des spécialités, conditions de délivrance, disponibilité, avis de la HAS, MITM et dispositifs
+médicaux d'EUDAMED.
 
 Usage : python -I outils/import_officiel.py DOSSIER [--api http://127.0.0.1:8090/api]
 
 Le DOSSIER contient les fichiers tels que téléchargés (noms d'origine, une version de chaque) :
   ANSM (BDPM)            CIS_bdpm.txt, CIS_CIP_bdpm.txt, CIS_GENER_bdpm.txt (répertoire des génériques),
-                         CIS_COMPO_bdpm.txt (composition : substances et dosages)
+                         CIS_COMPO_bdpm.txt (composition : substances et dosages), CIS_CPD_bdpm.txt (conditions de
+                         prescription et de délivrance), CIS_CIP_Dispo_Spec.txt (ruptures et tensions),
+                         CIS_HAS_SMR_bdpm.txt, CIS_HAS_ASMR_bdpm.txt, HAS_LiensPageCT_bdpm.txt (avis de la HAS),
+                         CIS_MITM.txt (médicaments d'intérêt thérapeutique majeur). --telecharger les télécharge tous
+                         dans DOSSIER : python -I outils/import_officiel.py DOSSIER --seulement=bdpm --telecharger
   Assurance Maladie      ucd-dbf-*.zip (nomenclature UCD), lpp-dbf-*.zip (nomenclature LPP),
                          NB_*_atc1..5.CSV.gz (Open Medic : libellés ATC)
   data.gouv (CNAM)       arborescencecodelpp.xlsx (arborescence de la LPP)
@@ -18,7 +23,9 @@ Le DOSSIER contient les fichiers tels que téléchargés (noms d'origine, une ve
                          lecture ; une version déjà importée n'est pas renvoyée (--forcer pour la renvoyer quand même).
 Les « .xls » (ancien format Excel) sont convertis par LibreOffice s'il est installé.
 Les autres référentiels sont remplacés en entier ; la version de chacun (nom du fichier) est notée dans le serveur.
-Mise à jour automatique chaque semaine : tâche planifiée (Windows) ou cron (Linux) lançant la commande --telecharger.
+Mise à jour automatique : tâche planifiée (Windows) ou cron (Linux) lançant la commande --telecharger (chaque semaine
+pour EUDAMED, chaque jour pour la BDPM, dont les ruptures changent souvent). --seulement=bdpm vaut toutes les étapes de
+la BDPM (cip, generiques, compositions, cpd, disponibilite, avis_has, mitm).
 """
 import csv
 import glob
@@ -136,7 +143,12 @@ def un(dossier, motif):
 # ------------------------------------------------------------------ Envoi
 
 def envoyer(table, libelle, fichiers, lignes):
-    corps = json.dumps({"table": table, "libelle": libelle, "version": ", ".join(os.path.basename(f) for f in fichiers if f),
+    """Remplace le référentiel en entier. Version : les fichiers lus et leur date (les noms de la BDPM n'en portent pas)."""
+    import datetime
+    presents = [f for f in fichiers if f]
+    date = max((os.path.getmtime(f) for f in presents), default=None)
+    version = ", ".join(os.path.basename(f) for f in presents) + (f" du {datetime.date.fromtimestamp(date).strftime('%d/%m/%Y')}" if date else "")
+    corps = json.dumps({"table": table, "libelle": libelle, "version": version,
                         "fichier": ", ".join(os.path.basename(f) for f in fichiers if f), "lignes": lignes}).encode()
     req = urllib.request.Request(f"{API}/officiel/import", data=corps, method="POST", headers={"Content-Type": "application/json"})
     try:
@@ -182,6 +194,30 @@ def telecharger_eudamed(dossier):
     if m:
         open(etag, "w", encoding="utf-8").write(m[-1])
     print(f"  téléchargé : {os.path.getsize(fichier) / 1e9:.2f} Go")
+
+
+BDPM_URL = "https://base-donnees-publique.medicaments.gouv.fr/download/file/"
+BDPM_FICHIERS = ["CIS_bdpm.txt", "CIS_CIP_bdpm.txt", "CIS_COMPO_bdpm.txt", "CIS_GENER_bdpm.txt", "CIS_CPD_bdpm.txt",
+                 "CIS_CIP_Dispo_Spec.txt", "CIS_HAS_SMR_bdpm.txt", "CIS_HAS_ASMR_bdpm.txt", "HAS_LiensPageCT_bdpm.txt",
+                 "CIS_MITM.txt"]
+
+
+def telecharger_bdpm(dossier):
+    """Télécharge les fichiers de la BDPM dans le dossier (quelques Mo chacun). Un fichier vide ou en échec garde la
+    version précédente."""
+    print("Téléchargement de la BDPM…")
+    for nom in BDPM_FICHIERS:
+        fichier = os.path.join(dossier, nom)
+        partiel = fichier + ".partiel"
+        code = subprocess.run(["curl", "-sS", "-L", "--retry", "3", "-A", AGENT, "-o", partiel, "-w", "%{http_code}", BDPM_URL + nom],
+                              capture_output=True, text=True).stdout.strip()[-3:]
+        if code == "200" and os.path.exists(partiel) and os.path.getsize(partiel) > 0:
+            os.replace(partiel, fichier)
+            print(f"  ok  {nom} : {os.path.getsize(fichier) / 1e6:.1f} Mo")
+        else:
+            if os.path.exists(partiel):
+                os.remove(partiel)
+            print(f"  ! {nom} non téléchargé (réponse {code or 'aucune'}) : la version précédente reste")
 
 
 def deja_importe(table, version):
@@ -363,27 +399,39 @@ def cip(d):
                     break
     fs, fp = un(d, "CIS_bdpm.txt"), un(d, "CIS_CIP_bdpm.txt")
     if fs and fp:
-        texte = lambda f: (lambda b: b.decode("utf-8") if est_utf8(b) else b.decode("cp1252"))(open(f, "rb").read())
         specialites = {}
-        for l in texte(fs).splitlines():
+        for l in lignes_bdpm(fs):
             c = l.split("\t")
             if len(c) >= 11:
-                specialites[c[0]] = {"specialite": c[1].strip(), "forme": c[2].strip(), "voies": c[3].strip(), "titulaire": c[10].strip()}
-        for l in texte(fp).splitlines():
+                specialites[c[0]] = {"specialite": c[1].strip(), "forme": c[2].strip(), "voies": c[3].strip(), "titulaire": c[10].strip(),
+                                     "surveillance_renforcee": oui_non(c[11]) if len(c) > 11 else None}
+        for l in lignes_bdpm(fp):
             c = l.split("\t")
             if len(c) < 9 or not re.fullmatch(r"\d{13}", c[6].strip()):
                 continue
             ligne = base.setdefault(c[6].strip(), {"cip13": c[6].strip()})
             ligne.update({"cip7": c[1].strip() or ligne.get("cip7"), "cis": c[0].strip(), "presentation": c[2].strip(),
                           "etat": c[3].strip(), "commercialise": c[4].strip(), "taux": c[8].strip() or None,
+                          "agrement_collectivites": oui_non(c[7]),
                           "prix": nombre(c[9]) if len(c) > 9 else None, **specialites.get(c[0].strip(), {})})
     if base:
         envoyer("ref_cip", "Présentations CIP (ATIH, BDPM de l'ANSM)", [fr, fp], list(base.values()))
 
 
+def oui_non(s):
+    s = (s or "").strip().lower()
+    return True if s == "oui" else False if s == "non" else None
+
+
 def texte_bdpm(f):
     b = open(f, "rb").read()
     return b.decode("utf-8") if est_utf8(b) else b.decode("cp1252")
+
+
+def lignes_bdpm(f):
+    """Lignes d'un fichier de la BDPM : coupées aux seuls retours à la ligne (certains textes des avis de la HAS
+    contiennent d'autres caractères que `splitlines` prendrait pour des fins de ligne)."""
+    return [l.rstrip("\r") for l in texte_bdpm(f).split("\n") if l.strip()]
 
 
 def generiques(d):
@@ -393,7 +441,7 @@ def generiques(d):
     if not f:
         return
     lignes = {}
-    for l in texte_bdpm(f).splitlines():
+    for l in lignes_bdpm(f):
         c = [x.strip() for x in l.split("	")]
         if len(c) >= 4 and c[0].isdigit() and c[2].isdigit() and c[3].isdigit():
             lignes[(int(c[0]), c[2])] = {"groupe": int(c[0]), "libelle": c[1], "cis": c[2], "type": int(c[3]),
@@ -409,7 +457,7 @@ def compositions(d):
     if not f:
         return
     lignes = []
-    for l in texte_bdpm(f).splitlines():
+    for l in lignes_bdpm(f):
         c = [x.strip() for x in l.split("	")]
         if len(c) >= 7 and c[0].isdigit() and c[2] and c[6] in ("SA", "FT"):
             lignes.append({"cis": c[0], "element": c[1] or None, "code_substance": c[2], "substance": c[3],
@@ -417,6 +465,75 @@ def compositions(d):
                            "liaison": int(c[7]) if len(c) > 7 and c[7].isdigit() else None})
     if lignes:
         envoyer("ref_composition", "Composition des spécialités (BDPM de l'ANSM)", [f], lignes)
+
+
+def cpd(d):
+    """Conditions de prescription et de délivrance : listes I et II, stupéfiants, réserve hospitalière, prescription
+    restreinte… plusieurs par spécialité (CIS)."""
+    f = un(d, "CIS_CPD_bdpm.txt")
+    if not f:
+        return
+    lignes = {}
+    for l in lignes_bdpm(f):
+        c = [x.strip() for x in l.split("\t")]
+        if len(c) >= 2 and c[0].isdigit() and c[1]:
+            lignes[(c[0], c[1])] = {"cis": c[0], "condition": c[1]}
+    if lignes:
+        envoyer("ref_cpd", "Conditions de prescription et de délivrance (BDPM de l'ANSM)", [f], list(lignes.values()))
+
+
+def disponibilite(d):
+    """Disponibilité publiée par l'ANSM : rupture (1), tension (2), arrêt de commercialisation (3), remise à
+    disposition (4) ; sans CIP 13, toutes les présentations de la spécialité."""
+    f = un(d, "CIS_CIP_Dispo_Spec.txt")
+    if not f:
+        return
+    lignes = []
+    for l in lignes_bdpm(f):
+        c = [x.strip() for x in l.split("\t")]
+        if len(c) >= 4 and c[0].isdigit() and c[2].isdigit():
+            lignes.append({"cis": c[0], "cip13": c[1] if re.fullmatch(r"\d{13}", c[1]) else None, "statut": int(c[2]), "libelle": c[3],
+                           "debut": date_iso(c[4]) if len(c) > 4 else None, "mise_a_jour": date_iso(c[5]) if len(c) > 5 else None,
+                           "remise_dispo": date_iso(c[6]) if len(c) > 6 else None, "lien": (c[7] if len(c) > 7 else "") or None})
+    if lignes:
+        envoyer("ref_disponibilite", "Disponibilité des médicaments : ruptures et tensions (BDPM de l'ANSM)", [f], lignes)
+
+
+def avis_has(d):
+    """Avis de la commission de la transparence de la HAS : SMR et ASMR de chaque spécialité, avec le lien vers l'avis."""
+    fs, fa, fl = un(d, "CIS_HAS_SMR_bdpm.txt"), un(d, "CIS_HAS_ASMR_bdpm.txt"), un(d, "HAS_LiensPageCT_bdpm.txt")
+    if not (fs or fa):
+        return
+    liens = {}
+    for l in lignes_bdpm(fl) if fl else []:
+        c = [x.strip() for x in l.split("\t")]
+        if len(c) >= 2 and c[1]:
+            liens[c[0]] = c[1]
+    lignes = []
+    for avis, f in (("SMR", fs), ("ASMR", fa)):
+        for l in lignes_bdpm(f) if f else []:
+            c = [x.strip() for x in l.split("\t")]
+            if len(c) >= 5 and c[0].isdigit():
+                lignes.append({"cis": c[0], "avis": avis, "dossier": c[1] or None, "motif": c[2] or None, "date_avis": date_iso(c[3]),
+                               "valeur": c[4] or None, "libelle": (c[5] if len(c) > 5 else "") or None, "lien": liens.get(c[1])})
+    if lignes:
+        envoyer("ref_avis_has", "Avis SMR et ASMR de la HAS (BDPM de l'ANSM)", [fs, fa], lignes)
+
+
+def mitm(d):
+    """Médicaments d'intérêt thérapeutique majeur publiés par l'ANSM."""
+    f = un(d, "CIS_MITM.txt")
+    if not f:
+        return
+    lignes = {}
+    for l in lignes_bdpm(f):
+        c = [x.strip() for x in l.split("\t")]
+        if len(c) >= 3 and c[0].isdigit():
+            lignes[c[0]] = {"cis": c[0], "code_atc": c[1] or None, "denomination": c[2] or None,
+                            "titulaire": (c[3] if len(c) > 3 else "") or None, "exploitant": (c[4] if len(c) > 4 else "") or None,
+                            "publie_le": date_iso(c[5]) if len(c) > 5 else None, "lien": (c[6] if len(c) > 6 else "") or None}
+    if lignes:
+        envoyer("ref_mitm", "Médicaments d'intérêt thérapeutique majeur (BDPM de l'ANSM)", [f], list(lignes.values()))
 
 
 # Libellés français des listes d'EUDAMED (API publique, /eudamed/reference?CODE=…&LANGUAGE=fr), relus à chaque import
@@ -506,6 +623,9 @@ def est_utf8(b):
         return False
 
 
+BDPM_ETAPES = ["cip", "generiques", "compositions", "cpd", "disponibilite", "avis_has", "mitm"]
+
+
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--api")]
     if "--api" in sys.argv:
@@ -517,10 +637,15 @@ if __name__ == "__main__":
     options = {a for a in args if a.startswith("--")}
     args = [a for a in args if not a.startswith("--")]
     dossier = args[0]
+    if seulement and "bdpm" in seulement:
+        seulement += BDPM_ETAPES
+    if "--telecharger" in options and (not seulement or "bdpm" in seulement):
+        os.makedirs(dossier, exist_ok=True)
+        telecharger_bdpm(dossier)
     if "--telecharger" in options and (not seulement or "eudamed" in seulement):
         os.makedirs(dossier, exist_ok=True)
         telecharger_eudamed(dossier)
     print("Import des référentiels officiels depuis", dossier)
-    for etape in (atc, lpp, ucd, cip, generiques, compositions, eudamed):
+    for etape in (atc, lpp, ucd, cip, generiques, compositions, cpd, disponibilite, avis_has, mitm, eudamed):
         if not seulement or etape.__name__ in seulement:
             etape(dossier, forcer=True) if etape is eudamed and "--forcer" in options else etape(dossier)
