@@ -94,6 +94,7 @@ async function pageAchats() {
       <label class="filtre ac-court" title="Période sur laquelle se calcule la consommation moyenne par jour"><span>Consommation sur</span><select id="ac-periode">${["", "30", "60", "90", "180", "365"].map((j) => `<option value="${j}" ${String(a.periode) === j ? "selected" : ""}>${j ? `${j} jours` : "réglage général"}</option>`).join("")}</select></label>
       <label class="filtre"><span>Rechercher</span><input type="search" id="ac-q" value="${esc(a.q)}" placeholder="Nom, code, CIP, référence…" autocomplete="off"></label>
     </div>
+    ${fixe ? "" : `<p class="discret ac-aide">Quantité proposée = consommation par jour × (jours à couvrir + sécurité + livraison) − stock − déjà commandé, arrondie à la boîte, dès que le stock ne tient plus sécurité + livraison.</p>`}
     <div id="message"></div>
     <div id="ac-liste"></div>
     <div class="ac-panier" id="ac-panier" hidden></div>`;
@@ -276,8 +277,6 @@ async function chargerAchats(proposer = false) {
       $(".ac-cond", tr).innerHTML = conditionnementAchat(l);
       const couv = $(".badge.couv", tr);
       if (couv) couv.outerHTML = pastilleCouverture(l);
-      const vise = $("[title^='Commande pour']", tr);
-      if (vise) vise.outerHTML = viseAchat(l);
       prix.value = prixSaisie(prixAchat(l.id, l.offre), l.offre.contenance);
       retenir(!!(x && x.auto));
     });
@@ -285,15 +284,38 @@ async function chargerAchats(proposer = false) {
   dessinerPanier();
 }
 
+/** Objectif d'une commande d'après la consommation, avec ce fournisseur : délai de livraison, jours à couvrir (et d'où
+ *  ils viennent), sécurité. */
+function objectifAchat(l, o) {
+  const a = etat.achats; o = o || {};
+  const delai = Number(o.delai) || 0, secu = Number(l.securite) || 0;
+  const couv = Number(a.jours) || Number(l.couverture_article) || Number(o.couverture) || Number((a.regle || {}).couverture_generale) || 30;
+  const source = a.jours ? "tapés en haut de l'écran" : l.couverture_article ? "réglés pour cet article dans ce magasin" : o.couverture ? "réglés pour ce fournisseur" : "réglage général";
+  return { delai, couv, secu, source, total: delai + couv + secu, sansDelai: !o.delai };
+}
+
+/** Détail de l'objectif, en clair (pour le survol). */
+const objectifTexte = (l, o) => {
+  const b = objectifAchat(l, o);
+  return `De quoi tenir ${b.total} jours : ${b.couv} jours de consommation (${b.source}) + ${b.secu} jours de sécurité + ${b.delai} jour${b.delai > 1 ? "s" : ""} de livraison${b.sansDelai ? " (aucun délai de livraison connu)" : ""}.`;
+};
+
 /** Besoin d'un article (unités de stock) avec ce fournisseur : les seuils ne dépendent pas de lui ; d'après la
  *  consommation, son délai et ses jours à couvrir comptent (même calcul que le serveur, `GET /api/achats`). */
 function besoinPour(l, o) {
   if (l.methode === "seuils" || !o) return Number(l.besoin);
   const cj = Number(l.conso_jour), dispo = Number(l.stock) + Number(l.en_commande);
   if (!(cj > 0)) return 0;
-  const a = etat.achats, delai = Number(o.delai) || 0, secu = Number(l.securite) || 0;
-  const couv = Number(a.jours) || Number(l.couverture_article) || Number(o.couverture) || Number((a.regle || {}).couverture_generale) || 30;
-  return dispo <= cj * (delai + secu) ? Math.max(cj * (delai + couv + secu) - dispo, 0) : 0;
+  const b = objectifAchat(l, o);
+  return dispo <= cj * (b.delai + b.secu) ? Math.max(cj * b.total - dispo, 0) : 0;
+}
+
+/** Sous la quantité saisie : combien de jours le stock tiendra avec elle (et ce qui est déjà commandé). */
+function tenirAchat(l, x) {
+  const cj = Number(l.conso_jour);
+  if (!x || !(cj > 0)) return "";
+  const jours = Math.floor((Number(l.stock) + Number(l.en_commande) + x.nombre * Number(x.offre.contenance)) / cj + 1e-9);
+  return `<div class="ac-tenir" title="${esc(l.methode === "seuils" ? "Article commandé d'après ses seuils (point de commande, maxi)." : objectifTexte(l, x.offre))}">pour tenir ${jours >= 365 ? "plus d'un an" : pluriel(jours, "jour")}</div>`;
 }
 
 /** Besoin arrondi au conditionnement supérieur. */
@@ -301,14 +323,18 @@ const nombrePropose = (l) => Math.ceil(besoinPour(l, l.offre) / Number(l.offre.c
 
 const ROUGE_ANSM = (d) => !!d && [1, 3].includes(Number(d.statut));
 
-/** Jours que couvre le stock (avec ce qui est commandé), en pastille : rouge sous le délai de livraison, orange sous
- *  délai + sécurité. */
+/** Combien de jours tient le stock (avec ce qui est commandé), en pastille : rouge s'il ne tient pas le délai de
+ *  livraison, orange s'il est à commander (il ne tient plus délai + sécurité, ou il est sous son point de commande),
+ *  vert sinon. */
 function pastilleCouverture(l) {
-  if (l.couverture === null || l.couverture === undefined) return Number(l.stock) > 0 ? `<span class="badge petit gris" title="Aucune consommation sur la période">pas de conso.</span>` : "";
-  const j = Number(l.couverture), o = l.offre || {}, delai = Number(o.delai) || 0;
-  const classe = j < delai || j < 1 ? "alerte" : j < delai + Number(l.securite) ? "attention" : "ok";
-  const texte = j >= 365 ? "plus d'un an" : `${nf.format(Math.floor(j))} j`;
-  return `<span class="badge petit couv ${classe}" title="Le stock et ce qui est commandé couvrent ${nf.format(j)} jours de consommation (délai de livraison ${delai} j, sécurité ${l.securite} j)">${texte}</span>`;
+  if (l.couverture === null || l.couverture === undefined) return Number(l.stock) > 0 ? `<span class="badge petit gris" title="Aucune sortie sur la période : on ne sait pas combien de temps il tient">pas de conso.</span>` : "";
+  const j = Number(l.couverture), b = objectifAchat(l, l.offre), cj = Number(l.conso_jour);
+  const aCommander = l.methode === "seuils" ? Number(l.besoin) > 0 : j <= b.delai + b.secu;
+  const classe = j < b.delai || j < 1 ? "alerte" : aCommander ? "attention" : "ok";
+  const texte = j >= 365 ? "tient plus d'un an" : `tient ${pluriel(Math.floor(j), "jour")}`;
+  const titre = `Au rythme de ${nf.format(cj)} ${esc(nomForme({}, cj, l.unite))} par jour, le stock${Number(l.en_commande) ? " et ce qui est déjà commandé" : ""} tient ${nf.format(Math.floor(j))} jours.`
+    + (l.methode === "seuils" ? " Article commandé d'après ses seuils." : ` À commander dès qu'il ne tient plus ${b.delai} jour${b.delai > 1 ? "s" : ""} de livraison + ${b.secu} jours de sécurité.`);
+  return `<span class="badge petit couv ${classe}" title="${esc(titre)}">${texte}</span>`;
 }
 
 /** Une commande en préparation garde son genre : stupéfiants à part du reste, si c'est le réglage. */
@@ -329,14 +355,6 @@ function conditionnementAchat(l) {
     ? `<span class="ac-boite" title="Conditionnement commandé : la quantité et le prix sont comptés en ${esc(o.formes || "conditionnements")}"><span class="fa-niv">N${o.niveau}</span>${esc(o.conditionnement)}</span>`
     : `<span class="ac-boite ac-unite" title="Vendu à l'unité de stock">à l'unité (${esc(l.unite)})</span>`;
   return `${cond}${o.reference ? ` <span class="discret">réf. ${esc(o.reference)}</span>` : ""}${o.disponibilite ? `<div>${badgeDisponibilite(o.disponibilite)}</div>` : ""}`;
-}
-
-/** Ce que vise la commande d'après la consommation : délai, jours à couvrir et sécurité, avec le fournisseur retenu. */
-function viseAchat(l) {
-  const a = etat.achats, o = l.offre || {}, delai = Number(o.delai) || 0;
-  const couv = Number(a.jours) || Number(l.couverture_article) || Number(o.couverture) || Number((a.regle || {}).couverture_generale) || 30;
-  const d = a.jours ? "imposés à l'écran" : l.couverture_article ? "de l'article dans ce magasin" : o.couverture ? "du fournisseur" : "du réglage général";
-  return `<span title="Commande pour ${delai} j de délai de livraison + ${couv} j à couvrir (${d}) + ${l.securite} j de sécurité">vise ${nf.format(delai + couv + Number(l.securite))} j</span>`;
 }
 
 /** Disponibilité ANSM d'un article : la pastille de la fiche, et combien de ses produits sont touchés. */
@@ -384,7 +402,7 @@ function ligneAchat(l) {
   const seuils = l.methode === "seuils"
     ? [l.point !== null ? `commander à ${nf.format(Number(l.point))}` : l.mini !== null ? `mini ${nf.format(Number(l.mini))}` : "",
       l.maxi !== null ? `maxi ${nf.format(Number(l.maxi))}` : ""].filter(Boolean).join(" · ")
-    : Number(l.conso_jour) > 0 ? viseAchat(l) : "";
+    : "";
   const deja = a.commande && a.commande.lignes.find((c) => c.article_id === l.id);
   const offres = a.commande ? l.offres.filter((o) => o.fournisseur_id === a.commande.fournisseur_id) : l.offres;
   return `<tr data-id="${l.id}">
@@ -396,11 +414,19 @@ function ligneAchat(l) {
       ? `<div class="discret" title="${nf.format(Number(l.sorties))} ${esc(l.unite)} consommés en ${l.jours_conso} jours (sorties et transferts, moins les retours de service)">${nf.format(Number(l.conso_jour))} / jour</div>` : ""}</td>
     ${l.offre ? `<td>${offres.length > 1 ? `<select title="Fournisseurs et leurs prix">${choixFournisseurAchat(l, offres)}</select>` : esc(l.offre.fournisseur)}
       <div class="ac-cond">${conditionnementAchat(l)}</div></td>
-    <td class="num"><span class="ac-saisie"><input type="text" class="ac-qte" inputmode="decimal" value="${x ? String(x.nombre).replace(".", ",") : ""}" aria-label="Quantité à commander de ${esc(l.designation)}"><span class="ac-forme">${esc(formeAchat(l, x ? x.nombre : 2))}</span></span><div class="soit">${unitesAchat(x)}</div></td>
+    <td class="num"><span class="ac-saisie"><input type="text" class="ac-qte" inputmode="decimal" value="${x ? String(x.nombre).replace(".", ",") : ""}" aria-label="Quantité à commander de ${esc(l.designation)}"><span class="ac-forme">${esc(formeAchat(l, x ? x.nombre : 2))}</span></span><div class="soit">${unitesAchat(x)}</div><div class="ac-tenir-zone">${tenirAchat(l, x)}</div></td>
     <td class="num"><span class="ac-saisie"><input type="text" class="ac-prix" inputmode="decimal" value="${prixSaisie(prixAchat(l.id, l.offre), l.offre.contenance)}" placeholder="inconnu" aria-label="Prix HT de ${esc(l.designation)}"><span class="ac-forme">/ ${esc(formeAchat(l, 1))}</span></span>
       <div class="ac-ecart">${ecartAchat(l)}</div></td>
     <td class="num ac-montant">${x ? euros(montantAchat(x)) : ""}</td>`
-    : `<td colspan="4"><span class="discret">Aucun fournisseur.</span> <a href="#article/${l.id}?section=fournisseurs-et-prix">Ajouter un prix</a></td>`}</tr>`;
+    : `<td colspan="4"><span class="discret">Aucun fournisseur.</span> <a href="#article/${l.id}?section=fournisseurs-et-prix">Ajouter un prix</a>${sansFournisseur(l)}</td>`}</tr>`;
+}
+
+/** Article sans fournisseur : ce qu'il faudrait commander quand même. */
+function sansFournisseur(l) {
+  const n = Math.ceil(besoinPour(l, {}) - 1e-9);
+  if (!(n > 0)) return "";
+  const pour = l.methode === "seuils" ? "pour revenir à son maxi" : `pour tenir ${pluriel(objectifAchat(l, {}).total, "jour")}`;
+  return ` <span class="ac-manque" title="${esc(l.methode === "seuils" ? "D'après ses seuils (point de commande, maxi)." : objectifTexte(l, {}))}">· il en faudrait ${esc(enUnites(n, l.unite))} ${pour}</span>`;
 }
 
 function ecartAchat(l) {
@@ -414,6 +440,8 @@ const unitesAchat = (x) => (x ? `= ${esc(enUnites(x.nombre * x.offre.contenance,
 function majMontantAchat(tr, l) {
   const x = etat.achats.panier.get(l.id);
   $(".soit", tr).innerHTML = unitesAchat(x);
+  const tenir = $(".ac-tenir-zone", tr);
+  if (tenir) tenir.innerHTML = tenirAchat(l, x);
   const [fq, fp] = $$(".ac-forme", tr);
   if (fq) { fq.textContent = formeAchat(l, x ? x.nombre : 2); fp.textContent = `/ ${formeAchat(l, 1)}`; }
   $(".ac-montant", tr).textContent = x ? euros(montantAchat(x)) : "";

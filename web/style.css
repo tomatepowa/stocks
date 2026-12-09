@@ -776,6 +776,9 @@ table.registre td.ecart { color: var(--alerte); font-weight: 700; }
 .ac-tete .filtre.ac-court { flex: 0 0 auto; min-width: 0; }
 .ac-tete #ac-jours { width: 72px; text-align: right; }
 .badge.couv { font-variant-numeric: tabular-nums; }
+.ac-aide { margin: 2px 0 6px; font-size: 12px; }
+.ac-tenir { font-size: 11.5px; color: var(--fg-doux); }
+.ac-manque { font-size: 12.5px; color: #8a5300; }
 .ac-tete .ac-vue { flex: 0 0 auto; }
 .ac-lignes tbody tr { cursor: default; }
 .ac-lignes td { vertical-align: middle; }
