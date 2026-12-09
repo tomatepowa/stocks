@@ -152,6 +152,7 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ REC06 Un lot = une péremption ; le même lot chez un autre fabricant se distingue par son GTIN.
 - ✅ REC07 Article réfrigéré reçu hors du frigo : accepté ; alerte de conservation selon l'emplacement d'arrivée, frigo proposé à la réception (vérifiés dans le code de l'écran, `tests/front.py`).
 - ✅ REC08 Une réception ne se modifie pas ; un retour ne dépasse pas ce qui a été reçu.
+- ✅ REC09 Lots déjà connus proposés à la réception (lot et péremption repris d'un clic) : en stock dans le magasin d'abord, puis livrés par ce fournisseur, puis les derniers reçus ; périmés écartés.
 
 ## Bons : BON
 

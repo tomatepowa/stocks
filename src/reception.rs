@@ -2,9 +2,10 @@
 //! dans un magasin par défaut ou, ligne par ligne, dans un autre (frigo, économat…). Toutes les lignes passent ensemble ou aucune (une seule transaction) :
 //! un colis n'est jamais à moitié saisi.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::Json;
@@ -191,4 +192,42 @@ pub async fn preparer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
     crees[0]["_bon"] = bon.into();
     tx.commit().await?;
     Ok(json_brut(Value::Array(crees).to_string(), StatusCode::CREATED))
+}
+
+/// `GET /api/reception/lots?article_id=…[&magasin_id=…][&fournisseur_id=…]` : lots déjà connus de l'article, pour ne pas
+/// retaper lot et péremption à chaque colis. Les périmés sont écartés. En tête, ceux encore en stock dans le magasin
+/// d'arrivée, puis ceux déjà livrés par ce fournisseur, puis les derniers reçus.
+pub async fn lots_connus(
+    State(etat): State<Arc<Etat>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Response, Erreur> {
+    let entier = |cle: &str| params.get(cle).and_then(|v| v.trim().parse::<i64>().ok());
+    let (Some(article), magasin, fournisseur) = (entier("article_id"), entier("magasin_id"), entier("fournisseur_id")) else {
+        return Err(Erreur(StatusCode::BAD_REQUEST, "Article manquant.".into()));
+    };
+    let c = etat.pool.get().await?;
+    let json: String = c
+        .query_one(
+            "with l as (
+                select l.lot, l.peremption, l.gtin, r.code as produit,
+                       coalesce((select sum(s.quantite) from stock s where s.article_id = l.article_id and s.lot = l.lot
+                                   and s.magasin_id = $2), 0) as ici,
+                       coalesce((select sum(s.quantite) from stock s where s.article_id = l.article_id and s.lot = l.lot
+                                   and s.magasin_id is distinct from $2), 0) as ailleurs,
+                       (select max(m.le) from mouvement m where m.type = 'reception' and m.article_id = l.article_id
+                          and m.lot = l.lot) as recu_le,
+                       exists (select 1 from mouvement m where m.type = 'reception' and m.article_id = l.article_id
+                          and m.lot = l.lot and m.fournisseur_id = $3) as du_fournisseur
+                  from lot l
+                  left join reference r on r.id = l.reference_id
+                 where l.article_id = $1 and (l.peremption is null or l.peremption >= current_date))
+             select coalesce(json_agg(json_build_object('lot', lot, 'peremption', peremption, 'gtin', gtin, 'produit', produit,
+                        'ici', ici, 'ailleurs', ailleurs, 'recu_le', recu_le::date, 'du_fournisseur', du_fournisseur)
+                    order by ici > 0 desc, du_fournisseur desc, recu_le desc nulls last, peremption desc nulls last), '[]')::text
+               from (select * from l order by ici > 0 desc, du_fournisseur desc, recu_le desc nulls last limit 30) l",
+            &[&article, &magasin, &fournisseur],
+        )
+        .await?
+        .get(0);
+    Ok(json_brut(json, StatusCode::OK))
 }

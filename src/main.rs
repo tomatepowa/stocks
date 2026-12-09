@@ -140,6 +140,7 @@ async fn main() -> Result<()> {
         .route("/api/article/{id}/sources", get(referentiels::sources))
         .route("/api/article/{id}/reprendre", post(referentiels::reprendre))
         .route("/api/reception", post(reception::recevoir))
+        .route("/api/reception/lots", get(reception::lots_connus))
         .route("/api/bon", post(reception::preparer))
         .route("/api/tarifs", get(tarifs::lister).post(tarifs::appliquer))
         .route("/api/achats", get(commandes::a_commander))

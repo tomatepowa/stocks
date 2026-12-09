@@ -347,7 +347,7 @@ async function ajouterLigneReception(form, init = {}) {
       : `${await comboHtml("article_id", "article", init.article, { placeholder: "Article…" })}<button type="button" class="petit rc-lier" title="Sinon la commande restera à livrer" hidden></button>`}</td>
     <td class="rc-qte"><input type="number" name="quantite" placeholder="Qté" min="0" step="any" value="${esc(init.quantite ?? "")}">
       <select name="unite" title="Unité de la quantité et du prix"><option value="stock">unité</option></select><div class="soit"></div></td>
-    <td><input type="text" name="lot" placeholder="Lot" value="${esc(init.lot || "")}"><datalist></datalist></td>
+    <td class="rc-lot-case"><input type="text" name="lot" placeholder="Lot" autocomplete="off" value="${esc(init.lot || "")}"><div class="combo-liste rc-lots" hidden></div></td>
     <td><input type="date" name="peremption" title="Péremption" value="${esc(init.peremption || "")}"></td>
     <td><input type="text" name="numero_serie" placeholder="N° de série" value="${esc(init.serie || "")}"></td>
     <td class="rc-prix"><span class="rc-saisie"><input type="number" name="prix" min="0" step="any" placeholder="Prix HT €"><span class="rc-par"></span></span><div class="rc-delta"></div></td>
@@ -393,6 +393,7 @@ async function ajouterLigneReception(form, init = {}) {
   });
   // Lot connu de l'article : sa péremption est reprise.
   const lot = $("[name=lot]", tr), per = $("[name=peremption]", tr);
+  listeLotsConnus(form, tr);
   lot.addEventListener("input", () => {
     const memes = (tr._lots || []).filter((l) => l.lot === lot.value.trim());
     const l = memes.length === 1 ? memes[0] : null;
@@ -486,6 +487,60 @@ async function placerLigneReception(form, tr) {
   return choix;
 }
 
+/** Liste des lots déjà connus de l'article (`tr._lots`, de `/api/reception/lots`), ouverte sous la case du lot :
+ *  en stock dans le magasin d'abord, puis livrés par ce fournisseur, puis les derniers reçus. Un clic (ou Entrée)
+ *  reprend lot et péremption ; ce qu'on tape filtre la liste, un lot nouveau se tape simplement. */
+function listeLotsConnus(form, tr) {
+  const lot = $("[name=lot]", tr), liste = $(".rc-lots", tr);
+  let actif = -1, visibles = [];
+  const jour = (d) => afficher({ genre: "date" }, d);
+  const fermer = () => { liste.hidden = true; actif = -1; };
+  const choisir = (l) => {
+    lot.value = l.lot;
+    const per = $("[name=peremption]", tr);
+    if (l.peremption) per.value = l.peremption;
+    fermer();
+    lot.dispatchEvent(new Event("input"));
+    form.dispatchEvent(new Event("input"));
+    (per.readOnly ? $("[name=numero_serie]", tr) : per).focus();
+  };
+  const dessiner = () => {
+    const t = lot.value.trim().toLowerCase(), us = tr.dataset.us || "";
+    visibles = (tr._lots || []).filter((l) => !t || l.lot.toLowerCase().includes(t));
+    if (!visibles.length || (visibles.length === 1 && visibles[0].lot === lot.value.trim())) { fermer(); return; }
+    actif = Math.min(actif, visibles.length - 1);
+    const groupe = (l) => Number(l.ici) > 0 ? "En stock dans ce magasin" : l.du_fournisseur ? "Déjà livrés par ce fournisseur" : "Déjà reçus";
+    let avant = "";
+    liste.innerHTML = visibles.map((l, i) => {
+      const g = groupe(l), titre = g !== avant ? `<div class="combo-groupe">${g}</div>` : "";
+      avant = g;
+      const infos = [l.peremption && `<span class="${classePeremption(l.peremption)}">périme le ${jour(l.peremption)}</span>`,
+        Number(l.ici) > 0 && `<b>${esc(enUnites(Number(l.ici), us))} ici</b>`,
+        Number(l.ailleurs) > 0 && `${esc(enUnites(Number(l.ailleurs), us))} ailleurs`,
+        l.recu_le && `reçu le ${jour(l.recu_le)}`, l.produit && codeHtml(l.produit)].filter(Boolean).join(" · ");
+      return `${titre}<div class="combo-option${i === actif ? " active" : ""}" data-i="${i}"><b>${esc(l.lot)}</b> <span class="discret">${infos}</span></div>`;
+    }).join("");
+    liste.hidden = false;
+  };
+  let quitte;
+  lot.addEventListener("focus", () => { clearTimeout(quitte); dessiner(); });
+  lot.addEventListener("input", () => { actif = -1; dessiner(); });
+  lot.addEventListener("blur", () => { quitte = setTimeout(fermer, 150); });
+  lot.addEventListener("keydown", (ev) => {
+    if (liste.hidden) { if (ev.key === "ArrowDown") { dessiner(); ev.preventDefault(); } return; }
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      actif = (actif + (ev.key === "ArrowDown" ? 1 : -1) + visibles.length) % visibles.length;
+      dessiner();
+    } else if (ev.key === "Enter" && actif >= 0) { ev.preventDefault(); choisir(visibles[actif]); }
+    else if (ev.key === "Escape") fermer();
+  });
+  liste.addEventListener("mousedown", (ev) => {
+    const o = ev.target.closest(".combo-option");
+    if (o) { ev.preventDefault(); choisir(visibles[Number(o.dataset.i)]); }
+  });
+}
+
 /** Article choisi : unités, lots connus, prix du fournisseur, magasin d'arrivée et emplacement habituel.
  *  `magasinFixe` : le magasin vient d'être choisi à la main, il n'est pas recalculé. */
 async function preparerLigneReception(form, tr, uniteVoulue, magasinFixe = false) {
@@ -498,7 +553,8 @@ async function preparerLigneReception(form, tr, uniteVoulue, magasinFixe = false
   const etab = magasin ? (await api(`/api/e/magasin/${magasin}`)).etablissement_id : null;
   // Conditionnements des produits de l'article.
   const fournisseur = form.elements.fournisseur_id.value;
-  const [a, lots, conds, tarifs, formes] = await Promise.all([articleDuSite(article, etab), api(`/api/e/lot?article_id=${article}&limit=500`),
+  const [a, lots, conds, tarifs, formes] = await Promise.all([articleDuSite(article, etab),
+    api(`/api/reception/lots?article_id=${article}${magasin ? `&magasin_id=${magasin}` : ""}${fournisseur ? `&fournisseur_id=${fournisseur}` : ""}`),
     api(`/api/e/conditionnement?article_id=${article}&limit=50`),
     api(`/api/e/article_fournisseur?article_id=${article}&actif=true&limit=50${fournisseur ? `&fournisseur_id=${fournisseur}` : "&rang=1"}`), formesConditionnement()]);
   // Prix : celui du fournisseur du colis, sinon du fournisseur principal (qui devient celui du colis).
@@ -518,10 +574,7 @@ async function preparerLigneReception(form, tr, uniteVoulue, magasinFixe = false
   tr.dataset.us = us;
   unite.title = unite.value === "stock" ? `Quantité et prix en ${us}` : `Quantité et prix par ${unite.selectedOptions[0].text}`;
   tr._lots = lots;
-  const dl = $("datalist", tr);
-  dl.id = dl.id || `rc-lots-${Math.random().toString(36).slice(2)}`;
-  $("[name=lot]", tr).setAttribute("list", dl.id);
-  dl.innerHTML = lots.map((l) => `<option value="${esc(l.lot)}">${l.peremption ? `périme le ${afficher({ genre: "date" }, l.peremption)}` : ""}</option>`).join("");
+  $("[name=lot]", tr).placeholder = lots.length ? `Lot (${lots.length} connu${lots.length > 1 ? "s" : ""})` : "Lot";
   $("[name=lot]", tr).dispatchEvent(new Event("input"));
 
   if (t && !fournisseur) {
