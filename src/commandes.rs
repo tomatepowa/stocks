@@ -154,6 +154,7 @@ pub async fn a_commander(
                     'lot', tracabilite_effective(l.id, $2, 'lot_entree'),
                     'serie', tracabilite_effective(l.id, $2, 'serie_entree'),
                     'peremption', tracabilite_effective(l.id, $2, 'peremption_entree'),
+                    'lot_ou_serie', (select n.tracabilite_minimale = 'lot_ou_serie' from article a join nature n on n.code = a.nature where a.id = l.id),
                     'offres', (select coalesce(json_agg(json_build_object(
                             'fournisseur_id', o.fournisseur_id, 'fournisseur', f.raison_sociale,
                             'minimum', f.minimum_commande, 'franco', f.franco_port,
@@ -354,7 +355,8 @@ const COMMANDE_JSON: &str = "json_build_object(
             'valeur_recue', (select sum(v.quantite * v.prix_unitaire) / sum(v.quantite) from mouvement v where v.commande_ligne_id = l.id and v.type = 'reception'),
             'lot', tracabilite_effective(a.id, c.etablissement_id, 'lot_entree'),
             'serie', tracabilite_effective(a.id, c.etablissement_id, 'serie_entree'),
-            'peremption', tracabilite_effective(a.id, c.etablissement_id, 'peremption_entree'))
+            'peremption', tracabilite_effective(a.id, c.etablissement_id, 'peremption_entree'),
+            'lot_ou_serie', (select n.tracabilite_minimale = 'lot_ou_serie' from nature n where n.code = a.nature))
             order by a.designation, l.id), '[]')
         from commande_ligne l join article a on a.id = l.article_id
         left join conditionnement k on k.id = l.conditionnement_id

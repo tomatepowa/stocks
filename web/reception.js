@@ -302,6 +302,9 @@ function suivreAttendus(form) {
       const el = $(`[name=${col}]`, tr);
       el.classList.toggle("rc-manque", q > 0 && suivi[champ] === "obligatoire" && !el.value);
     }
+    // Type « lot ou série » (DMI) : l'un des deux au moins.
+    const lot = $("[name=lot]", tr), serie = $("[name=numero_serie]", tr);
+    if (q > 0 && suivi.lot_ou_serie && !lot.value && !serie.value) for (const el of [lot, serie]) el.classList.add("rc-manque");
     if (!l) continue;
     const coef = uniteLigne(tr), solde = form._solder.has(l.id), compte = compteLigne(form, l.id), reste = Number(l.reste);
     const suite = vues.has(l.id);

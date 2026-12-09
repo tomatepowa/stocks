@@ -835,7 +835,7 @@ pub static ENTITES: &[Entite] = &[
             c("circuit", "Circuit", Choix(&[("pharmacie", "Pharmacie (reçu en PUI)"), ("economat", "Économat (reçu à l'économat)")])).req().l().badge("*").aide("Où ce type se reçoit d'un fournisseur ; ne change plus quand il a du stock."),
             c("champs_medicament", "Champs médicament", Booleen).l().s("Champs et règles").badge("Médicament").aide("DCI, dosage, forme, ATC, livret, listes I/II/stupéfiants, à risque, dérivé du sang…"),
             c("champs_dm", "Champs dispositif médical", Booleen).l().s("Champs et règles").badge("DM").aide("Classe du DM, stérile, usage unique, code LPP."),
-            c("tracabilite_minimale", "Traçabilité minimale", Choix(&[("aucune", "Aucune"), ("lot_ou_serie", "Lot ou n° de série obligatoire de bout en bout")])).req().l().s("Champs et règles").aide("Imposée à tous les articles du type (ex. : DMI)."),
+            c("tracabilite_minimale", "Traçabilité minimale", Choix(&[("aucune", "Aucune"), ("lot_ou_serie", "Lot ou n° de série obligatoire de bout en bout")])).req().l().s("Champs et règles").aide("Imposée à tous les articles du type (ex. : DMI) : à chaque ligne, à l'entrée et à la sortie, un n° de lot ou de série au moins."),
             c("sortie_nominative", "Sortie vers une UF", Choix(&[("facultative", "Séjour facultatif"), ("obligatoire", "Nominative : séjour ou IPP obligatoire")])).req().l().s("Champs et règles"),
             c("lot_entree", "Lot à l'entrée", Choix(TRAC)).req().s("Traçabilité proposée aux nouveaux articles"),
             c("lot_sortie", "Lot à la sortie", Choix(TRAC)).req().s("Traçabilité proposée aux nouveaux articles"),

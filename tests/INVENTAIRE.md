@@ -174,6 +174,7 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ LOT01 Rappel de lot : stock restant et sorties par UF.
 - ✅ LOT02 Lot qui périme dans 3 mois : signalé dans la vue du stock.
 - ✅ LOT03 DMI suivi de bout en bout : réception (lot et série), sortie nominative, rappel.
+- ✅ LOT04 DMI en lot ou en série : l'un des deux au moins à chaque ligne, entrée et sortie ; « sans objet » des deux refusé.
 
 ## Stupéfiants : STU
 
