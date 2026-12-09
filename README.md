@@ -18,10 +18,10 @@ se voit au simple rechargement de la page. Base accessible sur le port 5433 de c
 
 Sans conteneur pour le serveur : `docker compose stop serveur`, puis `cargo run`.
 
-Groupe de test complet (base vide, serveur lancé) : `python -I outils/groupe_test.py --scenario=1` ou `--scenario=2`. Tous les noms sont fictifs, et aucun code officiel n'est renseigné.
+Groupe de test complet (base vide, serveur lancé) : `python -I outils/groupe_test.py`, avec un an d'achats et de consommations fictifs. Tous les noms sont fictifs, et aucun code officiel n'est renseigné.
 
-- **Scénario 1** : 4 établissements (2 MCO, 1 SMR, 1 HAD), chacun avec sa PUI.
-- **Scénario 2** : une PUI centrale pour 3 MCO, avec des dépôts sur chaque site ; 3 petits SMR et une HAD, chacun avec sa PUI.
+- **Organisation** : la Clinique des Pins (MCO) et sa PUI ; une PUI centrale pour les cliniques du Nord et du Sud (MCO, dépôt au Sud) ; un SMR et une HAD, chacun avec sa PUI.
+- **Historique** : un an de commandes aux fournisseurs, de réceptions et de sorties vers les UF (`outils/historique_test.sql`) ; les commandes des derniers jours restent attendues. `--sans-historique` pour s'en passer.
 
 ## Contenu
 

@@ -1,5 +1,6 @@
-"""Seuils d'essai (stock mini, maxi, point de commande) d'une partie des articles, pour essayer la préparation
-des commandes. Chaque article va dans un magasin qui peut le recevoir. Lancé aussi par groupe_test.py.
+"""Articles suivis dans les magasins, pour essayer le réapprovisionnement : une partie avec des seuils d'essai (stock
+mini, maxi, point de commande), une autre sans seuils (besoin calculé d'après la consommation). Chaque article va dans
+un magasin qui peut le recevoir. Lancé aussi par groupe_test.py, avant l'historique d'un an.
 
 Usage : python -I -X utf8 outils/seuils_test.py [http://127.0.0.1:8090]
 """
@@ -20,13 +21,16 @@ def appeler(base, chemin, corps=None):
 
 
 def charger(base):
-    """Crée les seuils manquants ; rend leur nombre."""
+    """Crée les articles suivis manquants ; rend leur nombre."""
     n = 0
     for etab in appeler(base, "/e/etablissement?actif=true"):
         # Quelques articles par type de produit, répartis dans toute la liste.
         for nature, (mini, point, maxi) in SEUILS.items():
             articles = appeler(base, f"/e/article?actif=true&nature={nature}&_utilisable_par={etab['id']}")
-            for a in articles[::max(1, len(articles) // PAR_NATURE)][:PAR_NATURE]:
+            pas = max(1, len(articles) // (2 * PAR_NATURE))
+            # Un article sur deux de la sélection a des seuils ; l'autre se réapprovisionne d'après sa consommation (pas les DMI).
+            choisis = [(a, i % 2 == 0) for i, a in enumerate(articles[::pas][:2 * PAR_NATURE]) if i % 2 == 0 or nature != "dmi"]
+            for a, avec_seuils in choisis:
                 magasins = appeler(base, f"/e/magasin?_reception={a['id']}&etablissement_id={etab['id']}")
                 if not magasins:
                     continue
@@ -35,8 +39,9 @@ def charger(base):
                 voulu = "dmi" if nature == "dmi" else "frigo" if a["conservation"] in ("refrigere", "congele") else None
                 empl = next((x["id"] for x in emps if voulu and x["type"] == voulu), None)
                 try:
-                    appeler(base, "/e/article_magasin", {"magasin_id": magasins[0]["id"], "article_id": a["id"], "emplacement_principal_id": empl,
-                                                         "stock_mini": mini, "point_commande": point, "stock_maxi": maxi})
+                    seuils = {"stock_mini": mini, "point_commande": point, "stock_maxi": maxi} if avec_seuils else {}
+                    appeler(base, "/e/article_magasin", {"magasin_id": magasins[0]["id"], "article_id": a["id"],
+                                                         "emplacement_principal_id": empl, **seuils})
                     n += 1
                 except urllib.error.HTTPError as e:
                     if e.code != 409:  # déjà réglé
@@ -46,4 +51,4 @@ def charger(base):
 
 if __name__ == "__main__":
     base = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8090").rstrip("/") + "/api"
-    print(f"{charger(base)} seuils créés")
+    print(f"{charger(base)} articles suivis dans les magasins")

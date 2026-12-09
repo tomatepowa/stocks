@@ -15,7 +15,7 @@ référentiels officiels dans [README.md](README.md).
   la reconstruire, redémarrer. Les données ne servent qu'à tester et peuvent être supprimées à tout moment.
 - Pour repartir de zéro : `python -I -X utf8 tests/base.py` (base effacée, migrations rejouées, extrait des référentiels
   officiels, socle du groupe d'essai, chaque cas d'usage ; voir `tests/README.md`). Les référentiels complets s'importent à part
-  (`outils/import_officiel.py`) ; `outils/groupe_test.py --scenario=1` (ou `=2`) charge un groupe plus volumineux.
+  (`outils/import_officiel.py`) ; `outils/groupe_test.py` charge un groupe plus volumineux, avec un an d'achats et de consommations.
 - Dépôt : `tomatepowa/stocks` (GitHub, public), branche `main`. Rester dans `C:\Users\DELL\stocks`
   (pas le dossier `Dpi`, qui est un autre projet).
 
@@ -92,10 +92,10 @@ référentiels officiels dans [README.md](README.md).
 | `web/preparer.js` | Préparation d'un bon de plusieurs articles, lots pris au premier périmé |
 | `web/compter.js` | Retours de service et inventaires : lots attendus, quantité rendue ou comptée |
 | `web/dupliquer.js` | Dupliquer : toute fiche (`#fichier/nouveau?copie=ID`, fiches liées au choix), commande (`#achats?copie=`), réception (`#receptionner?copie=`), bon (`#preparer?type=…&copie=`, `&ligne=ID`) |
-| `outils/groupe_test.py` | Groupe de cliniques de test, chargé par l'API (scénarios 1 et 2) |
+| `outils/groupe_test.py` | Groupe de cliniques de test (un seul), chargé par l'API, puis un an d'historique |
 | `outils/produits_reels.py` | Produits réels tirés des référentiels importés, pour le générateur |
-| `outils/seuils_test.py` | Seuils de stock d'essai (lancé par `groupe_test.py`) |
-| `outils/historique_test.sql` | Un an de mouvements d'essai, pour voir évoluer le stock |
+| `outils/seuils_test.py` | Articles suivis dans les magasins, avec ou sans seuils (lancé par `groupe_test.py`) |
+| `outils/historique_test.sql` | Un an d'achats (commandes, réceptions) et de consommations (sorties vers les UF), lancé par `groupe_test.py` |
 | `tests/base.py`, `socle.py`, `cas/` | Base d'essai : socle du groupe et un fichier par cas d'usage (construire, vérifier) |
 | `tests/referentiels/` | Extrait réel des référentiels officiels, refait par `outils/extrait_referentiels.py` |
 | `outils/import_officiel.py` | Import des fichiers officiels téléchargés |
@@ -214,9 +214,9 @@ référentiels officiels dans [README.md](README.md).
 - Établissements, structures, prix et stocks de test : fictifs. Les fournisseurs de test reprennent les
   sociétés réelles des référentiels (titulaires CIP, fabricants LPP) ; grossistes, hygiène et centrales
   restent des noms « Test ».
-- Scénario 1 : 4 établissements (2 MCO, 1 SMR, 1 HAD), une PUI chacun ; médicaments et économat
-  communs, DM communs aux MCO, DMI propres à chaque site. Scénario 2 : une PUI centrale pour 3 MCO, plus
-  3 petits SMR et une HAD avec leur PUI, ne partageant que les médicaments.
+- Groupe de test (un seul) : PUI propre aux Pins (MCO) ; PUI centrale du Littoral pour le Nord et le Sud (MCO, dépôt
+  au Sud) ; SMR et HAD avec leur PUI. Médicaments et économat communs, DM communs aux MCO, DMI aux Pins et au Littoral.
+  Un an d'achats et de consommations fictifs (`historique_test.sql`), commandes des derniers jours encore attendues.
 - `groupe_test.py` s'exécute à l'import : n'importer ses fonctions qu'avec la garde `__main__` en place.
 
 ## Interface : les attentes de l'utilisateur

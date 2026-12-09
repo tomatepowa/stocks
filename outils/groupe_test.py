@@ -2,22 +2,30 @@
 tirés des référentiels officiels importés (outils/import_officiel.py) : présentations de la BDPM
 (CIP, UCD, ATC, titulaire) et codes LPP des DMI chez leurs vrais fabricants. Prix et stocks d'essai.
 
-Scénarios (--scenario=N) :
-  1. Quatre établissements, chacun avec sa PUI : 2 MCO de 200 lits, 1 SMR de 60 lits, 1 HAD de 200 places.
-     Médicaments et économat communs aux quatre ; DM communs aux MCO ; DM de soins courants communs
-     au SMR et à la HAD ; DMI propres à chaque établissement.
-  2. Une PUI centrale pour trois MCO de 200 lits, chaque MCO ayant ses propres magasins et emplacements ;
-     tous les articles des MCO sont communs. À côté, trois petits SMR (40 lits) et une HAD, chacun avec
-     sa PUI : ils ne partagent que les médicaments ; ni DMI au SMR ni à la HAD ; DM et économat propres
-     à chacun.
+Un seul groupe, qui réunit les deux organisations possibles :
+  PUI de la Clinique des Pins (propre) ........ Clinique des Pins (MCO, 200 lits)
+  PUI centrale du Littoral (multi-sites) ...... Clinique du Nord (MCO, siège) et Clinique du Sud (MCO, dépôt
+                                                approvisionné par le Nord), même entité juridique
+  PUI du Centre SMR des Oliviers (propre) ..... Centre SMR des Oliviers (60 lits)
+  PUI de l'HAD de la Garrigue (propre) ........ HAD de la Garrigue (200 places)
+Médicaments et économat communs à tous ; DM communs aux MCO (plus des DM propres au Sud) ; DM de soins courants
+communs au SMR et à la HAD ; DMI propres aux Pins, DMI communs au Nord et au Sud ; ni DMI au SMR ni à la HAD.
+
+Puis un an d'achats et de consommations fictifs (outils/historique_test.sql) : commandes aux fournisseurs,
+réceptions liées aux commandes, sorties quotidiennes vers les UF, sur les articles suivis dans les magasins
+(seuils pour les uns, consommation pour les autres : outils/seuils_test.py).
 
 Familles communes au groupe. Compteurs propres à chaque site (UF, services, magasins…) et à chaque
 référentiel de DMI. Articles-sites créés par référencement en masse.
 
-Usage : python -I outils/groupe_test.py [--scenario=2] [http://127.0.0.1:8090]
+Usage : python -I outils/groupe_test.py [--sans-historique] [http://127.0.0.1:8090]
+  Base vide, serveur lancé. L'historique s'écrit directement en base (conteneur stocks-db-1, base STOCKS_DB,
+  « stocks » par défaut).
 """
 import json
+import os
 import random
+import subprocess
 import sys
 import time
 import urllib.error
@@ -29,7 +37,7 @@ import produits_reels  # noqa: E402
 import seuils_test  # noqa: E402
 
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
-SCENARIO = next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--scenario=")), "1")
+HISTORIQUE = "--sans-historique" not in sys.argv[1:]
 BASE = (ARGS[0] if ARGS else "http://127.0.0.1:8090").rstrip("/") + "/api"
 hasard = random.Random(42)
 compte = {}
@@ -70,65 +78,37 @@ def creer(entite, corps):
         raise SystemExit(f"{entite} {corps} : {e.read().decode('utf-8')}")
 
 
-# ------------------------------------------------------------------ Scénarios
+# ------------------------------------------------------------------ Groupe
 # PUI : clé -> (libellé, cadre) ; le premier établissement desservi en est le siège.
 # Référentiel : code -> (libellé, contenu, PUI gestionnaire ou None) ;
 #   contenu : med, dm, dm_courant, dm_local, dmi, eco.
-# Établissement : court, nom, ville, type (MCO, SMR, HAD), gabarit de services, PUI,
+# Établissement : court, nom, ville, type (MCO, SMR, HAD), gabarit de services, PUI, entité juridique,
 #   référentiels par nature (un code, ou une liste : commun puis local).
 
-def _mco(court, nom, ville, pui, refs):
-    return dict(court=court, nom=nom, ville=ville, type="MCO", gabarit="MCO", pui=pui, refs=refs)
+def _mco(court, nom, ville, pui, ej, refs):
+    return dict(court=court, nom=nom, ville=ville, type="MCO", gabarit="MCO", pui=pui, ej=ej, refs=refs)
 
 
-SCENARIOS = {
-    "1": dict(
-        puis={"PIN": ("PUI Clinique des Pins", "propre"), "CHE": ("PUI Clinique des Chênes", "propre"),
-              "OLI": ("PUI Centre SMR des Oliviers", "propre"), "GAR": ("PUI HAD de la Garrigue", "propre")},
-        refs={"MED-GRP": ("Médicaments du groupe", "med", "PIN"), "DM-MCO": ("DM des MCO", "dm", "PIN"),
-              "DM-SMRHAD": ("DM de soins courants SMR et HAD", "dm_courant", "OLI"),
-              "ECO-GRP": ("Économat du groupe", "eco", None),
-              "DMI-PIN": ("DMI Clinique des Pins", "dmi", "PIN"), "DMI-CHE": ("DMI Clinique des Chênes", "dmi", "CHE"),
-              "DMI-OLI": ("DMI Centre SMR des Oliviers", "dmi", "OLI"), "DMI-GAR": ("DMI HAD de la Garrigue", "dmi", "GAR")},
-        etabs=[
-            _mco("PIN", "Clinique des Pins", "Ville-Test-Nord", "PIN",
-                 {"medicament": "MED-GRP", "dm": "DM-MCO", "dmi": "DMI-PIN", "economat": "ECO-GRP"}),
-            _mco("CHE", "Clinique des Chênes", "Ville-Test-Sud", "CHE",
-                 {"medicament": "MED-GRP", "dm": "DM-MCO", "dmi": "DMI-CHE", "economat": "ECO-GRP"}),
-            dict(court="OLI", nom="Centre SMR des Oliviers", ville="Ville-Test-Est", type="SMR", gabarit="SMR", pui="OLI",
-                 refs={"medicament": "MED-GRP", "dm": "DM-SMRHAD", "dmi": "DMI-OLI", "economat": "ECO-GRP"}),
-            dict(court="GAR", nom="HAD de la Garrigue", ville="Ville-Test-Ouest", type="HAD", gabarit="HAD", pui="GAR",
-                 refs={"medicament": "MED-GRP", "dm": "DM-SMRHAD", "dmi": "DMI-GAR", "economat": "ECO-GRP"}),
-        ]),
-    "2": dict(
-        puis={"CENTRALE": ("PUI centrale des MCO", "convention"), "LAV": ("PUI SMR des Lavandes", "propre"),
-              "CYP": ("PUI SMR des Cyprès", "propre"), "AMA": ("PUI SMR des Amandiers", "propre"),
-              "LIT": ("PUI HAD du Littoral", "propre")},
-        refs={"MED-MCO": ("Médicaments des MCO", "med", "CENTRALE"), "DM-MCO": ("DM des MCO", "dm", "CENTRALE"),
-              "DM-SUD": ("DM propres à la Clinique du Sud", "dm_local", "CENTRALE"),
-              "DMI-MCO": ("DMI des MCO", "dmi", "CENTRALE"), "ECO-MCO": ("Économat des MCO", "eco", None),
-              "MED-SMRHAD": ("Médicaments des SMR et de la HAD", "med", "LAV"),
-              "DM-LAV": ("DM SMR des Lavandes", "dm_courant", "LAV"), "DM-CYP": ("DM SMR des Cyprès", "dm_courant", "CYP"),
-              "DM-AMA": ("DM SMR des Amandiers", "dm_courant", "AMA"), "DM-LIT": ("DM HAD du Littoral", "dm_courant", "LIT"),
-              "ECO-LAV": ("Économat SMR des Lavandes", "eco", None), "ECO-CYP": ("Économat SMR des Cyprès", "eco", None),
-              "ECO-AMA": ("Économat SMR des Amandiers", "eco", None), "ECO-LIT": ("Économat HAD du Littoral", "eco", None)},
-        etabs=[
-            _mco("NOR", "Clinique du Nord", "Ville-Test-Nord", "CENTRALE",
-                 {"medicament": "MED-MCO", "dm": "DM-MCO", "dmi": "DMI-MCO", "economat": "ECO-MCO"}),
-            _mco("CEN", "Clinique du Centre", "Ville-Test-Centre", "CENTRALE",
-                 {"medicament": "MED-MCO", "dm": "DM-MCO", "dmi": "DMI-MCO", "economat": "ECO-MCO"}),
-            _mco("SUD", "Clinique du Sud", "Ville-Test-Sud", "CENTRALE",
-                 {"medicament": "MED-MCO", "dm": ["DM-MCO", "DM-SUD"], "dmi": "DMI-MCO", "economat": "ECO-MCO"}),
-        ] + [
-            dict(court=c, nom=f"SMR des {n}", ville=v, type="SMR", gabarit="SMR_PETIT", pui=c,
-                 refs={"medicament": "MED-SMRHAD", "dm": f"DM-{c}", "economat": f"ECO-{c}"})
-            for c, n, v in [("LAV", "Lavandes", "Ville-Test-Est"), ("CYP", "Cyprès", "Ville-Test-Ouest"),
-                            ("AMA", "Amandiers", "Ville-Test-Plaine")]
-        ] + [
-            dict(court="LIT", nom="HAD du Littoral", ville="Ville-Test-Côte", type="HAD", gabarit="HAD", pui="LIT",
-                 refs={"medicament": "MED-SMRHAD", "dm": "DM-LIT", "economat": "ECO-LIT"}),
-        ]),
-}
+GROUPE = dict(
+    puis={"PIN": ("PUI Clinique des Pins", "propre"), "LIT": ("PUI centrale du Littoral", "multi_sites"),
+          "OLI": ("PUI Centre SMR des Oliviers", "propre"), "GAR": ("PUI HAD de la Garrigue", "propre")},
+    refs={"MED-GRP": ("Médicaments du groupe", "med", "PIN"), "DM-MCO": ("DM des MCO", "dm", "LIT"),
+          "DM-SUD": ("DM propres à la Clinique du Sud", "dm_local", "LIT"),
+          "DM-SMRHAD": ("DM de soins courants SMR et HAD", "dm_courant", "OLI"),
+          "DMI-PIN": ("DMI Clinique des Pins", "dmi", "PIN"), "DMI-LIT": ("DMI du Littoral", "dmi", "LIT"),
+          "ECO-GRP": ("Économat du groupe", "eco", None)},
+    etabs=[
+        _mco("PIN", "Clinique des Pins", "Ville-Test-Nord", "PIN", "SAS Clinique des Pins",
+             {"medicament": "MED-GRP", "dm": "DM-MCO", "dmi": "DMI-PIN", "economat": "ECO-GRP"}),
+        _mco("NOR", "Clinique du Nord", "Ville-Test-Littoral", "LIT", "SAS Cliniques du Littoral",
+             {"medicament": "MED-GRP", "dm": "DM-MCO", "dmi": "DMI-LIT", "economat": "ECO-GRP"}),
+        _mco("SUD", "Clinique du Sud", "Ville-Test-Plage", "LIT", "SAS Cliniques du Littoral",
+             {"medicament": "MED-GRP", "dm": ["DM-MCO", "DM-SUD"], "dmi": "DMI-LIT", "economat": "ECO-GRP"}),
+        dict(court="OLI", nom="Centre SMR des Oliviers", ville="Ville-Test-Est", type="SMR", gabarit="SMR", pui="OLI",
+             ej="SAS Les Oliviers", refs={"medicament": "MED-GRP", "dm": "DM-SMRHAD", "economat": "ECO-GRP"}),
+        dict(court="GAR", nom="HAD de la Garrigue", ville="Ville-Test-Ouest", type="HAD", gabarit="HAD", pui="GAR",
+             ej="Association HAD de la Garrigue", refs={"medicament": "MED-GRP", "dm": "DM-SMRHAD", "economat": "ECO-GRP"}),
+    ])
 
 # DM propres à un site, en plus du référentiel commun (ex. : activité particulière).
 DM_LOCAUX = [
@@ -175,13 +155,7 @@ SERVICES_HAD = [
     ("Hôtellerie et logistique", "logistique", None, 0, [("Économat et magasin", "autre")]),
     ("Direction", "administratif", None, 0, [("Administration", "autre")]),
 ]
-SERVICES_SMR_PETIT = [
-    ("SMR polyvalent", "soins", None, 40, [("Hospitalisation complète SMR polyvalent", "SMR"), ("Hôpital de jour SMR", "SMR")]),
-    ("Pharmacie", "logistique", None, 0, [("Pharmacie à usage intérieur", "autre")]),
-    ("Hôtellerie et logistique", "logistique", None, 0, [("Économat et magasin", "autre")]),
-    ("Direction", "administratif", None, 0, [("Administration", "autre")]),
-]
-SERVICES = {"MCO": SERVICES_MCO, "SMR": SERVICES_SMR, "SMR_PETIT": SERVICES_SMR_PETIT, "HAD": SERVICES_HAD}
+SERVICES = {"MCO": SERVICES_MCO, "SMR": SERVICES_SMR, "HAD": SERVICES_HAD}
 POLES = {"CHIR": "Pôle chirurgie", "MED": "Pôle médecine", "MT": "Pôle médico-technique"}
 
 # ------------------------------------------------------------------ Articles
@@ -576,6 +550,22 @@ def societes_officielles():
     return labos, dm, dmi
 
 
+def historique():
+    """Un an d'achats et de consommations (outils/historique_test.sql), écrit directement en base."""
+    print("Un an d'achats et de consommations…")
+    t = time.time()
+    with open(Path(__file__).parent / "historique_test.sql", "rb") as f:
+        r = subprocess.run(["docker", "exec", "-i", "stocks-db-1", "psql", "-U", "stocks", "-d", os.environ.get("STOCKS_DB", "stocks"),
+                            "-q", "-v", "ON_ERROR_STOP=1"], stdin=f, capture_output=True)
+    sortie = (r.stdout + r.stderr).decode("utf-8", "replace")
+    if r.returncode:
+        raise SystemExit(f"Historique refusé :\n{sortie}")
+    for ligne in sortie.splitlines():
+        if "NOTICE" in ligne:
+            print("  " + ligne.split("NOTICE:", 1)[-1].strip())
+    print(f"  en {time.time() - t:.0f} s")
+
+
 def charger(config):
     t0 = time.time()
 
@@ -595,12 +585,12 @@ def charger(config):
                         | {p["equivalent"]["titulaire"] for *_, p in cat_med if p.get("equivalent")})
     fabricants = sorted({fab for *_, fab in cat_dmi})
     fourn = {
-        "labos": [creer("fournisseur", {"raison_sociale": nom, "type": "laboratoire"}) for nom in titulaires],
-        "grossistes": [creer("fournisseur", {"raison_sociale": f"Grossiste-répartiteur Test {i}", "type": "grossiste"}) for i in (1, 2)],
-        "dm": [creer("fournisseur", {"raison_sociale": nom, "type": "fournisseur"})
+        "labos": [creer("fournisseur", {"raison_sociale": nom, "type": "laboratoire", "delai_livraison": 3}) for nom in titulaires],
+        "grossistes": [creer("fournisseur", {"raison_sociale": f"Grossiste-répartiteur Test {i}", "type": "grossiste", "delai_livraison": 1}) for i in (1, 2)],
+        "dm": [creer("fournisseur", {"raison_sociale": nom, "type": "fournisseur", "delai_livraison": 5})
                for nom in (vrais_dm + [f"Fournisseur DM Test {i}" for i in range(1, 6)])[:5]],
-        "dmi": [creer("fournisseur", {"raison_sociale": nom, "type": "fournisseur"}) for nom in fabricants],
-        "eco": [creer("fournisseur", {"raison_sociale": f"Fournisseur hygiène Test {i}", "type": "fournisseur"}) for i in range(1, 4)],
+        "dmi": [creer("fournisseur", {"raison_sociale": nom, "type": "fournisseur", "delai_livraison": 2}) for nom in fabricants],
+        "eco": [creer("fournisseur", {"raison_sociale": f"Fournisseur hygiène Test {i}", "type": "fournisseur", "delai_livraison": 7}) for i in range(1, 4)],
     }
     fourn["par_nom"] = {x["raison_sociale"].upper(): x for k in ("labos", "dmi") for x in fourn[k]}
     for i in (1, 2):
@@ -633,10 +623,13 @@ def charger(config):
         for a in lot:
             prix(a, contenu, fourn, tarifs)
 
+    entites = {}  # raison sociale -> entité juridique (les deux cliniques du Littoral en partagent une)
     sieges = {}  # PUI -> magasins du siège, par rôle (sources des dépôts des autres sites)
 
     for e in config["etabs"]:
-        ej = creer("entite_juridique", {"raison_sociale": f"SAS {e['nom']}"})
+        if e["ej"] not in entites:
+            entites[e["ej"]] = creer("entite_juridique", {"raison_sociale": e["ej"]})
+        ej = entites[e["ej"]]
         pui = puis[e["pui"]]
         etab = creer("etablissement", {"entite_juridique_id": ej["id"], "raison_sociale": e["nom"], "nom_usuel": e["nom"],
                                        "commune": e["ville"], "pui_id": pui["id"], "secteur_financement": "ex_oqn"})
@@ -721,12 +714,12 @@ def charger(config):
 
     compte["article_magasin"] = seuils_test.charger(BASE)
 
-    print(f"Scénario {SCENARIO} chargé en {time.time() - t0:.0f} s :")
+    if HISTORIQUE:
+        historique()
+    print(f"Groupe chargé en {time.time() - t0:.0f} s :")
     for k, v in sorted(compte.items()):
         print(f"  {k:28} {v:6}")
 
 
 if __name__ == "__main__":
-    if SCENARIO not in SCENARIOS:
-        raise SystemExit(f"Scénario inconnu : {SCENARIO} (choix : {', '.join(SCENARIOS)})")
-    charger(SCENARIOS[SCENARIO])
+    charger(GROUPE)
