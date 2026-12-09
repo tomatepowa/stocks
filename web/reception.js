@@ -505,6 +505,8 @@ function listeLotsConnus(form, tr) {
     (per.readOnly ? $("[name=numero_serie]", tr) : per).focus();
   };
   const dessiner = () => {
+    // Seulement sur la case où l'on est : un article choisi ou un scan ne l'ouvre pas, une seule liste à la fois.
+    if (document.activeElement !== lot) { fermer(); return; }
     const t = lot.value.trim().toLowerCase(), us = tr.dataset.us || "";
     visibles = (tr._lots || []).filter((l) => !t || l.lot.toLowerCase().includes(t));
     if (!visibles.length || (visibles.length === 1 && visibles[0].lot === lot.value.trim())) { fermer(); return; }
