@@ -53,6 +53,12 @@ def verifier(S, R):
     # Jours imposés à l'écran : 10 × (2 + 30 + 7) − 30 = 360.
     _, l30 = plan(S, "&jours=30")
     assert float(l30[essuie]["besoin"]) == 360 and l30[essuie]["couverture_visee"] == 30, l30[essuie]
+    # Jours imposés : tout ce qui ne les tient pas est proposé (déclenché à la cible), jusqu'à 5 ans ; au-delà, ignorés.
+    _, l900 = plan(S, "&jours=900")
+    e900 = l900[essuie]
+    assert e900["couverture_visee"] == 900 and float(e900["declenche"]) == float(e900["cible"]) == 9090 and float(e900["besoin"]) == 9060, e900
+    _, l2000 = plan(S, "&jours=2000")
+    assert l2000[essuie]["couverture_visee"] == 14, l2000[essuie]
     # Le gel garde ses seuils : 40 en stock, au-dessus du point de commande (20), pas de besoin ; place jusqu'au maxi.
     g = l[gel]
     assert g["methode"] == "seuils" and float(g["conso_jour"]) == round(60 / 7, 3) and float(g["besoin"]) == 0 and float(g["place"]) == 40, g

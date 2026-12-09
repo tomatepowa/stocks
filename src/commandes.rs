@@ -45,7 +45,7 @@ pub async fn a_commander(
     let q = params.get("q").map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
     let catalogue = params.get("catalogue").is_some_and(|v| v == "oui");
     let limite: i64 = if params.get("compte").is_some_and(|v| v == "oui") { 0 } else { 500 };
-    let jours = entier(&params, "jours").filter(|j| (1..=730).contains(j)).map(|j| j as i32);
+    let jours = entier(&params, "jours").filter(|j| (1..=1826).contains(j)).map(|j| j as i32);
     let periode = entier(&params, "periode").filter(|j| (7..=730).contains(j)).map(|j| j as i32);
     let panier: Vec<i64> = params
         .get("panier")
@@ -110,7 +110,10 @@ pub async fn a_commander(
                         (select string_agg(o.reference_fournisseur, ' ') from offre o where o.article_id = a.id)) ilike '%' || $4 || '%')),
             calcul as (
                 select b.*, b.stock + b.en_commande as dispo,
-                       case when b.methode = 'seuils' then b.s_declenche else b.conso_jour * (b.delai + b.securite) end as declenche,
+                       -- Jours imposés à l'écran : tout ce qui ne tient pas ces jours-là est à commander.
+                       case when b.methode = 'seuils' then b.s_declenche
+                            when $8::int is not null then b.conso_jour * (b.delai + b.couverture_visee + b.securite)
+                            else b.conso_jour * (b.delai + b.securite) end as declenche,
                        case when b.methode = 'seuils' then b.s_cible else b.conso_jour * (b.delai + b.couverture_visee + b.securite) end as cible
                   from base b),
             lignes as (

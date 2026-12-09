@@ -94,7 +94,7 @@ async function pageAchats() {
       <label class="filtre ac-court" title="Période sur laquelle se calcule la consommation moyenne par jour"><span>Consommation sur</span><select id="ac-periode">${["", "30", "60", "90", "180", "365"].map((j) => `<option value="${j}" ${String(a.periode) === j ? "selected" : ""}>${j ? `${j} jours` : "réglage général"}</option>`).join("")}</select></label>
       <label class="filtre"><span>Rechercher</span><input type="search" id="ac-q" value="${esc(a.q)}" placeholder="Nom, code, CIP, référence…" autocomplete="off"></label>
     </div>
-    ${fixe ? "" : `<p class="discret ac-aide">Quantité proposée = consommation par jour × (jours à couvrir + sécurité + livraison) − stock − déjà commandé, arrondie à la boîte, dès que le stock ne tient plus sécurité + livraison.</p>`}
+    ${fixe ? "" : `<p class="discret ac-aide">Quantité proposée = consommation par jour × (jours à couvrir + sécurité + livraison) − stock − déjà commandé, arrondie à la boîte, dès que le stock ne tient plus sécurité + livraison (jours tapés ici : dès qu'il ne les tient pas).</p>`}
     <div id="message"></div>
     <div id="ac-liste"></div>
     <div class="ac-panier" id="ac-panier" hidden></div>`;
@@ -124,7 +124,14 @@ async function pageAchats() {
   let attente;
   $("#ac-jours").addEventListener("input", (ev) => {
     clearTimeout(attente);
-    attente = setTimeout(() => { const j = Number(ev.target.value.trim()); a.jours = j >= 1 && j <= 730 ? String(Math.round(j)) : ""; reproposer(); }, 400);
+    attente = setTimeout(() => {
+      const t = ev.target.value.trim(), j = Number(t.replace(",", "."));
+      const bon = !t || (j >= 1 && j <= 1826);
+      ev.target.classList.toggle("invalide", !bon);
+      ev.target.title = bon ? "" : "Entre 1 et 1826 jours (5 ans)";
+      a.jours = t && bon ? String(Math.round(j)) : "";
+      reproposer();
+    }, 400);
   });
   $("#ac-periode").addEventListener("change", (ev) => { a.periode = ev.target.value; reproposer(); });
   let minuterie;
@@ -223,7 +230,7 @@ async function chargerAchats(proposer = false) {
       continue;
     }
     if (x) { l.offre = l.offres.find((o) => o.fournisseur_id === x.offre.fournisseur_id) || l.offre; continue; }
-    if ((proposer || (a.vue === "besoins" && !a.q)) && l.offre && besoinPour(l, l.offre) > 0 && vaAvecCommande(l)) a.panier.set(l.id, { article: l, offre: l.offre, nombre: nombrePropose(l), auto: true });
+    if ((proposer || a.jours || (a.vue === "besoins" && !a.q)) && l.offre && besoinPour(l, l.offre) > 0 && vaAvecCommande(l)) a.panier.set(l.id, { article: l, offre: l.offre, nombre: nombrePropose(l), auto: true });
   }
   a.lignes = r.lignes;
   // Articles de la commande copiée qu'on ne peut plus commander ici (inactifs, plus de fournisseur…) : signalés, pas repris.
@@ -307,7 +314,9 @@ function besoinPour(l, o) {
   const cj = Number(l.conso_jour), dispo = Number(l.stock) + Number(l.en_commande);
   if (!(cj > 0)) return 0;
   const b = objectifAchat(l, o);
-  return dispo <= cj * (b.delai + b.secu) ? Math.max(cj * b.total - dispo, 0) : 0;
+  // Jours imposés en haut de l'écran : on commande tout ce qui ne les tient pas.
+  const seuil = etat.achats.jours ? cj * b.total : cj * (b.delai + b.secu);
+  return dispo <= seuil ? Math.max(cj * b.total - dispo, 0) : 0;
 }
 
 /** Sous la quantité saisie : combien de jours le stock tiendra avec elle (et ce qui est déjà commandé). */
@@ -329,7 +338,7 @@ const ROUGE_ANSM = (d) => !!d && [1, 3].includes(Number(d.statut));
 function pastilleCouverture(l) {
   if (l.couverture === null || l.couverture === undefined) return Number(l.stock) > 0 ? `<span class="badge petit gris" title="Aucune sortie sur la période : on ne sait pas combien de temps il tient">pas de conso.</span>` : "";
   const j = Number(l.couverture), b = objectifAchat(l, l.offre), cj = Number(l.conso_jour);
-  const aCommander = l.methode === "seuils" ? Number(l.besoin) > 0 : j <= b.delai + b.secu;
+  const aCommander = l.methode === "seuils" ? Number(l.besoin) > 0 : j <= (etat.achats.jours ? b.total : b.delai + b.secu);
   const classe = j < b.delai || j < 1 ? "alerte" : aCommander ? "attention" : "ok";
   const texte = j >= 365 ? "tient plus d'un an" : `tient ${pluriel(Math.floor(j), "jour")}`;
   const titre = `Au rythme de ${nf.format(cj)} ${esc(nomForme({}, cj, l.unite))} par jour, le stock${Number(l.en_commande) ? " et ce qui est déjà commandé" : ""} tient ${nf.format(Math.floor(j))} jours.`

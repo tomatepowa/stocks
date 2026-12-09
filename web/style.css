@@ -1546,3 +1546,5 @@ body.en-tunnel.mode-fiche .cadre { grid-template-columns: minmax(0, 1fr); }
 .ru-produits { font-size: 12px; margin-top: 3px; }
 .ru-equiv { font-size: 12.5px; }
 .ru-equiv > div + div { margin-top: 2px; }
+
+#ac-jours.invalide { border-color: #c0392b; background: #fdf0ee; }
