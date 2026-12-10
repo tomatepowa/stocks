@@ -192,6 +192,8 @@ pub async fn medicament(State(etat): State<Arc<Etat>>, Query(params): Query<Hash
                     'dispo', (select json_build_object('statut', d.statut, 'libelle', d.libelle, 'debut', d.debut, 'lien', d.lien)
                                 from disponibilite_bdpm(p.cis, p.cip13) d where d.cis is not null),
                     'unite', (presentation_unites(p.presentation)).unite, 'quantite', (presentation_unites(p.presentation)).quantite,
+                    'contenance', (select replace(x.volume::text, '.', ',') || ' ' || x.unite from presentation_contenance(p.presentation) x
+                                    where x.volume is not null),
                     'ucd', (select json_build_object('ucd7', u.ucd7, 'ucd13', u.ucd13, 'libelle', u.libelle, 'dci', u.dci,
                                                      'code_atc', u.code_atc, 'en_sus', u.en_sus, 'radie_le', u.radie_le)
                               from ref_ucd u where u.ucd7 = p.ucd7),

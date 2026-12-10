@@ -251,7 +251,12 @@ async function propositionMedicament(cle) {
   catch (err) { z.innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; return; }
   const nature = natureProposee("@medicament");
   const a = d.article, src = d.sources;
-  const choisie = (p) => (cle.cip13 ? p.cip13 === cle.cip13 || p.cip7 === cle.cip13 : p.commercialise) && !p.deja.length;
+  // Contenances différentes (flacon de 4 ml, de 16 ml) : un flacon de l'une ne vaut pas un de l'autre, un article par
+  // contenance. Seules les présentations de la contenance de la première retenue sont cochées d'office.
+  const contenances = [...new Set(d.presentations.map((p) => p.contenance).filter(Boolean))];
+  const retenue = (p) => (cle.cip13 ? p.cip13 === cle.cip13 || p.cip7 === cle.cip13 : p.commercialise) && !p.deja.length;
+  const contenanceRetenue = (d.presentations.find(retenue) || {}).contenance;
+  const choisie = (p) => retenue(p) && (!contenanceRetenue || !p.contenance || p.contenance === contenanceRetenue);
   const ucds = [...new Map(d.presentations.filter((p) => p.ucd).map((p) => [p.ucd.ucd7, p.ucd])).values()];
   z.innerHTML = `<form class="as-prop" id="as-prop" novalidate>
     <div class="as-tete"><h2>${esc(d.specialite || "")}</h2><span class="discret">${esc(d.titulaire || "")}${d.cis ? ` · CIS ${esc(d.cis)}` : ""}</span>
@@ -276,6 +281,8 @@ async function propositionMedicament(cle) {
       <fieldset class="as-bloc"><legend>Produits : présentations de la BDPM</legend>
         <p class="discret as-note">Chaque présentation cochée devient un produit de l'article ; la base y reprend le laboratoire, l'UCD, la boîte et son code-barres.
           ${ucds.length > 1 ? "Plusieurs UCD : un médicament en sus n'en garde qu'une par article." : ""}</p>
+        ${contenances.length > 1 ? `<p class="as-avertissement">Plusieurs contenances (${contenances.map(esc).join(", ")}) : le stock de l'article ne les distinguerait pas.
+          Un article par contenance${contenanceRetenue ? ` ; seules les présentations de ${esc(contenanceRetenue)} sont cochées` : ""}.</p>` : ""}
         <div class="tableau"><table><thead><tr><th></th><th>CIP 13</th><th>Présentation</th><th>UCD</th><th></th></tr></thead><tbody>
         ${d.presentations.map((p, i) => `<tr class="${p.commercialise ? "" : "as-arrete"}"><td><input type="checkbox" data-p="${i}" ${choisie(p) ? "checked" : ""} aria-label="Retenir ${esc(p.cip13)}"></td>
           <td class="court"><span class="code-officiel">${esc(p.cip13)}</span></td>
