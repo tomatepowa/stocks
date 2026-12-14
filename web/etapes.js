@@ -127,7 +127,7 @@ const ETAPES = {
   "Contrôler": ["registre", "rappel", "admin_pui", "cessions", "valorisation"],
 };
 /** Référentiels : outils ajoutés à chaque rubrique, et fichiers changés de rubrique. */
-const OUTILS_REFERENTIELS = { Articles: ["carte_referentiels", "creer", "codes", "import"],Fournisseurs: ["societes"], Structure: ["plan"] };
+const OUTILS_REFERENTIELS = { Articles: ["carte_referentiels", "mises_a_jour", "creer", "codes", "import"],Fournisseurs: ["societes"], Structure: ["plan"] };
 const RUBRIQUES = { referentiel: "Articles", magasin_partage: "Structure" };
 const PREMIERS = ["article", "fournisseur", "etablissement"];
 // Fichiers sans entrée de menu : ils se gèrent depuis la fiche de leur parent (ex. : les sites qui utilisent
@@ -182,7 +182,8 @@ function travailDuLieu(l) {
       actions: [["Sortie vers un service", OUTILS.sortie[3]], ["Retour d'un service", OUTILS.retour_service[3]]],
     },
     "Contrôler": {
-      compteurs: [...(pui ? [["écart hors règle ce mois-ci", "écarts hors règle ce mois-ci", "#mouvement?etape=Contrôler&hors_regle=true&_depuis=mois", true]] : []),
+      compteurs: [...(pui ? [["écart hors règle ce mois-ci", "écarts hors règle ce mois-ci", "#mouvement?etape=Contrôler&hors_regle=true&_depuis=mois", true],
+          ["mise à jour officielle à valider", "mises à jour officielles à valider", "#mises_a_jour"]] : []),
         ["cession ce mois-ci", "cessions ce mois-ci", "#mouvement?etape=Contrôler&cession=true&_depuis=mois"]],
       actions: [pui ? ["Registre des stupéfiants", "#registre"] : ["Cessions à facturer", "#cessions"]],
     },
@@ -193,6 +194,7 @@ async function compter(lien, l) {
   const [nom, requete] = lien.slice(1).split("?");
   if (nom === "achats") return Number((await api(`/api/achats?magasin_id=${l.id}&etablissement_id=${l.etablissement_id}&compte=oui`)).total);
   if (nom === "ruptures") return (await api(`/api/ruptures?magasin_id=${l.id}&etablissement_id=${l.etablissement_id}`)).lignes.length;
+  if (nom === "mises_a_jour") return (await api("/api/collecte?compte=oui")).total;
   if (nom === "tarifs") return Number((await api(`/api/tarifs?ecarts=oui&compte=oui&magasin_id=${l.id}`)).total);
   const p = parametresListe(filtresAdresse(nom, requete));
   p.set("limit", "0");

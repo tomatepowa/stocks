@@ -71,6 +71,7 @@ référentiels officiels dans [README.md](README.md).
 | `src/evolution.rs` | Évolution du stock (quantités et valeur au PUMP de chaque date) et du PUMP (`mouvement.pump_apres`), déduite des mouvements |
 | `src/rapports.rs` | Rappel de lot, cessions, vue du stock |
 | `src/officiel.rs` | Référentiels officiels (ATC, LPP, UCD, CIP, génériques, composition, EUDAMED ; import par paquets, mis à jour par différence), recherche, équivalents BDPM, vue unifiée des codes, sociétés |
+| `src/collecte.rs` | Mises à jour des référentiels : travail du collecteur, versions en attente (`_attente_ref_…`), effets sur nos produits (`comparaison`), appliquer ou écarter |
 | `src/assistant.rs` | Assistants de création : propositions d'après la BDPM, EUDAMED, la LPP ; article, produits et codes-barres créés en une transaction |
 | `src/referentiels.rs` | Catalogues des centrales, comparaison et reprise champ par champ |
 | `src/gs1.rs` | Lecture d'un code scanné : GS1 (parenthèses ou brut), HIBC, simple ; clé de contrôle |
@@ -83,6 +84,7 @@ référentiels officiels dans [README.md](README.md).
 | `web/etapes.js` | Parcours du produit : lieu de travail, menu par étapes, accueil « À faire », filtres par adresse |
 | `web/parametres.js`, `codes.js`, `plan.js`, `vuestock.js`, `reception.js` | Paramètres généraux, codes et scan GS1, plan de la structure, vue du stock, réception |
 | `web/carte.js` | Carte des référentiels : sources officielles et centrales → référentiels articles (produits reconnus) → établissements |
+| `web/majs.js` | Mises à jour des référentiels (`#mises_a_jour`) : versions à valider, sources, dépôt de fichiers |
 | `web/assistant.js` | Page `#creer` (médicament, DM/DMI, économat, fournisseur) et fenêtre ouverte depuis un scan inconnu (`ouvrirAssistantCreation`) |
 | `web/achats.js` | Réapprovisionnement (jours à couvrir, couverture, relecture avant de commander chez plusieurs fournisseurs), fiche commande et sa frise, bons de commande (un ou plusieurs : `#bon_commande/CDE…,CDE…`) |
 | `web/ruptures.js` | Articles en rupture (`#ruptures`) : ruptures, tensions et arrêts de l'ANSM d'un magasin, jours de stock, équivalents du livret |
@@ -98,7 +100,8 @@ référentiels officiels dans [README.md](README.md).
 | `outils/historique_test.sql` | Un an d'achats (commandes, réceptions) et de consommations (sorties vers les UF), lancé par `groupe_test.py` |
 | `tests/base.py`, `socle.py`, `cas/` | Base d'essai : socle du groupe et un fichier par cas d'usage (construire, vérifier) |
 | `tests/referentiels/` | Extrait réel des référentiels officiels, refait par `outils/extrait_referentiels.py` |
-| `outils/import_officiel.py` | Import des fichiers officiels téléchargés |
+| `outils/import_officiel.py` | Lecture et import des fichiers officiels téléchargés |
+| `outils/collecteur.py` | Collecteur : télécharge les fichiers officiels et envoie les nouvelles versions (conteneur `collecteur`, `docker compose --profile collecte up -d`) |
 
 ### Ajouter un champ ou une entité
 

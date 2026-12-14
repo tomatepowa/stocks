@@ -1,0 +1,589 @@
+//! Mises à jour des référentiels officiels : ce que le collecteur (outils/collecteur.py) doit vérifier, les versions
+//! qu'il envoie, leur comparaison avec celles en place, et la décision (appliquer, écarter).
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use axum::body::Bytes;
+use axum::extract::{Path, Query, State};
+use axum::http::{header, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use deadpool_postgres::{GenericClient, Object, Transaction};
+use serde_json::{json, Value};
+
+use crate::crud::{json_brut, Erreur};
+use crate::officiel;
+use crate::Etat;
+
+fn requete(msg: impl Into<String>) -> Erreur {
+    Erreur(StatusCode::BAD_REQUEST, msg.into())
+}
+
+fn fait() -> Response {
+    json_brut(json!({"ok": true}).to_string(), StatusCode::OK)
+}
+
+/// Table où attendent les lignes d'une version à valider.
+fn attente(table: &str) -> String {
+    format!("_attente_{table}")
+}
+
+// ------------------------------------------------------------------ Ce qui change pour nos produits
+
+/// Pour un référentiel : la fiche officielle d'un produit (`{t}` : la table, `r` la référence, `a` l'article), en textes,
+/// et les colonnes à comparer. `fiche` : une ligne par produit (elle peut manquer) ; sinon un résumé de plusieurs lignes.
+struct Comparaison {
+    fiche: bool,
+    select: &'static str,
+    champs: &'static [(&'static str, &'static str)],
+    index: &'static [&'static str],
+}
+
+fn comparaison(table: &str) -> Option<Comparaison> {
+    let c = |fiche, select, champs, index| Some(Comparaison { fiche, select, champs, index });
+    match table {
+        "ref_cip" => c(
+            true,
+            "select x.cip13 as cle, replace(x.prix::text, '.', ',') || ' €' as prix, x.etat, x.commercialise, x.taux,
+                    case when x.agrement_collectivites then 'oui' when not x.agrement_collectivites then 'non' end as agrement,
+                    case when x.surveillance_renforcee then 'oui' when not x.surveillance_renforcee then 'non' end as surveillance,
+                    x.specialite, x.titulaire
+               from {t} x where x.cip13 = r.cip13 or (r.cip13 is null and x.cip7 = r.cip7) order by x.cip13 limit 1",
+            &[("Prix public", "prix"), ("Autorisation", "etat"), ("Commercialisation", "commercialise"),
+              ("Agrément collectivités", "agrement"), ("Remboursement", "taux"), ("Surveillance renforcée", "surveillance"),
+              ("Spécialité", "specialite"), ("Titulaire", "titulaire")],
+            &["cip13", "cip7"],
+        ),
+        "ref_ucd" => c(
+            true,
+            "select x.ucd7 as cle, replace(x.prix_ht::text, '.', ',') || ' €' as prix, case when x.en_sus then 'oui' else 'non' end as en_sus,
+                    to_char(x.radie_le, 'DD/MM/YYYY') as radie, x.libelle, x.laboratoire
+               from {t} x where x.ucd7 = coalesce(r.ucd7, substr(r.ucd13, 6, 7)) limit 1",
+            &[("Liste en sus", "en_sus"), ("Prix HT de l'UCD", "prix"), ("Radiation", "radie"), ("Libellé", "libelle"),
+              ("Laboratoire", "laboratoire")],
+            &["ucd7"],
+        ),
+        "ref_lpp" => c(
+            true,
+            "select x.code as cle, replace(x.tarif::text, '.', ',') || ' €' as tarif, case when x.en_sus then 'oui' else 'non' end as en_sus,
+                    to_char(x.date_fin, 'DD/MM/YYYY') as fin, x.libelle
+               from {t} x where x.code = r.lpp limit 1",
+            &[("Liste en sus", "en_sus"), ("Tarif LPP", "tarif"), ("Fin de prise en charge", "fin"), ("Libellé", "libelle")],
+            &["code"],
+        ),
+        "ref_atc" => c(
+            true,
+            "select x.code as cle, x.libelle from {t} x where x.code = a.code_atc limit 1",
+            &[("Classe ATC", "libelle")],
+            &["code"],
+        ),
+        "ref_disponibilite" => c(
+            false,
+            "select string_agg(distinct x.libelle || coalesce(' depuis le ' || to_char(x.debut, 'DD/MM/YYYY'), '')
+                        || coalesce(', remise à disposition le ' || to_char(x.remise_dispo, 'DD/MM/YYYY'), ''), ' ; ') as resume
+               from {t} x where x.cis = r.cis and (x.cip13 is null or x.cip13 = r.cip13)",
+            &[("Disponibilité", "resume")],
+            &["cis"],
+        ),
+        "ref_cpd" => c(
+            false,
+            "select string_agg(x.condition, ' ; ' order by x.condition) as resume from {t} x where x.cis = r.cis",
+            &[("Délivrance", "resume")],
+            &["cis"],
+        ),
+        "ref_generique" => c(
+            false,
+            "select string_agg(x.libelle || case x.type when 0 then ' (princeps)' else ' (générique)' end, ' ; ' order by x.groupe) as resume
+               from {t} x where x.cis = r.cis",
+            &[("Groupe générique", "resume")],
+            &["cis"],
+        ),
+        "ref_composition" => c(
+            false,
+            "select string_agg(distinct x.substance || coalesce(' ' || x.dosage, ''), ' ; ') as resume
+               from {t} x where x.cis = r.cis and x.nature = 'SA'",
+            &[("Composition", "resume")],
+            &["cis"],
+        ),
+        "ref_avis_has" => c(
+            false,
+            "select (array_agg(x.valeur || coalesce(' (' || to_char(x.date_avis, 'DD/MM/YYYY') || ')', '')
+                        order by x.date_avis desc nulls last, x.valeur, x.dossier) filter (where x.avis = 'SMR'))[1] as smr,
+                    (array_agg(x.valeur || coalesce(' (' || to_char(x.date_avis, 'DD/MM/YYYY') || ')', '')
+                        order by x.date_avis desc nulls last, x.valeur, x.dossier) filter (where x.avis = 'ASMR'))[1] as asmr
+               from {t} x where x.cis = r.cis",
+            &[("Dernier SMR", "smr"), ("Dernière ASMR", "asmr")],
+            &["cis"],
+        ),
+        "ref_mitm" => c(
+            false,
+            "select case when count(*) > 0 then 'oui' else 'non' end as resume from {t} x where x.cis = r.cis",
+            &[("Intérêt thérapeutique majeur", "resume")],
+            &["cis"],
+        ),
+        // L'ancienne fiche se trouve par les codes-barres du produit, la nouvelle par le même IUD-ID.
+        "ref_eudamed" => c(
+            true,
+            "select x.primary_di as cle, x.statut, x.classe, x.nom_commercial, x.fabricant from {t} x where {cle} limit 1",
+            &[("Statut", "statut"), ("Classe", "classe"), ("Nom commercial", "nom_commercial"), ("Fabricant", "fabricant")],
+            &["primary_di"],
+        ),
+        _ => None,
+    }
+}
+
+/// Note ce que la version en attente change pour nos produits actifs.
+async fn noter_changements(c: &impl GenericClient, table: &str, version: i64) -> Result<(), Erreur> {
+    let Some(k) = comparaison(table) else { return Ok(()) };
+    let ancienne = k.select.replace("{t}", table).replace(
+        "{cle}",
+        "x.cles && (select array_agg(cle_code('iud_id', b.valeur)) from code_barre b
+                     where b.reference_id = r.id and b.actif and b.type in ('gtin', 'iud_id'))",
+    );
+    let nouvelle = k.select.replace("{t}", &attente(table)).replace("{cle}", "x.primary_di = o.cle");
+    let mut valeurs: Vec<String> = k
+        .champs
+        .iter()
+        .enumerate()
+        .map(|(i, (nom, col))| format!("({}, '{}', o.{col}, n.{col})", i + 2, nom.replace('\'', "''")))
+        .collect();
+    let mut filtre = "v.avant is distinct from v.apres".to_string();
+    if k.fiche {
+        // Produit apparu ou disparu : une seule ligne, pas chacun de ses champs.
+        valeurs.insert(0, "(1, 'Présence au référentiel', case when o.cle is null then 'absent' else 'oui' end,
+                             case when n.cle is null then 'absent' else 'oui' end)".into());
+        filtre += " and (v.ordre = 1 or (o.cle is not null and n.cle is not null))";
+    }
+    c.execute(
+        &format!(
+            "insert into collecte_changement (version_id, reference_id, ordre, champ, avant, apres)
+             select $1, r.id, v.ordre, v.champ, v.avant, v.apres
+               from reference r join article a on a.id = r.article_id
+               left join lateral ({ancienne}) o on true
+               left join lateral ({nouvelle}) n on true
+              cross join lateral (values {v}) v(ordre, champ, avant, apres)
+              where r.actif and a.actif and {filtre}",
+            v = valeurs.join(", ")
+        ),
+        &[&version],
+    )
+    .await?;
+    Ok(())
+}
+
+// ------------------------------------------------------------------ Réception d'une version
+
+/// Lignes ajoutées, modifiées et retirées par la table `neuve`. Sans clé primaire, une ligne changée compte comme une
+/// ligne retirée et une ajoutée.
+async fn compter(c: &impl GenericClient, table: &str, neuve: &str) -> Result<(i64, i64, i64), Erreur> {
+    let (cle, donnees) = officiel::cle_et_donnees(c, table).await?;
+    let Some(cle) = cle else {
+        let cols = donnees.join(", ");
+        let l = c
+            .query_one(
+                &format!(
+                    "select (select count(*) from (select {cols} from {neuve} except all select {cols} from {table}) x),
+                            (select count(*) from (select {cols} from {table} except all select {cols} from {neuve}) x)"
+                ),
+                &[],
+            )
+            .await?;
+        return Ok((l.get(0), 0, l.get(1)));
+    };
+    let premier = cle.split(", ").next().unwrap_or_default();
+    let de = |p: &str| donnees.iter().map(|x| format!("{p}.{x}")).collect::<Vec<_>>().join(", ");
+    // Table réduite à sa clé : rien à modifier.
+    let change = if donnees.is_empty() { "false".to_string() } else { format!("row({}) is distinct from row({})", de("t"), de("n")) };
+    let l = c
+        .query_one(
+            &format!(
+                "select count(*) filter (where t.{premier} is null),
+                        count(*) filter (where t.{premier} is not null and n.{premier} is not null and {change}),
+                        count(*) filter (where n.{premier} is null)
+                   from {table} t full join {neuve} n using ({cle})"
+            ),
+            &[],
+        )
+        .await?;
+    Ok((l.get(0), l.get(1), l.get(2)))
+}
+
+/// Dernier paquet reçu du collecteur : la version est comparée à celle en place, puis appliquée d'office (rien de
+/// changé, ou référentiel réglé ainsi) ou mise en attente.
+pub async fn cloturer(c: &mut Object, table: &str, recu: &str, corps: &Value) -> Result<Response, Erreur> {
+    let libelle = corps["libelle"].as_str().unwrap_or(table);
+    let (version, fichier, empreinte) = (corps["version"].as_str(), corps["fichier"].as_str(), corps["empreinte"].as_str());
+    let neuve = attente(table);
+    let tx = c.transaction().await?;
+    verrouiller(&tx, table).await?;
+    remplacer_attente(&tx, table).await?;
+    let (cle, _) = officiel::cle_et_donnees(&tx, table).await?;
+    match &cle {
+        // Une même clé reçue deux fois : une seule ligne gardée.
+        Some(cle) => {
+            tx.batch_execute(&format!(
+                "create table {neuve} as select distinct on ({cle}) * from {recu} order by {cle}{}; drop table {recu}",
+                officiel::preference(table)
+            ))
+            .await?
+        }
+        None => tx.batch_execute(&format!("alter table {recu} rename to {neuve}")).await?,
+    }
+    for col in comparaison(table).map(|k| k.index).unwrap_or_default() {
+        tx.batch_execute(&format!("create index on {neuve} ({col})")).await?;
+    }
+    tx.batch_execute(&format!("analyze {neuve}")).await?;
+
+    let lignes: i64 = tx.query_one(&format!("select count(*) from {neuve}"), &[]).await?.get(0);
+    let avant: i64 = tx.query_one(&format!("select count(*) from {table}"), &[]).await?.get(0);
+    let (ajoutees, modifiees, retirees) = compter(&tx, table, &neuve).await?;
+    let baisse: i64 = tx
+        .query_one("select coalesce(nullif(parametre_texte('collecte_baisse_max'), ''), '20')::bigint", &[])
+        .await?
+        .get(0);
+    let alerte = (lignes * 100 < avant * (100 - baisse.min(100)))
+        .then(|| format!("{lignes} lignes au lieu de {avant} : le fichier est peut-être incomplet"));
+    let id: i64 = tx
+        .query_one(
+            "insert into collecte_version (referentiel, libelle, version, fichier, empreinte, lignes, ajoutees, modifiees, retirees, alerte, statut)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'en_attente') returning id",
+            &[&table, &libelle, &version, &fichier, &empreinte, &(lignes as i32), &(ajoutees as i32), &(modifiees as i32),
+              &(retirees as i32), &alerte],
+        )
+        .await?
+        .get(0);
+    noter_changements(&tx, table, id).await?;
+    let auto: bool = tx
+        .query_one("select application = 'auto' from collecte_referentiel where referentiel = $1", &[&table])
+        .await?
+        .get(0);
+    tx.commit().await?;
+
+    let rien = ajoutees + modifiees + retirees == 0;
+    let appliquee = alerte.is_none() && (auto || rien);
+    if appliquee {
+        appliquer_version(c, id, "automatique").await?;
+    }
+    Ok(json_brut(
+        json!({"version_id": id, "lignes": lignes, "ajoutees": ajoutees, "modifiees": modifiees, "retirees": retirees,
+               "alerte": alerte, "appliquee": appliquee})
+        .to_string(),
+        StatusCode::OK,
+    ))
+}
+
+/// Une seule version d'un même référentiel traitée à la fois.
+async fn verrouiller(tx: &Transaction<'_>, table: &str) -> Result<(), Erreur> {
+    tx.execute("select pg_advisory_xact_lock(hashtext('collecte ' || $1))", &[&table]).await?;
+    Ok(())
+}
+
+/// La version en attente cède la place à une plus récente.
+async fn remplacer_attente(tx: &Transaction<'_>, table: &str) -> Result<(), Erreur> {
+    tx.execute(
+        "update collecte_version set statut = 'remplacee', decidee_le = now() where referentiel = $1 and statut = 'en_attente'",
+        &[&table],
+    )
+    .await?;
+    tx.batch_execute(&format!("drop table if exists {}", attente(table))).await?;
+    Ok(())
+}
+
+/// Référentiel importé directement (outils/import_officiel.py) : noté dans l'historique, la version qui attendait n'a
+/// plus lieu d'être.
+pub async fn noter_import_direct(
+    tx: &Transaction<'_>, table: &str, libelle: &str, version: &Option<String>, fichier: &Option<String>, lignes: i32,
+) -> Result<(), Erreur> {
+    remplacer_attente(tx, table).await?;
+    tx.execute(
+        "insert into collecte_version (referentiel, libelle, version, fichier, lignes, statut, decidee_le, decidee_par)
+         values ($1, $2, $3, $4, $5, 'appliquee', now(), 'import')",
+        &[&table, &libelle, version, fichier, &lignes],
+    )
+    .await?;
+    Ok(())
+}
+
+async fn appliquer_version(c: &mut Object, id: i64, par: &str) -> Result<(), Erreur> {
+    let tx = c.transaction().await?;
+    let l = tx
+        .query_opt("select referentiel, libelle, version, fichier, ajoutees, modifiees, retirees from collecte_version where id = $1", &[&id])
+        .await?
+        .ok_or_else(|| Erreur(StatusCode::NOT_FOUND, "Version introuvable".into()))?;
+    let table: String = l.get(0);
+    let (libelle, version, fichier): (String, Option<String>, Option<String>) = (l.get(1), l.get(2), l.get(3));
+    verrouiller(&tx, &table).await?;
+    let statut: String = tx.query_one("select statut from collecte_version where id = $1", &[&id]).await?.get(0);
+    if statut != "en_attente" {
+        return Err(Erreur(StatusCode::CONFLICT, "Cette version a déjà été traitée".into()));
+    }
+    let neuve = attente(&table);
+    tx.execute("update collecte_version set statut = 'appliquee', decidee_le = now(), decidee_par = $2 where id = $1", &[&id, &par]).await?;
+    if table == "ref_eudamed" {
+        // Plusieurs millions de lignes : mise à jour par différence, hors de cette transaction. En cas d'échec, la
+        // version est perdue mais l'ancienne reste en place ; la prochaine vérification la renverra.
+        let recu = format!("_import_{table}");
+        tx.batch_execute(&format!("drop table if exists {recu}; alter table {neuve} rename to {recu}")).await?;
+        tx.commit().await?;
+        let r = officiel::appliquer_differences(c, &table, &recu, &libelle, &version, &fichier).await;
+        if r.is_err() {
+            c.execute("delete from collecte_version where id = $1", &[&id]).await?;
+        }
+        return r;
+    }
+    let lignes = officiel::remplacer(&tx, &table, &format!("from {neuve}"), &[]).await?;
+    officiel::noter_import(&tx, &table, &libelle, &version, &fichier, lignes as i64,
+        l.get::<_, Option<i32>>(4).map(i64::from), l.get::<_, Option<i32>>(5).map(i64::from), l.get::<_, Option<i32>>(6).map(i64::from)).await?;
+    tx.batch_execute(&format!("drop table {neuve}")).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+// ------------------------------------------------------------------ Pages
+
+/// Source à vérifier maintenant : demandée, ou échue (rythme et heure des réglages ; reprise 4 h après un échec).
+const A_FAIRE: &str = "(s.en_cours_depuis is null or s.en_cours_depuis < now() - interval '6 hours')
+    and (s.demandee_le is not null
+         or (parametre_texte('collecte_active') = 'oui' and s.actif and s.rythme_jours is not null
+             and (s.verifiee_le is null
+                  or (s.erreur is not null and s.verifiee_le < now() - interval '4 hours')
+                  or (current_date >= s.verifiee_le::date + s.rythme_jours
+                      and extract(hour from now()) >= least(parametre_texte('collecte_heure')::int, 23)))))";
+
+/// `GET /api/collecte` : le collecteur, chaque source, ses fichiers et ses référentiels (version en place, version en
+/// attente), les dernières décisions. `?compte=oui` : seulement le nombre de versions à valider.
+pub async fn lire(State(etat): State<Arc<Etat>>, Query(p): Query<HashMap<String, String>>) -> Result<Response, Erreur> {
+    let c = etat.pool.get().await?;
+    if p.contains_key("compte") {
+        let n: i64 = c.query_one("select count(*) from collecte_version where statut = 'en_attente'", &[]).await?.get(0);
+        return Ok(json_brut(json!({"total": n}).to_string(), StatusCode::OK));
+    }
+    let t: String = c
+        .query_one(
+            &format!(
+                "with v as (
+                    select v.*, (select count(distinct r.article_id) from collecte_changement x join reference r on r.id = x.reference_id
+                                  where x.version_id = v.id) as articles
+                      from collecte_version v
+                 )
+                 select json_build_object(
+                    'active', parametre_texte('collecte_active') = 'oui',
+                    'heure', parametre_texte('collecte_heure'),
+                    'vu_le', (select vu_le from collecte_etat),
+                    'repond', (select coalesce(vu_le > now() - interval '3 minutes', false) from collecte_etat),
+                    'depots', (select coalesce(json_agg(nom order by depose_le), '[]') from collecte_depot),
+                    'sources', (select json_agg(json_build_object('source', s.source, 'libelle', s.libelle, 'actif', s.actif,
+                            'rythme_jours', s.rythme_jours, 'verifiee_le', s.verifiee_le, 'erreur', s.erreur, 'bilan', s.bilan,
+                            'en_cours', s.en_cours_depuis is not null and s.en_cours_depuis > now() - interval '6 hours',
+                            'demandee', s.demandee_le is not null, 'a_faire', {A_FAIRE},
+                            'fichiers', (select json_agg(json_build_object('exemple', f.exemple, 'automatique', f.automatique,
+                                                'adresse', f.adresse) order by f.automatique desc, f.exemple)
+                                           from collecte_fichier f where s.source = any(f.sources)),
+                            'referentiels', (select json_agg(json_build_object('referentiel', x.referentiel, 'libelle', x.libelle,
+                                                'application', x.application, 'en_place', to_json(i), 'attente', to_json(v)) order by x.ordre)
+                                               from collecte_referentiel x
+                                               left join ref_import i on i.source = x.referentiel
+                                               left join v on v.referentiel = x.referentiel and v.statut = 'en_attente'
+                                              where x.source = s.source)) order by s.ordre) from collecte_source s),
+                    'historique', (select coalesce(json_agg(h order by h.decidee_le desc), '[]') from (
+                            select v.id, x.libelle, v.version, v.statut, v.lignes, v.ajoutees, v.modifiees, v.retirees, v.articles,
+                                   v.decidee_le, v.decidee_par
+                              from v join collecte_referentiel x using (referentiel)
+                             where v.statut in ('appliquee', 'ecartee') and coalesce(v.ajoutees + v.modifiees + v.retirees, 1) > 0
+                             order by v.decidee_le desc limit 30) h)
+                 )::text"
+            ),
+            &[],
+        )
+        .await?
+        .get(0);
+    Ok(json_brut(t, StatusCode::OK))
+}
+
+/// `GET /api/collecte/version/{id}` : la version et ce qu'elle change pour nos produits.
+pub async fn version(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
+    let c = etat.pool.get().await?;
+    let t: Option<String> = c
+        .query_opt(
+            "select json_build_object('version', to_json(v), 'libelle', x.libelle,
+                'changements', (select coalesce(json_agg(json_build_object('article_id', a.id, 'article', a.code, 'designation', a.designation,
+                        'reference_id', r.id, 'produit', r.code, 'laboratoire', r.laboratoire,
+                        'champ', k.champ, 'avant', k.avant, 'apres', k.apres) order by a.designation, a.id, r.id, k.ordre), '[]')
+                      from collecte_changement k join reference r on r.id = k.reference_id join article a on a.id = r.article_id
+                     where k.version_id = v.id))::text
+               from collecte_version v join collecte_referentiel x using (referentiel) where v.id = $1",
+            &[&id],
+        )
+        .await?
+        .map(|l| l.get(0));
+    t.map(|t| json_brut(t, StatusCode::OK)).ok_or_else(|| Erreur(StatusCode::NOT_FOUND, "Version introuvable".into()))
+}
+
+/// `POST /api/collecte/version/{id}/{action}` : `appliquer` (confirmer si le fichier a anormalement baissé) ou `ecarter`.
+pub async fn decider(
+    State(etat): State<Arc<Etat>>, Path((id, action)): Path<(i64, String)>, Json(corps): Json<Value>,
+) -> Result<Response, Erreur> {
+    let mut c = etat.pool.get().await?;
+    match action.as_str() {
+        "appliquer" => {
+            let alerte: Option<String> = c
+                .query_opt("select alerte from collecte_version where id = $1 and statut = 'en_attente'", &[&id])
+                .await?
+                .and_then(|l| l.get(0));
+            if let (Some(a), false) = (alerte, corps["_confirme"] == true) {
+                return Err(Erreur(StatusCode::CONFLICT, format!("À confirmer : {a}. Appliquer quand même cette version ?")));
+            }
+            appliquer_version(&mut c, id, "poste local").await?;
+        }
+        "ecarter" => {
+            let tx = c.transaction().await?;
+            let table: String = tx
+                .query_opt("select referentiel from collecte_version where id = $1", &[&id])
+                .await?
+                .ok_or_else(|| Erreur(StatusCode::NOT_FOUND, "Version introuvable".into()))?
+                .get(0);
+            verrouiller(&tx, &table).await?;
+            tx.execute(
+                "update collecte_version set statut = 'ecartee', decidee_le = now(), decidee_par = 'poste local' where id = $1",
+                &[&id],
+            )
+            .await?;
+            tx.batch_execute(&format!("drop table if exists {}", attente(&table))).await?;
+            tx.commit().await?;
+        }
+        _ => return Err(requete(format!("Action inconnue : {action}"))),
+    }
+    Ok(fait())
+}
+
+/// `PUT /api/collecte/source/{source}` `{"actif", "rythme_jours"}`.
+pub async fn regler_source(State(etat): State<Arc<Etat>>, Path(source): Path<String>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
+    let c = etat.pool.get().await?;
+    let rythme = corps["rythme_jours"].as_i64().map(|n| n.clamp(1, 366) as i16);
+    let n = c
+        .execute(
+            "update collecte_source set actif = coalesce($2, actif),
+                    rythme_jours = case when rythme_jours is null then null else coalesce($3, rythme_jours) end where source = $1",
+            &[&source, &corps["actif"].as_bool(), &rythme],
+        )
+        .await?;
+    if n == 0 { Err(requete("Source inconnue")) } else { Ok(fait()) }
+}
+
+/// `PUT /api/collecte/referentiel/{table}` `{"application": "validation" | "auto"}`.
+pub async fn regler_referentiel(State(etat): State<Arc<Etat>>, Path(table): Path<String>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
+    let mode = corps["application"].as_str().unwrap_or_default();
+    if !["validation", "auto"].contains(&mode) {
+        return Err(requete("Application : « validation » ou « auto »"));
+    }
+    let c = etat.pool.get().await?;
+    let n = c.execute("update collecte_referentiel set application = $2 where referentiel = $1", &[&table, &mode]).await?;
+    if n == 0 { Err(requete("Référentiel inconnu")) } else { Ok(fait()) }
+}
+
+/// `POST /api/collecte/verifier` `{"source"}` (sans source : toutes) : à vérifier au prochain passage du collecteur.
+pub async fn verifier(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
+    let c = etat.pool.get().await?;
+    c.execute(
+        "update collecte_source set demandee_le = now() where source = $1 or ($1 is null and actif and rythme_jours is not null)",
+        &[&corps["source"].as_str()],
+    )
+    .await?;
+    Ok(fait())
+}
+
+/// `POST /api/collecte/depot?nom=…` (le fichier en corps) : fichier déposé à la main, reconnu à son nom.
+pub async fn deposer(State(etat): State<Arc<Etat>>, Query(p): Query<HashMap<String, String>>, contenu: Bytes) -> Result<Response, Erreur> {
+    let nom = p.get("nom").map(|n| n.trim()).unwrap_or_default();
+    if contenu.is_empty() {
+        return Err(requete("Fichier vide"));
+    }
+    let mut c = etat.pool.get().await?;
+    let tx = c.transaction().await?;
+    let sources: Vec<String> = tx
+        .query_opt("select sources from collecte_fichier where $1 ~* ('^' || motif || '$')", &[&nom])
+        .await?
+        .ok_or_else(|| requete(format!("Fichier non reconnu : {nom}. Gardez le nom d'origine du téléchargement.")))?
+        .get(0);
+    tx.execute(
+        "insert into collecte_depot (nom, contenu) values ($1, $2)
+         on conflict (nom) do update set contenu = excluded.contenu, depose_le = now()",
+        &[&nom, &contenu.as_ref()],
+    )
+    .await?;
+    tx.execute("update collecte_source set demandee_le = now() where source = any($1)", &[&sources]).await?;
+    tx.commit().await?;
+    Ok(fait())
+}
+
+// ------------------------------------------------------------------ Côté collecteur
+
+/// `POST /api/collecte/travail` : le collecteur signale sa présence, et reçoit les fichiers déposés et les sources à
+/// vérifier, avec les fichiers dont vient chaque version en place.
+pub async fn travail(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
+    let c = etat.pool.get().await?;
+    c.execute("update collecte_etat set vu_le = now()", &[]).await?;
+    let t: String = c
+        .query_one(
+            &format!(
+                "select json_build_object(
+                    'depots', (select coalesce(json_agg(json_build_object('id', id, 'nom', nom) order by id), '[]') from collecte_depot),
+                    'sources', (select coalesce(json_agg(s.source order by s.ordre), '[]') from collecte_source s where {A_FAIRE}),
+                    'fichiers_en_place', (select coalesce(json_object_agg(source, fichier), '{{}}') from ref_import)
+                 )::text"
+            ),
+            &[],
+        )
+        .await?
+        .get(0);
+    Ok(json_brut(t, StatusCode::OK))
+}
+
+/// `GET /api/collecte/depot/{id}` : le fichier déposé ; `DELETE` : le collecteur l'a rangé.
+pub async fn depot(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
+    let c = etat.pool.get().await?;
+    let l = c
+        .query_opt("select contenu from collecte_depot where id = $1", &[&id])
+        .await?
+        .ok_or_else(|| Erreur(StatusCode::NOT_FOUND, "Fichier déposé introuvable".into()))?;
+    Ok(([(header::CONTENT_TYPE, "application/octet-stream")], l.get::<_, Vec<u8>>(0)).into_response())
+}
+
+pub async fn depot_range(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
+    etat.pool.get().await?.execute("delete from collecte_depot where id = $1", &[&id]).await?;
+    Ok(fait())
+}
+
+/// `POST /api/collecte/source/{source}/etat` `{"etape": "debut" | "fin", "erreur", "bilan"}`.
+pub async fn suivre(State(etat): State<Arc<Etat>>, Path(source): Path<String>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
+    let c = etat.pool.get().await?;
+    match corps["etape"].as_str() {
+        Some("debut") => {
+            c.execute("update collecte_source set en_cours_depuis = now(), demandee_le = null where source = $1", &[&source]).await?
+        }
+        Some("fin") => {
+            c.execute(
+                "update collecte_source set en_cours_depuis = null, verifiee_le = now(), erreur = $2, bilan = $3 where source = $1",
+                &[&source, &corps["erreur"].as_str(), &corps["bilan"].as_str()],
+            )
+            .await?
+        }
+        _ => return Err(requete("Étape : « debut » ou « fin »")),
+    };
+    Ok(fait())
+}
+
+/// `GET /api/collecte/connue?referentiel=…&empreinte=…` : ce contenu est-il celui de la dernière version reçue (en
+/// attente, appliquée ou écartée) ? Il n'est alors pas renvoyé.
+pub async fn connue(State(etat): State<Arc<Etat>>, Query(p): Query<HashMap<String, String>>) -> Result<Response, Erreur> {
+    let c = etat.pool.get().await?;
+    let oui: bool = c
+        .query_one(
+            "select coalesce((select empreinte = $2 from collecte_version where referentiel = $1 order by id desc limit 1), false)",
+            &[&p.get("referentiel"), &p.get("empreinte")],
+        )
+        .await?
+        .get(0);
+    Ok(json_brut(json!({"connue": oui}).to_string(), StatusCode::OK))
+}

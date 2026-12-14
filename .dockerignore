@@ -4,3 +4,5 @@
 !src
 !migrations
 !web
+!outils/import_officiel.py
+!outils/collecteur.py

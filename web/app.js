@@ -458,6 +458,7 @@ async function demarrer() {
 const OUTILS = {
   parametres: ["Paramètres généraux", "⚙", "Alertes, prix, commandes : ce qui vaut pour toute l'installation."],
   carte_referentiels: ["Carte des référentiels", "⇶", "Sources officielles et centrales, référentiels articles, établissements : qui utilise quoi."],
+  mises_a_jour: ["Mises à jour des référentiels", "⟳", "BDPM, UCD, LPP, EUDAMED : nouvelles versions à valider, et ce qu'elles changent pour nos articles."],
   creer: ["Créer depuis les référentiels", "✚", "Médicament, DM, DMI, économat, fournisseur : préremplis d'après la BDPM, EUDAMED, la LPP."],
   societes: ["Sociétés des référentiels", "◎", "Titulaires CIP et fabricants LPP, à reprendre comme fournisseurs."],
   achats: ["Réapprovisionnement", "＋", "Quantités à commander d'après la consommation (jours à couvrir) ou les seuils, une commande par fournisseur."],

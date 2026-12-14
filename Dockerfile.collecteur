@@ -1,0 +1,11 @@
+# Collecteur des référentiels officiels (outils/collecteur.py), lancé par docker compose --profile collecte.
+# LibreOffice lit les anciens .xls de l'ATIH.
+
+FROM python:3.13-slim-trixie
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl libreoffice-calc-nogui \
+ && rm -rf /var/lib/apt/lists/*
+ENV TZ=Europe/Paris HOME=/tmp
+WORKDIR /app
+COPY outils/import_officiel.py outils/collecteur.py ./
+CMD ["sh", "-c", "exec python -I -X utf8 collecteur.py /donnees --api \"$STOCKS_API\""]

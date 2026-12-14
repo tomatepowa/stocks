@@ -116,7 +116,7 @@ Activités couvertes : MCO, SMR, HAD.
 - **Mises à jour** :
   - l'outil détecte chaque nouvelle publication ;
   - il prépare la liste des changements (nouveautés, prix, radiations) ;
-  - rien n'est appliqué sans la validation du pharmacien.
+  - rien n'est appliqué sans la validation du pharmacien, sauf les référentiels qu'il règle en « appliqué d'office » (par défaut, les ruptures de l'ANSM et EUDAMED).
 - **Ce que les formats ATIH 2026 imposent selon le secteur** (vérifié dans les classeurs « formats_mco_2026 », « formats_smr_2026 » et « formats_had_2026 ») :
   - **cliniques privées (ex-OQN)** : en MCO et en SMR, les médicaments en sus et les DMI en sus sont **facturés** sur la facture du séjour, et non déclarés par FICHCOMP. Ils passent dans le RSF H (médicaments : code UCD sur 7, indication, coefficient de fractionnement, prix d'achat unitaire TTC, quantité, montants) et le RSF P (prothèses : code LPP, quantité, tarif LPP ou prix sur devis, prix d'achat unitaire). Ces enregistrements portent le n° d'immatriculation et le n° de facture : c'est le logiciel de facturation (HM) qui les produit. L'outil lui fournit les lignes de délivrance en sus (séjour, date, code, indication, quantité, prix d'achat) ;
   - **HAD ex-OQN** : l'outil produit lui-même les FICHCOMP « MED AP-AC » (type 09) et « MCHL » (médicaments coûteux hors liste, type 11), en enregistrements de 103 caractères, avec le n° d'entrée et le n° de facture ;

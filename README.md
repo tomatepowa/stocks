@@ -68,26 +68,38 @@ ATC, LPP, UCD, CIP et dispositifs médicaux d'EUDAMED sont importés des sources
 | Médicaments d'intérêt thérapeutique majeur | BDPM de l'ANSM | `CIS_MITM.txt` |
 | Dispositifs médicaux (IUD-ID, fabricant, classe, EMDN, conditionnements) | EUDAMED, Commission européenne (fichier complet refait chaque jour, plus de 1,8 Go) | `eudamed-udi-full.json.gz` |
 
-Mise à jour : déposer les fichiers téléchargés dans un dossier, puis
+### Mises à jour automatiques
+
+Le **collecteur** (`outils/collecteur.py`, conteneur à part) télécharge les fichiers publics et envoie au serveur chaque nouvelle
+version :
+
+    docker compose --profile collecte up -d --build
+
+(ou `COMPOSE_PROFILES=collecte` dans un fichier `.env`, pour qu'il suive `docker compose up`). Tout se règle et se valide à l'écran :
+Référentiels › **Mises à jour des référentiels**.
+
+- **Vérification automatique** : à cocher. Chaque source a son rythme (BDPM, UCD et LPP chaque jour, EUDAMED chaque semaine, à partir de 5 h) ; « Vérifier maintenant » marche toujours.
+- **À valider** : une nouvelle version est comparée à celle en place ; la page montre ce qui change pour nos articles (prix, tarif, radiation, liste en sus, délivrance…). On l'applique ou on l'écarte. Les ruptures de l'ANSM et EUDAMED s'appliquent d'office ; c'est réglable référentiel par référentiel.
+- **Garde-fous** : une version qui perd plus de 20 % de ses lignes (réglable) ne s'applique jamais d'office ; un fichier illisible ou manquant laisse la version en place.
+- **Fichiers à déposer**, une fois par an (« Déposer un fichier… ») : `ref_cip_AAAA.xlsx` et `ref_ucd_AAAA.xlsx` (ATIH), `NB_AAAA_atc1` à `atc5.CSV.gz` (Open Medic). Un serveur sans Internet reçoit tous ses fichiers ainsi (sauf EUDAMED, trop gros).
+
+Les articles, les tarifs des fournisseurs et le stock ne sont jamais modifiés par une mise à jour.
+
+### À la main
+
+Fichiers téléchargés dans un dossier, importés sans validation :
 
     python -I outils/import_officiel.py DOSSIER
 
-La BDPM (tous ses fichiers) se télécharge et s'importe d'une seule commande, à planifier chaque jour (les ruptures
-changent souvent) :
+La BDPM et EUDAMED se téléchargent aussi par cette commande (`--seulement=bdpm --telecharger`, `--seulement=eudamed --telecharger`).
 
-    python -I outils/import_officiel.py DOSSIER --seulement=bdpm --telecharger
-
-Ce qu'elle apporte se lit sur la fiche du produit (carte « Référentiels officiels » : délivrance, avis de la HAS, rupture,
+Ce que la BDPM apporte se lit sur la fiche du produit (carte « Référentiels officiels » : délivrance, avis de la HAS, rupture,
 MITM, agrément aux collectivités) et de l'article (bandeau BDPM : ruptures en cours, classement qui contredit celui de
 l'article) ; l'assistant de création propose le classement et la prescription restreinte (réserve hospitalière,
 prescription hospitalière, prescription initiale hospitalière…) d'après les conditions de
 délivrance (l'assimilation aux stupéfiants, absente de la BDPM, reste à choisir).
 
-EUDAMED se télécharge et s'importe d'une seule commande, à planifier chaque semaine (tâche planifiée Windows, cron) :
-
-    python -I outils/import_officiel.py DOSSIER --seulement=eudamed --telecharger
-
-Le fichier n'est téléchargé que s'il a changé (ETag gardé à côté), et une version déjà importée n'est pas renvoyée
+Le fichier d'EUDAMED n'est téléchargé que s'il a changé (ETag gardé à côté), et une version déjà importée n'est pas renvoyée
 (`--forcer` pour la renvoyer). EUDAMED est mis à jour **par différence** : seuls les dispositifs ajoutés, modifiés ou
 disparus du fichier sont écrits, sans bloquer la lecture ; chaque dispositif garde la date où il est apparu ou a changé, et
 l'import note son bilan (ajoutés, modifiés, retirés). La Commission ne publie pas de fichier des seules différences, et son

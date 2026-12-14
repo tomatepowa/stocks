@@ -9,7 +9,7 @@
 const PAGES = {
   import: () => pageImport(), admin_pui: () => pageAdminPui(), registre: () => pageRegistre(),
   rappel: () => pageRappel(), cessions: () => pageCessions(), plan: () => pagePlan(),
-  vue_stock: () => pageVueStock(), parametres: () => pageParametres(), carte_referentiels: () => pageCarteReferentiels(), codes: () => pageCodes(),
+  vue_stock: () => pageVueStock(), parametres: () => pageParametres(), carte_referentiels: () => pageCarteReferentiels(), mises_a_jour: () => pageMisesAJour(), codes: () => pageCodes(),
   societes: () => pageSocietes(), receptionner: () => pageReception(), creer: () => pageCreer(),
   achats: () => pageAchats(), ruptures: () => pageRuptures(), tarifs: () => pageTarifs(), preparer: () => pagePreparer(), bon_commande: () => pageBonCommande(),
 };

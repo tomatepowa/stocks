@@ -28,6 +28,8 @@ pour EUDAMED, chaque jour pour la BDPM, dont les ruptures changent souvent). --s
 la BDPM (cip, generiques, compositions, cpd, disponibilite, avis_has, mitm).
 """
 import csv
+import datetime
+import filecmp
 import glob
 import gzip
 import io
@@ -44,6 +46,13 @@ import urllib.request
 import zipfile
 
 API = "http://127.0.0.1:8090/api"
+STRICT = False  # collecteur : un fichier illisible arrête la lecture, au lieu de donner un référentiel incomplet
+
+
+def anomalie(texte):
+    if STRICT:
+        raise ValueError(texte)
+    print(f"  ! {texte}")
 
 
 # ------------------------------------------------------------------ Lecteurs
@@ -101,22 +110,29 @@ def html_texte(s):
 
 
 def xls_en_lignes(chemin):
-    """Ancien .xls : converti en CSV par LibreOffice (première feuille)."""
+    """Ancien .xls : converti en .xlsx par LibreOffice (première feuille). Pas en CSV : les dates y suivraient la langue du
+    système (mois et jour inversés sur un serveur en anglais)."""
     soffice = shutil.which("soffice") or next((p for p in (r"C:\Program Files\LibreOffice\program\soffice.exe",
                                                           r"C:\Program Files (x86)\LibreOffice\program\soffice.exe") if os.path.exists(p)), None)
     if not soffice:
-        print(f"  ! LibreOffice introuvable : {os.path.basename(chemin)} ignoré (ouvrez-le et enregistrez-le en .xlsx)")
+        anomalie(f"LibreOffice introuvable : {os.path.basename(chemin)} ignoré (ouvrez-le et enregistrez-le en .xlsx)")
         return None
     with tempfile.TemporaryDirectory() as tmp:
-        subprocess.run([soffice, "--headless", "--convert-to", "csv:Text - txt - csv (StarCalc):59,34,76,1,,0,false,true,false,false,false,1",
-                        "--outdir", tmp, chemin], check=True, capture_output=True)
-        sortie = glob.glob(os.path.join(tmp, "*.csv"))[0]
-        return list(csv.reader(open(sortie, encoding="utf-8"), delimiter=";"))
+        subprocess.run([soffice, "--headless", "--convert-to", "xlsx", "--outdir", tmp, chemin], check=True, capture_output=True)
+        return lire_xlsx(glob.glob(os.path.join(tmp, "*.xlsx"))[0])
+
+
+def lire_classeur(chemin):
+    """Première feuille d'un classeur, .xlsx ou ancien .xls (reconnu à son contenu : l'extension varie d'un mois à l'autre)."""
+    with open(chemin, "rb") as f:
+        return lire_xlsx(chemin) if f.read(2) == b"PK" else xls_en_lignes(chemin)
 
 
 def date_iso(s):
-    """AAAAMMJJ ou JJ/MM/AAAA → AAAA-MM-JJ (vide : None)."""
+    """AAAAMMJJ, JJ/MM/AAAA ou n° de jour d'Excel (cellule de date d'un .xlsx) → AAAA-MM-JJ (vide : None)."""
     s = (s or "").strip()
+    if re.fullmatch(r"[2-7]\d{4}", s):
+        return (datetime.date(1899, 12, 30) + datetime.timedelta(days=int(s))).isoformat()
     if re.fullmatch(r"\d{8}", s) and s != "00000000":
         return f"{s[:4]}-{s[4:6]}-{s[6:]}"
     m = re.fullmatch(r"(\d{2})/(\d{2})/(\d{4})", s)
@@ -144,7 +160,6 @@ def un(dossier, motif):
 
 def envoyer(table, libelle, fichiers, lignes):
     """Remplace le référentiel en entier. Version : les fichiers lus et leur date (les noms de la BDPM n'en portent pas)."""
-    import datetime
     presents = [f for f in fichiers if f]
     date = max((os.path.getmtime(f) for f in presents), default=None)
     version = ", ".join(os.path.basename(f) for f in presents) + (f" du {datetime.date.fromtimestamp(date).strftime('%d/%m/%Y')}" if date else "")
@@ -204,20 +219,26 @@ BDPM_FICHIERS = ["CIS_bdpm.txt", "CIS_CIP_bdpm.txt", "CIS_COMPO_bdpm.txt", "CIS_
 
 def telecharger_bdpm(dossier):
     """Télécharge les fichiers de la BDPM dans le dossier (quelques Mo chacun). Un fichier vide ou en échec garde la
-    version précédente."""
+    version précédente ; un fichier inchangé garde sa date. Rend les noms en échec."""
     print("Téléchargement de la BDPM…")
+    echecs = []
     for nom in BDPM_FICHIERS:
         fichier = os.path.join(dossier, nom)
         partiel = fichier + ".partiel"
         code = subprocess.run(["curl", "-sS", "-L", "--retry", "3", "-A", AGENT, "-o", partiel, "-w", "%{http_code}", BDPM_URL + nom],
                               capture_output=True, text=True).stdout.strip()[-3:]
         if code == "200" and os.path.exists(partiel) and os.path.getsize(partiel) > 0:
-            os.replace(partiel, fichier)
+            if os.path.exists(fichier) and filecmp.cmp(partiel, fichier, shallow=False):
+                os.remove(partiel)
+            else:
+                os.replace(partiel, fichier)
             print(f"  ok  {nom} : {os.path.getsize(fichier) / 1e6:.1f} Mo")
         else:
             if os.path.exists(partiel):
                 os.remove(partiel)
             print(f"  ! {nom} non téléchargé (réponse {code or 'aucune'}) : la version précédente reste")
+            echecs.append(nom)
+    return echecs
 
 
 def deja_importe(table, version):
@@ -233,7 +254,6 @@ def envoyer_paquets(table, libelle, fichier, lignes, taille=20000, forcer=False)
     """Référentiel trop gros pour un seul envoi : paquets mis de côté par le serveur, qui met la table à jour par
     différence au dernier (la version précédente reste consultable pendant ce temps). Une version déjà importée n'est
     pas renvoyée, sauf `forcer`."""
-    import datetime
     version = f"{os.path.basename(fichier)} du {datetime.date.fromtimestamp(os.path.getmtime(fichier)).strftime('%d/%m/%Y')}"
     if not forcer and deja_importe(table, version):
         print(f"  déjà à jour  {libelle} : {version}")
@@ -280,6 +300,23 @@ def atc(d):
         envoyer("ref_atc", "Classification ATC (Open Medic, Assurance Maladie)", [un(d, "NB_*_atc5.CSV.gz")], list(lignes.values()))
 
 
+def etat_en_sus(evenements, jour=None):
+    """Un code est-il en sus, et depuis quand ? `evenements` : (publication, effet, événement), du plus récent au plus
+    ancien comme dans les historiques de l'ATIH. Un événement compte à sa date d'effet, sinon à sa publication, et
+    seulement une fois cette date atteinte ; une radiation partielle (une indication) laisse le code en sus."""
+    jour = jour or datetime.date.today().isoformat()
+    en_sus, depuis = False, None
+    dates = [(date_iso(effet) or date_iso(publication) or "", evenement.strip().lower()) for publication, effet, evenement in evenements]
+    for date, e in sorted(reversed(dates), key=lambda x: x[0]):
+        if date > jour or "partiel" in e:
+            continue
+        if e.startswith(("radiation", "suppression", "ne figure plus")):
+            en_sus, depuis = False, None
+        elif e.startswith(("inscription", "figure")):
+            en_sus, depuis = True, (depuis if en_sus else date or None)
+    return en_sus, depuis
+
+
 def lpp(d):
     fa = un(d, "arborescence*lpp*.xlsx")
     if fa:
@@ -300,29 +337,31 @@ def lpp(d):
     for h in lire_dbf(z.read(nom(r"lpp_histo_tot"))):
         if not h["FINHISTO"] or h["FINHISTO"] == "00000000":
             tarifs[h["CODE_TIPS"]] = (nombre(h["TARIF"]), date_iso(h["DEBUTVALID"]))
-    # Liste en sus (ATIH) : le dernier événement de chaque code dit s'il est inscrit.
+    # Liste en sus (ATIH) : les événements de chaque code disent s'il est inscrit.
     en_sus = {}
     fs = un(d, "Historique liste LPP en sus*.xls*")
     if fs:
-        lignes_sus = xls_en_lignes(fs) if fs.endswith(".xls") else lire_xlsx(fs)
+        lignes_sus = lire_classeur(fs)
         entete = next((i for i, r in enumerate(lignes_sus or []) if any("Code LPP" in c for c in r)), None)
-        if entete is not None:
+        if entete is None:
+            anomalie(f"{os.path.basename(fs)} : colonne « Code LPP » introuvable, liste en sus non lue")
+        else:
             t = lignes_sus[entete]
             ic, ie, idt = t.index(next(c for c in t if "Code LPP" in c)), t.index(next(c for c in t if c.startswith("Ev"))), t.index(next(c for c in t if "effet" in c))
-            evts = sorted((date_iso(r[idt]) or "", r[ic].strip(), r[ie].lower()) for r in lignes_sus[entete + 1:] if len(r) > ie and r[ic].strip())
-            for dt, code, ev in evts:
-                if "radiation" in ev:
-                    en_sus[code] = "radié"
-                elif "inscription" in ev:
-                    en_sus[code] = dt or None
+            ip = t.index(next(c for c in t if "publication" in c))
+            evenements = {}
+            for r in lignes_sus[entete + 1:]:
+                if len(r) > ie and r[ic].strip():
+                    evenements.setdefault(r[ic].strip(), []).append((r[ip], r[idt], r[ie]))
+            en_sus = {code: etat_en_sus(e) for code, e in evenements.items()}
     lignes = []
     for f in fiches:
         chemin = ".".join(f[f"ARBO{k}"] for k in range(1, 11) if f.get(f"ARBO{k}") not in (None, "", "0"))
         tarif, depuis = tarifs.get(f["CODE_TIPS"], (None, None))
         lignes.append({"code": f["CODE_TIPS"], "libelle": f["NOM_COURT"], "chemin": chemin or None, "tarif": tarif, "tarif_depuis": depuis,
                        "date_fin": date_iso(f["DATE_FIN"]), "type_prestation": f["TYPE_PREST"] or None, "indication": f["INDICATION"] or None,
-                       "en_sus": f["CODE_TIPS"] in en_sus and en_sus[f["CODE_TIPS"]] != "radié",
-                       "en_sus_depuis": None if en_sus.get(f["CODE_TIPS"]) == "radié" else en_sus.get(f["CODE_TIPS"])})
+                       "en_sus": en_sus.get(f["CODE_TIPS"], (False, None))[0],
+                       "en_sus_depuis": en_sus.get(f["CODE_TIPS"], (False, None))[1]})
     envoyer("ref_lpp", "Nomenclature LPP (Assurance Maladie) et liste en sus (ATIH)", [fz, fs], lignes)
 
 
@@ -347,26 +386,28 @@ def ucd(d):
             l["motif_fin"] = u["MOTIF_FIN"] or None
     fs = un(d, "Historique liste UCD en sus*.xls*")
     if fs:
-        lignes_sus = xls_en_lignes(fs) if fs.endswith(".xls") else lire_xlsx(fs)
+        lignes_sus = lire_classeur(fs)
         entete = next((i for i, r in enumerate(lignes_sus or []) if "UCD 7" in r), None)
-        if entete is not None:
+        if entete is None:
+            anomalie(f"{os.path.basename(fs)} : colonne « UCD 7 » introuvable, liste en sus non lue")
+        else:
             t = lignes_sus[entete]
             i7, ie, idt = t.index("UCD 7"), t.index(next(c for c in t if c.startswith("Ev"))), t.index(next(c for c in t if "effet" in c))
             idci = next((t.index(c) for c in t if c.startswith("Dénomination")), None)
             iatc = next((t.index(c) for c in t if "ATC" in c), None)
-            for r in sorted(lignes_sus[entete + 1:], key=lambda r: (date_iso(r[idt]) or "") if len(r) > idt else ""):
+            ip = t.index(next(c for c in t if "publication" in c))
+            evenements = {}
+            for r in reversed(lignes_sus[entete + 1:]):  # le plus ancien d'abord : le dernier libellé reste
                 if len(r) <= ie or not re.fullmatch(r"\d{7}", r[i7].strip()):
                     continue
                 l = base.setdefault(r[i7].strip(), {"ucd7": r[i7].strip(), "ucd13": cle_ucd13(r[i7].strip()), "libelle": r[3]})
-                ev = r[ie].lower()
-                if "radiation" in ev:
-                    l["en_sus"], l["en_sus_depuis"] = False, None
-                elif "inscription" in ev:
-                    l["en_sus"], l["en_sus_depuis"] = True, date_iso(r[idt])
+                evenements.setdefault(r[i7].strip(), []).insert(0, (r[ip], r[idt], r[ie]))
                 if idci is not None and len(r) > idci and r[idci].strip():
                     l["dci"] = r[idci].strip()
                 if iatc is not None and len(r) > iatc and r[iatc].strip():
                     l["code_atc"] = r[iatc].strip()
+            for code, e in evenements.items():
+                base[code]["en_sus"], base[code]["en_sus_depuis"] = etat_en_sus(e)
     for l in base.values():
         l.setdefault("en_sus", False)
     if base:

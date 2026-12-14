@@ -532,7 +532,6 @@ option.per-perime { color: var(--alerte); }
 .cref.survol .cref-liens path { opacity: .12; }
 .cref.survol .cref-liens path.eclaire { opacity: 1; }
 .cref-maj { margin: 12px 0; font-size: 13px; color: var(--fg-doux); }
-.cref-maj summary { cursor: pointer; font-weight: 600; color: var(--fg); }
 /* Référentiels officiels sur la fiche article */
 .officiel { grid-column: 1 / -1; background: #f4f8fb; border: 1px solid #d5e3ee; border-radius: var(--rayon-petit); padding: 6px 10px; margin-bottom: 6px; font-size: 12.5px; }
 .officiel-tete { display: flex; align-items: center; gap: 10px; margin-bottom: 3px; }
@@ -1552,3 +1551,23 @@ body.en-tunnel.mode-fiche .cadre { grid-template-columns: minmax(0, 1fr); }
 .ru-equiv > div + div { margin-top: 2px; }
 
 #ac-jours.invalide { border-color: #c0392b; background: #fdf0ee; }
+
+/* Mises à jour des référentiels officiels (#mises_a_jour) */
+.mj-titre { display: flex; align-items: baseline; gap: 10px; margin: 12px 0 6px; }
+.mj-titre h2 { font-size: 15px; margin: 0; }
+.mj-rien { color: var(--fg-doux); margin: 8px 0; }
+.mj-actions { white-space: nowrap !important; text-align: right; }
+.mj-sources select { min-height: 26px; padding: 2px 6px; font-size: 12.5px; }
+.mj-sources td:nth-child(1) { width: 24%; }
+.mj-sources td:nth-child(3) { width: 150px; }
+.mj-sources td:nth-child(4) { width: 150px; }
+.mj-sources .mj-tete td { background: var(--fond-doux); border-top: 1px solid var(--trait-fort); }
+.mj-ref { padding-left: 20px !important; }
+.mj-erreur { color: var(--alerte); font-size: 12.5px; }
+.mj-fichiers { font-size: 12.5px; }
+.mj-fichiers summary, .mj-historique summary { cursor: pointer; color: var(--fg-doux); }
+.mj-manuel { color: #8a5300; font-weight: 600; }
+.mj-historique { margin: 14px 0; }
+.mj-historique .tableau { margin-top: 6px; }
+.mj-detail > td { background: var(--fond-page); padding: 6px 12px 10px !important; }
+.mj-detail table { width: 100%; background: var(--fond); }

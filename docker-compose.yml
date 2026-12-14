@@ -30,5 +30,25 @@ services:
       db:
         condition: service_healthy
 
+  # Mises à jour des référentiels officiels : télécharge les fichiers publics et les envoie au serveur. Lancé seulement
+  # si on le demande : docker compose --profile collecte up -d (ou COMPOSE_PROFILES=collecte dans .env).
+  collecteur:
+    profiles: [collecte]
+    build:
+      context: .
+      dockerfile: Dockerfile.collecteur
+    image: stocks-collecteur
+    restart: unless-stopped
+    init: true
+    environment:
+      STOCKS_API: http://serveur:8090/api
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: serveur
+    volumes:
+      - referentiels:/donnees
+    depends_on:
+      - serveur
+
 volumes:
   pgdata:
+  referentiels:

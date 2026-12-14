@@ -4,6 +4,7 @@
 //! (`/api/…`) et les pages de `web/`.
 
 mod assistant;
+mod collecte;
 mod commandes;
 mod crud;
 mod en_ligne;
@@ -23,7 +24,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use axum::extract::DefaultBodyLimit;
-use axum::routing::{any, get, post};
+use axum::routing::{any, get, post, put};
 use axum::Router;
 use clap::Parser;
 use deadpool_postgres::{Manager, Pool};
@@ -67,6 +68,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("001_schema", include_str!("../migrations/001_schema.sql")),
     ("002_lot_ou_serie", include_str!("../migrations/002_lot_ou_serie.sql")),
     ("003_contenance_unite", include_str!("../migrations/003_contenance_unite.sql")),
+    ("004_collecte", include_str!("../migrations/004_collecte.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {
@@ -154,6 +156,17 @@ async fn main() -> Result<()> {
         .route("/api/officiel/equivalents", get(officiel::equivalents))
         .route("/api/officiel/recherche", get(officiel::rechercher))
         .route("/api/officiel/societes", get(officiel::societes))
+        .route("/api/collecte", get(collecte::lire))
+        .route("/api/collecte/verifier", post(collecte::verifier))
+        .route("/api/collecte/travail", post(collecte::travail))
+        .route("/api/collecte/connue", get(collecte::connue))
+        .route("/api/collecte/source/{source}", put(collecte::regler_source))
+        .route("/api/collecte/source/{source}/etat", post(collecte::suivre))
+        .route("/api/collecte/referentiel/{table}", put(collecte::regler_referentiel))
+        .route("/api/collecte/version/{id}", get(collecte::version))
+        .route("/api/collecte/version/{id}/{action}", post(collecte::decider))
+        .route("/api/collecte/depot", post(collecte::deposer).layer(DefaultBodyLimit::max(200 * 1024 * 1024)))
+        .route("/api/collecte/depot/{id}", get(collecte::depot).delete(collecte::depot_range))
         .route("/api/codes/trouver", get(officiel::trouver))
         .route("/api/identifier", get(en_ligne::identifier))
         .route("/api/en_ligne/entreprises", get(en_ligne::entreprises))

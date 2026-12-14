@@ -78,11 +78,8 @@ async function pageCarteReferentiels() {
       <div class="cref-colonne"><h4>Référentiels articles</h4>${d.referentiels.map(referentiel).join("") || `<p class="vide">Aucun référentiel articles.</p>`}</div>
       <div class="cref-colonne"><h4>Établissements</h4>${d.etablissements.map(etablissement).join("")}</div>
     </div></div>
-    <details class="cref-maj"><summary>Mettre à jour les référentiels officiels</summary>
-      <p>Télécharger les nouvelles versions (BDPM de l'ANSM, nomenclatures UCD et LPP de l'Assurance Maladie, listes en sus et
-        référentiels UCD/CIP de l'ATIH, Open Medic pour l'ATC, EUDAMED) dans un dossier, puis <code>python -I outils/import_officiel.py DOSSIER</code>.
-        Les catalogues des centrales se chargent par <a href="#import">l'import de catalogues</a>.</p>
-      ${d.officiels.length ? `<ul>${d.officiels.map((o) => `<li><b>${esc(o.libelle)}</b> : ${esc(o.version || "")}</li>`).join("")}</ul>` : ""}</details>`;
+    <p class="cref-maj"><a href="#mises_a_jour">Mises à jour des référentiels officiels</a> : versions en place, nouvelles versions à valider.
+      Les catalogues des centrales se chargent par <a href="#import">l'import de catalogues</a>.</p>`;
 
   const carte = $(".cref", zone);
   const tous = [...liens.map((l) => ({ ...l, genre: "source" })), ...usages.map((u) => ({ ...u, genre: `usage type-${couleurNature(u.nature) || "neutre"}` }))];

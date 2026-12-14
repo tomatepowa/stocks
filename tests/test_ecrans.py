@@ -25,6 +25,7 @@ ECRANS = {
     "recherche officielle LPP": "/officiel/recherche?type=lpp&q=hanche",
     "sociétés des référentiels": "/officiel/societes?limite=50",
     "versions des référentiels": "/officiel",
+    "mises à jour des référentiels": "/collecte",
     "achats : besoins": "/achats?magasin_id={m}&etablissement_id={e}",
     "achats : catalogue": "/achats?magasin_id={m}&etablissement_id={e}&catalogue=oui",
     "achats : jours imposés": "/achats?magasin_id={m}&etablissement_id={e}&jours=30&periode=30",

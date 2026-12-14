@@ -10,6 +10,7 @@ use axum::response::Response;
 use axum::Json;
 use serde_json::{json, Value};
 
+use crate::collecte;
 use crate::crud::{json_brut, Erreur};
 use crate::Etat;
 
@@ -47,14 +48,21 @@ pub async fn importer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
     let fichier = corps["fichier"].as_str().map(str::to_string);
     let mut c = etat.pool.get().await?;
     let tx = c.transaction().await?;
+    remplacer(&tx, table, &format!("from json_populate_recordset(null::{table}, $1::text::json)"), &[&json]).await?;
+    noter_import(&tx, table, &libelle, &version, &fichier, lignes as i64, None, None, None).await?;
+    collecte::noter_import_direct(&tx, table, &libelle, &version, &fichier, lignes).await?;
+    tx.commit().await?;
+    imports(State(etat)).await
+}
+
+/// Remplace tout le contenu d'un référentiel par les lignes de `depuis` (« from … ») ; rend leur nombre.
+pub async fn remplacer(
+    tx: &deadpool_postgres::Transaction<'_>, table: &str, depuis: &str, valeurs: &[&(dyn tokio_postgres::types::ToSql + Sync)],
+) -> Result<u64, Erreur> {
     tx.batch_execute(&format!("delete from {table}")).await?;
     // Colonnes ordinaires seulement : les colonnes calculées (texte de recherche) se remplissent seules.
-    let colonnes = colonnes(&tx, table).await?;
-    tx.execute(
-        &format!("insert into {table} ({colonnes}) select {colonnes} from json_populate_recordset(null::{table}, $1::text::json)"),
-        &[&json],
-    )
-    .await?;
+    let colonnes = colonnes(tx, table).await?;
+    let n = tx.execute(&format!("insert into {table} ({colonnes}) select {colonnes} {depuis}"), valeurs).await?;
     // LPP : chaque code garde le texte de sa branche d'arborescence (titre, chapitres…) pour la recherche.
     if table == "ref_lpp" || table == "ref_lpp_arbo" {
         tx.batch_execute(
@@ -64,16 +72,41 @@ pub async fn importer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
         )
         .await?;
     }
-    tx.execute(
-        "insert into ref_import (source, libelle, version, fichier, lignes) values ($1, $2, $3, $4, $5)
-         on conflict (source) do update set libelle = excluded.libelle, version = excluded.version,
-            fichier = excluded.fichier, lignes = excluded.lignes, ajoutees = null, modifiees = null, retirees = null,
-            importe_le = now()",
-        &[&table, &libelle, &version, &fichier, &lignes],
-    )
-    .await?;
-    tx.commit().await?;
-    imports(State(etat)).await
+    Ok(n)
+}
+
+/// Clé d'un référentiel (sa clé primaire, s'il en a une) et colonnes comparées d'une version à l'autre : toutes les
+/// autres, hors dates de suivi et textes calculés à l'import.
+pub async fn cle_et_donnees(c: &impl deadpool_postgres::GenericClient, table: &str) -> Result<(Option<String>, Vec<String>), Erreur> {
+    let cle: Option<String> = c
+        .query_one(
+            "select string_agg(quote_ident(a.attname), ', ' order by array_position(i.indkey::int2[], a.attnum))
+               from pg_index i join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey::int2[])
+              where i.indrelid = $1::text::regclass and i.indisprimary",
+            &[&table],
+        )
+        .await?
+        .get(0);
+    let donnees = c
+        .query_one(
+            "select coalesce(array_agg(quote_ident(column_name) order by ordinal_position), '{}') from information_schema.columns
+              where table_schema = current_schema() and table_name = $1 and is_generated = 'NEVER'
+                and column_name not in ('ajoute_le', 'modifie_le', 'chapitres', 'recherche')
+                and column_name <> all (string_to_array(replace($2, '\"', ''), ', '))",
+            &[&table, &cle.as_deref().unwrap_or_default()],
+        )
+        .await?
+        .get(0);
+    Ok((cle, donnees))
+}
+
+/// Une même clé reçue deux fois : la première selon cet ordre est gardée. EUDAMED déclare parfois un dispositif sous la
+/// directive puis sous le règlement : la déclaration au règlement (MDR, IVDR) l'emporte.
+pub fn preference(table: &str) -> &'static str {
+    match table {
+        "ref_eudamed" => ", sur_le_marche desc, legislation ~ '^(MDR|IVDR)' desc",
+        _ => "",
+    }
 }
 
 /// Colonnes ordinaires d'une table (les colonnes calculées se remplissent seules).
@@ -87,16 +120,17 @@ async fn colonnes(c: &impl deadpool_postgres::GenericClient, table: &str) -> Res
     .get(0))
 }
 
-/// Import par paquets : table de côté `_import_{table}`, comparée au référentiel à l'étape « fin ». Seules les lignes
-/// nouvelles, changées ou disparues du fichier sont écrites, sans bloquer la lecture ; une table qui suit ses changements
-/// (`ajoute_le`, `modifie_le`) les date, sauf au premier chargement. Le bilan est noté dans `ref_import`.
+/// Import par paquets : table de côté `_import_{table}`, comparée au référentiel à l'étape « fin ». Envoyée par le
+/// collecteur (`"attente": true`), la version passe par `collecte::cloturer`, qui l'applique ou la fait attendre.
 async fn importer_par_paquets(etat: Arc<Etat>, table: &str, etape: &str, corps: &Value) -> Result<Response, Erreur> {
-    let attente = format!("_import_{table}");
+    let collectee = corps["attente"] == true;
+    let attente = format!("{}{table}", if collectee { "_recu_" } else { "_import_" });
     let mut c = etat.pool.get().await?;
     let cols = colonnes(&c, table).await?;
     if etape == "debut" {
         c.batch_execute(&format!(
-            "drop table if exists {attente}; create unlogged table {attente} as select {cols} from {table} with no data"
+            "drop table if exists {attente}; create {} table {attente} as select {cols} from {table} with no data",
+            if collectee { "" } else { "unlogged" }  // une version en attente survit à un arrêt brutal de la base
         ))
         .await?;
     } else if !["suite", "fin"].contains(&etape) {
@@ -124,26 +158,24 @@ async fn importer_par_paquets(etat: Arc<Etat>, table: &str, etape: &str, corps: 
     if n == 0 {
         return Err(Erreur(StatusCode::BAD_REQUEST, "Aucune ligne à importer".into()));
     }
-    // Clé du référentiel (sa clé primaire) et colonnes comparées (toutes les autres, hors dates de suivi).
-    let cle: String = c
-        .query_one(
-            "select string_agg(quote_ident(a.attname), ', ' order by array_position(i.indkey::int2[], a.attnum))
-               from pg_index i join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey::int2[])
-              where i.indrelid = $1::text::regclass and i.indisprimary",
-            &[&table],
-        )
-        .await?
-        .get(0);
-    let donnees: Vec<String> = c
-        .query_one(
-            "select coalesce(array_agg(quote_ident(column_name) order by ordinal_position), '{}') from information_schema.columns
-              where table_schema = current_schema() and table_name = $1 and is_generated = 'NEVER'
-                and column_name not in ('ajoute_le', 'modifie_le')
-                and column_name <> all (string_to_array(replace($2, '\"', ''), ', '))",
-            &[&table, &cle],
-        )
-        .await?
-        .get(0);
+    if collectee {
+        return collecte::cloturer(&mut c, table, &attente, corps).await;
+    }
+    appliquer_differences(&mut c, table, &attente, &libelle, &version, &fichier).await?;
+    let tx = c.transaction().await?;
+    collecte::noter_import_direct(&tx, table, &libelle, &version, &fichier, n as i32).await?;
+    tx.commit().await?;
+    imports(State(etat)).await
+}
+
+/// Met un référentiel à jour d'après la table de côté `attente` (supprimée ensuite) : seules les lignes nouvelles,
+/// changées ou disparues du fichier sont écrites, sans bloquer la lecture ; une table qui suit ses changements
+/// (`ajoute_le`, `modifie_le`) les date, sauf au premier chargement. Le bilan est noté dans `ref_import`.
+pub async fn appliquer_differences(
+    c: &mut deadpool_postgres::Object, table: &str, attente: &str, libelle: &str, version: &Option<String>, fichier: &Option<String>,
+) -> Result<(), Erreur> {
+    let (cle, donnees) = cle_et_donnees(&*c, table).await?;
+    let cle = cle.ok_or_else(|| Erreur(StatusCode::BAD_REQUEST, format!("{table} n'a pas de clé : import par paquets impossible")))?;
     let suivi: bool = c
         .query_one(
             "select exists (select from information_schema.columns
@@ -155,12 +187,7 @@ async fn importer_par_paquets(etat: Arc<Etat>, table: &str, etape: &str, corps: 
     let liste = donnees.join(", ");
     let de = |p: &str| donnees.iter().map(|x| format!("{p}.{x}")).collect::<Vec<_>>().join(", ");
     let premier = cle.split(", ").next().unwrap_or_default().to_string();
-    // Une même clé reçue deux fois : la première selon l'ordre de préférence est gardée. EUDAMED déclare parfois un
-    // dispositif sous la directive puis sous le règlement : la déclaration au règlement (MDR, IVDR) l'emporte.
-    let preference = match table {
-        "ref_eudamed" => ", sur_le_marche desc, legislation ~ '^(MDR|IVDR)' desc",
-        _ => "",
-    };
+    let preference = preference(table);
     // Différence calculée à côté, sans toucher au référentiel : les lignes nouvelles ou changées.
     let (neuf, diff) = (format!("_neuf_{table}"), format!("_diff_{table}"));
     c.batch_execute(&format!(
@@ -248,7 +275,7 @@ async fn importer_par_paquets(etat: Arc<Etat>, table: &str, etape: &str, corps: 
             echange += &format!(" alter index {nom}_neuve rename to {nom};");
         }
         tx.batch_execute(&echange).await?;
-        noter_import(&tx, table, &libelle, &version, &fichier, total, ajoutees, modifiees, retirees).await?;
+        noter_import(&tx, table, libelle, version, fichier, total, Some(ajoutees), Some(modifiees), Some(retirees)).await?;
         tx.commit().await?;
     } else {
         // Seules les lignes touchées sont écrites, verrouillées une à une : la lecture continue pendant ce temps.
@@ -260,18 +287,18 @@ async fn importer_par_paquets(etat: Arc<Etat>, table: &str, etape: &str, corps: 
             e = egal("n", "t"),
         ))
         .await?;
-        noter_import(&tx, table, &libelle, &version, &fichier, total, ajoutees, modifiees, retirees).await?;
+        noter_import(&tx, table, libelle, version, fichier, total, Some(ajoutees), Some(modifiees), Some(retirees)).await?;
         tx.commit().await?;
     }
     c.batch_execute(&format!("drop table {neuf}; drop table {diff}")).await?;
-    imports(State(etat)).await
+    Ok(())
 }
 
 /// Version importée d'un référentiel et bilan de la mise à jour par différence.
 #[allow(clippy::too_many_arguments)]
-async fn noter_import(
+pub async fn noter_import(
     tx: &deadpool_postgres::Transaction<'_>, table: &str, libelle: &str, version: &Option<String>, fichier: &Option<String>,
-    total: i64, ajoutees: i64, modifiees: i64, retirees: i64,
+    total: i64, ajoutees: Option<i64>, modifiees: Option<i64>, retirees: Option<i64>,
 ) -> Result<(), Erreur> {
     tx.execute(
         "insert into ref_import (source, libelle, version, fichier, lignes, ajoutees, modifiees, retirees)
@@ -279,7 +306,8 @@ async fn noter_import(
          on conflict (source) do update set libelle = excluded.libelle, version = excluded.version, fichier = excluded.fichier,
             lignes = excluded.lignes, ajoutees = excluded.ajoutees, modifiees = excluded.modifiees,
             retirees = excluded.retirees, importe_le = now()",
-        &[&table, &libelle, version, fichier, &(total as i32), &(ajoutees as i32), &(modifiees as i32), &(retirees as i32)],
+        &[&table, &libelle, version, fichier, &(total as i32), &ajoutees.map(|n| n as i32), &modifiees.map(|n| n as i32),
+          &retirees.map(|n| n as i32)],
     )
     .await?;
     Ok(())
