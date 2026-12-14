@@ -46,6 +46,9 @@ def verifier(S, R):
     l = ok("/assistant/medicaments?q=paracetamol%20teva")
     assert [x["cis"] for x in l] == ["60091086"], l
     assert [x["cis"] for x in ok(f"/assistant/medicaments?q={CIP_TEVA}")] == ["60091086"]
+    # La DCI de l'UCD suffit, même absente du nom de la spécialité (AVASTIN) ; les mots cherchés se cumulent.
+    assert "60391646" in [x["cis"] for x in ok("/assistant/medicaments?q=bevacizumab")]
+    assert ok("/assistant/medicaments?q=bevacizumab%20teva") == []
 
     # Proposition : désignation DCI, dosage, forme ; chaque champ avec sa source ; classement et prescription d'après les
     # conditions de délivrance de la BDPM (cas COD04).

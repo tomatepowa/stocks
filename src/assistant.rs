@@ -41,14 +41,18 @@ pub async fn medicaments(State(etat): State<Arc<Etat>>, Query(params): Query<Has
     let referentiel = identifiant(&params, "referentiel_id");
     let sql = format!(
         r"with {MOTS},
+        -- Les UCD sont cherchées une seule fois, pas à chaque présentation (118 000 dans le référentiel complet)
+        ucd_trouvees as materialized (
+            select u.ucd7 from ref_ucd u, mots
+             where cardinality(mots.a) > 0 and not exists (select 1 from unnest(mots.a) m where position(m in u.recherche) = 0)
+        ),
         trouves as (
             select p.* from ref_cip p, mots
              where p.cip13 = $1 or p.cip7 = $1 or p.ucd7 = $1 or ($1 ~ '^34008[0-9]{{8}}$' and p.ucd7 = substr($1, 6, 7))
                 or ($1 ~ '^[0-9]{{4,}}$' and (p.cip13 like $1 || '%' or p.cip7 like $1 || '%'))
                 or (cardinality(mots.a) > 0 and $1 !~ '^[0-9]+$'
                     and (not exists (select 1 from unnest(mots.a) m where position(m in p.recherche) = 0)
-                         or p.ucd7 in (select u.ucd7 from ref_ucd u
-                                        where not exists (select 1 from unnest(mots.a) m where position(m in u.recherche) = 0))))
+                         or p.ucd7 in (select ucd7 from ucd_trouvees)))
         ),
         g as (
             select coalesce(t.cis, 'CIP' || t.cip13) as cle, t.cis,
