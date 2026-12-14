@@ -253,10 +253,16 @@ async function propositionMedicament(cle) {
   const a = d.article, src = d.sources;
   // Contenances différentes (flacon de 4 ml, de 16 ml) : un flacon de l'une ne vaut pas un de l'autre, un article par
   // contenance. Seules les présentations de la contenance de la première retenue sont cochées d'office.
-  const contenances = [...new Set(d.presentations.map((p) => p.contenance).filter(Boolean))];
+  const contenances = [...new Map(d.presentations.filter((p) => p.contenance).map((p) => [p.contenance, p.recipient || p.contenance])).values()];
   const retenue = (p) => (cle.cip13 ? p.cip13 === cle.cip13 || p.cip7 === cle.cip13 : p.commercialise) && !p.deja.length;
-  const contenanceRetenue = (d.presentations.find(retenue) || {}).contenance;
+  const premiere = d.presentations.find(retenue) || {}, contenanceRetenue = premiere.contenance;
   const choisie = (p) => retenue(p) && (!contenanceRetenue || !p.contenance || p.contenance === contenanceRetenue);
+  // Désignation proposée : avec la contenance des présentations retenues (« …, flacon de 4 ml ») ; sans, si elles diffèrent.
+  const designationPour = (l) => {
+    const noms = [...new Set(l.map((p) => p.designation).filter(Boolean))];
+    return noms.length === 1 ? noms[0] : noms.length ? d.designation_sans_contenance : a.designation;
+  };
+  a.designation = designationPour(d.presentations.filter(choisie));
   const ucds = [...new Map(d.presentations.filter((p) => p.ucd).map((p) => [p.ucd.ucd7, p.ucd])).values()];
   z.innerHTML = `<form class="as-prop" id="as-prop" novalidate>
     <div class="as-tete"><h2>${esc(d.specialite || "")}</h2><span class="discret">${esc(d.titulaire || "")}${d.cis ? ` · CIS ${esc(d.cis)}` : ""}</span>
@@ -268,7 +274,10 @@ async function propositionMedicament(cle) {
     <div class="as-grille">
       <fieldset class="as-bloc"><legend>Article</legend>
         ${await enteteArticleHtml("medicament", nature)}
-        ${CHAMPS_MEDICAMENT.map(([col, lib]) => champAssistant(col, lib, a[col], src[col], col === "designation" ? "required" : "")).join("")}
+        ${CHAMPS_MEDICAMENT.map(([col, lib]) => (col === "designation"
+          // Deux lignes : la contenance, à la fin, doit se voir en entier.
+          ? `<label class="as-champ"><span>${esc(lib)} ${sourceHtml(src[col])}</span><textarea name="designation" rows="2" required>${esc(a[col] ?? "")}</textarea></label>`
+          : champAssistant(col, lib, a[col], src[col]))).join("")}
         ${d.atc_libelle ? `<p class="discret as-note">ATC ${esc(a.code_atc)} : ${esc(d.atc_libelle)}</p>` : ""}
         <label class="as-champ"><span>Classement ${a.liste ? sourceHtml(src.liste) : `<small class="as-source attention" title="Conditions de délivrance de la BDPM non importées">à vérifier</small>`}</span>
           <select name="liste">${optionsHtml(choixArticle("liste"), a.liste || "aucune")}</select></label>
@@ -282,7 +291,7 @@ async function propositionMedicament(cle) {
         <p class="discret as-note">Chaque présentation cochée devient un produit de l'article ; la base y reprend le laboratoire, l'UCD, la boîte et son code-barres.
           ${ucds.length > 1 ? "Plusieurs UCD : un médicament en sus n'en garde qu'une par article." : ""}</p>
         ${contenances.length > 1 ? `<p class="as-avertissement">Plusieurs contenances (${contenances.map(esc).join(", ")}) : le stock de l'article ne les distinguerait pas.
-          Un article par contenance${contenanceRetenue ? ` ; seules les présentations de ${esc(contenanceRetenue)} sont cochées` : ""}.</p>` : ""}
+          Un article par contenance${contenanceRetenue ? ` ; seules les présentations « ${esc(premiere.recipient || contenanceRetenue)} » sont cochées` : ""}.</p>` : ""}
         <div class="tableau"><table><thead><tr><th></th><th>CIP 13</th><th>Présentation</th><th>UCD</th><th></th></tr></thead><tbody>
         ${d.presentations.map((p, i) => `<tr class="${p.commercialise ? "" : "as-arrete"}"><td><input type="checkbox" data-p="${i}" ${choisie(p) ? "checked" : ""} aria-label="Retenir ${esc(p.cip13)}"></td>
           <td class="court"><span class="code-officiel">${esc(p.cip13)}</span></td>
@@ -309,10 +318,18 @@ async function propositionMedicament(cle) {
   const cochees = () => $$("input[data-p]:checked", form).map((c) => d.presentations[Number(c.dataset.p)]);
   brancherEntete(form, apparentes);
   apparentes();
+  // La désignation suit les présentations cochées, tant qu'elle n'a pas été corrigée à la main.
+  form.elements.designation.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); form.requestSubmit(); } });
+  let proposee = a.designation || "";
+  for (const c of $$("input[data-p]", form)) c.addEventListener("change", () => {
+    const champ = form.elements.designation;
+    if (champ.value !== proposee) return;
+    champ.value = proposee = designationPour(cochees()) || "";
+  });
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     const { article, etablissement_id } = lireEntete(form);
-    for (const [col] of CHAMPS_MEDICAMENT) article[col] = form.elements[col].value.trim() || null;
+    for (const [col] of CHAMPS_MEDICAMENT) article[col] = form.elements[col].value.replace(/\s+/g, " ").trim() || null;
     article.liste = form.elements.liste.value;
     article.prescription_restreinte = form.elements.prescription_restreinte.value;
     if (form.elements.conservation.value) article.conservation = form.elements.conservation.value;

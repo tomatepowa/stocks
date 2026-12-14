@@ -1466,7 +1466,8 @@ button.eq-boite.attention { border-color: #d9a441; background: var(--attention-f
 .as-bloc .as-champ, .as-bloc .as-case { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: center; gap: 8px; margin: 3px 0; font-size: 13px; }
 .as-bloc .as-case { grid-template-columns: auto; display: flex; gap: 6px; }
 .as-champ > span { color: var(--fg-doux); font-size: 12.5px; }
-.as-champ input, .as-champ select { width: 100%; min-height: 28px; padding: 3px 7px; }
+.as-champ input, .as-champ select, .as-champ textarea { width: 100%; min-height: 28px; padding: 3px 7px; }
+.as-champ textarea { display: block; resize: none; line-height: 1.35; }
 .as-source { display: inline-block; font-size: 10px; font-weight: 600; padding: 0 5px; border-radius: 999px; background: var(--ok-fond); color: var(--ok); vertical-align: 1px; }
 .as-source.attention { background: var(--attention-fond); color: #8a5300; }
 .as-note { font-size: 12px; margin: 4px 0 6px; }

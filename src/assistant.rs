@@ -115,14 +115,34 @@ fn substances(compo: &[Value]) -> Vec<(String, Option<String>)> {
         if nom.is_empty() || out.iter().any(|(n, _): &(String, Option<String>)| *n == nom) {
             continue;
         }
-        // Dosage rapporté au millilitre quand la BDPM le donne « pour 1 ml ».
+        // Dosage rapporté au volume ou au poids que donne la BDPM : « pour 1 ml » → « 25 mg/ml », « pour 100 ml » →
+        // « 1000 mg/100 ml » (sans lui, une ampoule de 10 ml passerait pour en contenir 1000 mg).
         let dosage = c["dosage"].as_str().map(|d| dosage_propre(d.trim())).filter(|d| !d.is_empty()).map(|d| {
             let r = c["reference_dosage"].as_str().unwrap_or("").trim().to_lowercase();
-            if (r == "1 ml" || r.starts_with("1 ml ")) && !d.contains('/') { format!("{d}/ml") } else { d }
+            let mut mots = r.split_whitespace();
+            match (mots.next(), mots.next()) {
+                (Some(n), Some(u)) if !d.contains('/') && matches!(u, "ml" | "l" | "g") && n.starts_with(|c: char| c.is_ascii_digit()) => {
+                    if n == "1" { format!("{d}/{u}") } else { format!("{d}/{n} {u}") }
+                }
+                _ => d,
+            }
         });
         out.push((nom, dosage));
     }
     out
+}
+
+/// Désignation complétée par le récipient et sa contenance : « …, flacon de 4 ml », pour distinguer les articles d'une
+/// même spécialité. Inchangée si la contenance y est déjà (« 50 mg poudre… » en flacon de 50 mg) ; le volume d'un dosage
+/// (« 1000 mg/100 ml ») ne dit pas celui du récipient.
+fn avec_contenance(designation: &str, recipient: Option<&str>) -> String {
+    let Some((r, (_, contenance))) = recipient.and_then(|r| r.split_once(" de ").map(|x| (r, x))) else {
+        return designation.to_string();
+    };
+    let d = designation.to_lowercase();
+    // « 4 ml » ne se lit ni dans « 0,4 ml » ni dans « 14 ml ».
+    let deja = d.match_indices(contenance).any(|(i, _)| !d[..i].ends_with(|c: char| c.is_ascii_digit() || matches!(c, ',' | '.' | '/')));
+    if deja { designation.to_string() } else { format!("{designation}, {r}") }
 }
 
 /// Proposition d'article pour une spécialité : désignation (DCI, dosage, forme), DCI, dosage, forme, voie, ATC (de
@@ -183,7 +203,7 @@ pub async fn medicament(State(etat): State<Arc<Etat>>, Query(params): Query<Hash
     }
     let t: String = c
         .query_one(
-            "select json_build_object(
+            r"select json_build_object(
                 'presentations', (select coalesce(json_agg(json_build_object(
                     'cip13', p.cip13, 'cip7', p.cip7, 'ucd7', p.ucd7, 'specialite', p.specialite, 'presentation', p.presentation,
                     'titulaire', p.titulaire, 'forme', p.forme, 'voies', p.voies, 'etat', p.commercialise, 'prix', p.prix,
@@ -194,6 +214,12 @@ pub async fn medicament(State(etat): State<Arc<Etat>>, Query(params): Query<Hash
                     'unite', (presentation_unites(p.presentation)).unite, 'quantite', (presentation_unites(p.presentation)).quantite,
                     'contenance', (select replace(x.volume::text, '.', ',') || ' ' || x.unite from presentation_contenance(p.presentation) x
                                     where x.volume is not null),
+                    -- Récipient et contenance tels qu'écrits (« flacon de 4 ml »), pour la désignation. Rien si un autre
+                    -- récipient, un solvant ou un accessoire s'intercale : le volume ne serait peut-être pas le sien.
+                    'recipient', (select u.unite || ' de ' || replace(m[2], '.', ',') || ' ' || lower(m[3])
+                                    from presentation_unites(p.presentation) u,
+                                         regexp_match(p.presentation, u.unite || '(?:\(s\)|s)?(?![a-zàâçéèêëîïôûù])([^0-9+]*)\sde\s+([0-9]+(?:[,.][0-9]+)?)\s*(ml|cl|dl|l|mg|g|kg)(?![a-zàâçéèêëîïôûù])', 'i') m
+                                   where m[1] !~* '(avec (?!syst.me de s.curit.)|solvant| et )'),
                     'ucd', (select json_build_object('ucd7', u.ucd7, 'ucd13', u.ucd13, 'libelle', u.libelle, 'dci', u.dci,
                                                      'code_atc', u.code_atc, 'en_sus', u.en_sus, 'radie_le', u.radie_le)
                               from ref_ucd u where u.ucd7 = p.ucd7),
@@ -238,7 +264,15 @@ pub async fn medicament(State(etat): State<Arc<Etat>>, Query(params): Query<Hash
         .clone();
     let compo = v["composition"].as_array().cloned().unwrap_or_default();
     let ucd = presentations.iter().map(|p| &p["ucd"]).find(|u| !u.is_null()).cloned().unwrap_or(Value::Null);
-    let (article, sources) = proposer_medicament(&base, &compo, &ucd, &v);
+    let (mut article, sources) = proposer_medicament(&base, &compo, &ucd, &v);
+    // Chaque présentation porte la désignation qu'aurait son article : l'écran suit celles que l'on coche.
+    if let Some(d) = article.get("designation").and_then(Value::as_str).map(String::from) {
+        for p in v["presentations"].as_array_mut().into_iter().flatten() {
+            p["designation"] = json!(avec_contenance(&d, p["recipient"].as_str()));
+        }
+        article.insert("designation".into(), json!(avec_contenance(&d, base["recipient"].as_str())));
+        v["designation_sans_contenance"] = json!(d);
+    }
     let atc = match article.get("code_atc").and_then(Value::as_str) {
         Some(code) => c.query_opt("select libelle from ref_atc where code = $1", &[&code]).await?.map(|r| r.get::<_, String>(0)),
         None => None,
