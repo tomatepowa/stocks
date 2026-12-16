@@ -69,6 +69,7 @@ référentiels officiels dans [README.md](README.md).
 | `src/tarifs.rs` | Tarifs d'un fournisseur : lecture, application en une fois, tarifs payés à un autre prix |
 | `src/registre.rs` | Registre des stupéfiants, déduit des mouvements |
 | `src/evolution.rs` | Évolution du stock (quantités et valeur au PUMP de chaque date) et du PUMP (`mouvement.pump_apres`), déduite des mouvements |
+| `src/indications.rs` | Médicaments en sus : indications possibles d'une sortie, code complété après coup, délivrances en sus d'une période |
 | `src/rapports.rs` | Rappel de lot, cessions, vue du stock |
 | `src/officiel.rs` | Référentiels officiels (ATC, LPP, UCD, CIP, génériques, composition, EUDAMED ; import par paquets, mis à jour par différence), recherche, équivalents BDPM, vue unifiée des codes, sociétés |
 | `src/collecte.rs` | Mises à jour des référentiels : travail du collecteur, versions en attente (`_attente_ref_…`), effets sur nos produits (`comparaison`), appliquer ou écarter |
@@ -93,6 +94,7 @@ référentiels officiels dans [README.md](README.md).
 | `web/tarifs.js` | Tarifs par fournisseur, relecture avant application, confirmation des prix inhabituels |
 | `web/preparer.js` | Préparation d'un bon de plusieurs articles, lots pris au premier périmé |
 | `web/compter.js` | Retours de service et inventaires : lots attendus, quantité rendue ou comptée |
+| `web/ensus.js` | Choix de l'indication d'une sortie en sus, page « Produits en sus délivrés » (`#en_sus`) |
 | `web/dupliquer.js` | Dupliquer : toute fiche (`#fichier/nouveau?copie=ID`, fiches liées au choix), commande (`#achats?copie=`), réception (`#receptionner?copie=`), bon (`#preparer?type=…&copie=`, `&ligne=ID`) |
 | `outils/groupe_test.py` | Groupe de cliniques de test (un seul), chargé par l'API, puis un an d'historique |
 | `outils/produits_reels.py` | Produits réels tirés des référentiels importés, pour le générateur |
@@ -165,6 +167,8 @@ référentiels officiels dans [README.md](README.md).
   référence (déduite du code lu, du lot, de la commande ou du prix). Une seule si `references_multiples` (article, sinon type : non pour les DMI) l'exige,
   une seule UCD pour un médicament en sus ; une unité différente ou un produit que la BDPM ne dit pas équivalent (répertoire
   des génériques, composition et forme : `equivalence_cis`) se confirment (« À confirmer : », `_confirme`).
+- **Indications (en sus)** : code porté par la sortie (`mouvement.indication`), vérifié contre `ref_indication` selon l'activité de l'UF (MCO et HAD : codes I ; SMR :
+  S et I). C'est la seule colonne d'un mouvement qui se complète ou se corrige (facturation, hors stock et registre), journalisée. Réglage `indication_en_sus`.
 - **Lots** : une seule péremption par lot ; en sortie, on choisit parmi les lots disponibles et la
   péremption se remplit. Traçabilité (lot, série, péremption) obligatoire ou non selon le type de produit,
   en entrée et en sortie ; obligatoire pour les DMI.

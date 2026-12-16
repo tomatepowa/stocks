@@ -203,7 +203,7 @@ async function bonImprimeHtml(b, lignes) {
   const signe = (m) => (m.type === "inventaire_moins" ? "−" : m.type === "inventaire_plus" ? "+" : "");
   const ligne = (m, stup) => {
     const x = articles.get(m.article_id), risque = motifRisque(x, risques);
-    return `<tr><td>${codeHtml(x.code)}</td><td>${esc(x.designation)}${risque ? `<div class="bon-risque">⚠ Médicament à risque (${esc(risque)})</div>` : ""}${m.hors_regle ? `<div class="bon-risque">Hors règle</div>` : ""}</td>
+    return `<tr><td>${codeHtml(x.code)}</td><td>${esc(x.designation)}${risque ? `<div class="bon-risque">⚠ Médicament à risque (${esc(risque)})</div>` : ""}${m.indication ? `<div class="soit">Indication ${esc(m.indication)}</div>` : ""}${m.hors_regle ? `<div class="bon-risque">Hors règle</div>` : ""}</td>
       <td>${esc(m.lot || "")}${m.numero_serie ? `<div>n° ${esc(m.numero_serie)}</div>` : ""}</td><td>${dateFr(m.peremption)}</td><td>${avecCodes((rayons.get(idRayon(m)) || "").split(" · ")[0])}</td>
       <td class="num"><b>${signe(m)}${esc(enUnites(m.quantite, x.unite_stock))}</b>${m.saisi_en ? `<div class="soit">${esc(m.saisi_en)}</div>` : ""}${stup && nombreEnLettres(Number(m.quantite)) ? `<div class="bon-lettres">${nombreEnLettres(Number(m.quantite))}</div>` : ""}</td>
       ${montants ? `<td class="num">${euros(m.quantite * (m.valeur_unitaire || 0))}</td>` : ""}</tr>`;

@@ -802,6 +802,7 @@ pub static ENTITES: &[Entite] = &[
             c("uf_id", "UF", Ref("uf")).l().s("Destinataire").quand("type", &["sortie", "retour_service"]),
             c("sejour", "N° de séjour ou IPP", Texte).s("Destinataire").quand("type", &["sortie", "retour_service"]).aide("Sortie nominative ; obligatoire pour un stupéfiant."),
             c("prescripteur", "Prescripteur", Texte).s("Destinataire").quand("type", &["sortie"]).aide("Obligatoire pour un stupéfiant."),
+            c("indication", "Indication (en sus)", Texte).s("Destinataire").quand("type", &["sortie"]).aide("Médicament en sus : code du référentiel des indications (I ou S et 6 chiffres), transmis à la facturation."),
             c("motif", "Motif", Texte).s("Destinataire"),
         ],
     },

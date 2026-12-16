@@ -19,6 +19,7 @@ import sys
 import threading
 import time
 import traceback
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -30,8 +31,11 @@ import import_officiel as lecture  # noqa: E402
 API = "http://127.0.0.1:8090/api"
 DATA_GOUV = "https://www.data.gouv.fr/api/1/datasets/"
 ATIH = "https://www.atih.sante.fr/"
+MINISTERE = "https://sante.gouv.fr/"
+MOIS = ["janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre", "novembre", "decembre"]
 # Fichiers qui entrent dans un référentiel : un de chaque sorte, l'ancienne version est effacée.
 SORTES = ["ref_cip_*.xlsx", "ref_ucd_*.xlsx", "ucd-dbf-*.zip", "lpp-dbf-*.zip", "arborescencecodelpp.xlsx",
+          "REFERENTIEL_UCD_INDICATION_LES_COMPLET_RTU_*.csv", "Referentiel LES SMR *.xlsx",
           "Historique liste UCD en sus*.xls*", "Historique liste LPP en sus*.xls*",
           "NB_*_atc1.CSV.gz", "NB_*_atc2.CSV.gz", "NB_*_atc3.CSV.gz", "NB_*_atc4.CSV.gz", "NB_*_atc5.CSV.gz"]
 
@@ -98,7 +102,11 @@ def telecharger(dossier, url, nom, debut):
     with open(partiel, "rb") as f:
         tete = f.read(4)
     attendu = b"\xd0\xcf\x11\xe0" if nom.endswith(".xls") else b"PK"
-    if not (tete.startswith(attendu) or (nom.endswith(".xls") and tete.startswith(b"PK"))):
+    if nom.endswith(".csv"):
+        lisible = not tete.startswith((b"<", b"PK"))  # une page web ou un classeur à la place du texte attendu
+    else:
+        lisible = tete.startswith(attendu) or (nom.endswith(".xls") and tete.startswith(b"PK"))
+    if not lisible:
         os.remove(partiel)
         raise RuntimeError(f"{nom} : le fichier reçu n'est pas lisible")
     if nom.endswith(".zip") and zipfile.ZipFile(partiel).testzip():
@@ -144,6 +152,40 @@ def liste_en_sus(dossier, page, sorte):
     telecharger(dossier, url, f"Historique liste {sorte.upper()} en sus {mois:02d}{annee}.{ext}", ATIH)
 
 
+def indications_mco(dossier):
+    """Référentiel complet des indications (ATIH), publié chaque mois à côté de la liste en sus."""
+    texte = lire_page(dossier, ATIH + "unites-communes-de-dispensation-prises-en-charge-en-sus", ATIH)
+    trouves = []
+    for url in re.findall(r'href="([^"]+\.csv)"', texte):
+        m = re.match(r"referentiel_ucd_indication_les_complet_rtu_(\d{2})(\d{4})", urllib.parse.unquote(url).rsplit("/", 1)[-1].lower())
+        if m:
+            trouves.append((m.group(2), m.group(1), urllib.parse.urljoin(ATIH, url.replace("&amp;", "&"))))
+    if not trouves:
+        raise RuntimeError("ATIH : référentiel des indications en sus introuvable sur sa page")
+    annee, mois, url = max(trouves)
+    telecharger(dossier, url, f"REFERENTIEL_UCD_INDICATION_LES_COMPLET_RTU_{mois}{annee}.csv", ATIH)
+
+
+def version_indications_smr(nom):
+    """(année, mois) de « Referentiel_LES_SMR_novembre_2026_normalise.xlsx » ; le fichier « publication », mis en page, ne se lit pas."""
+    m = re.search(r"les_smr_([a-z]+)_(\d{4})_normalise", unicodedata.normalize("NFD", nom).encode("ascii", "ignore").decode().lower())
+    return (int(m.group(2)), MOIS.index(m.group(1)) + 1) if m and m.group(1) in MOIS else None
+
+
+def indications_smr(dossier):
+    """Indications propres au SMR (ministère de la santé)."""
+    texte = lire_page(dossier, MINISTERE + "referentiel-des-indications-des-specialites-pharmaceutiques-inscrites-sur-la-liste-en-sus", MINISTERE)
+    trouves = []
+    for url in re.findall(r"""href=["']([^"']+\.xlsx)["']""", texte):
+        version = version_indications_smr(urllib.parse.unquote(url).rsplit("/", 1)[-1])
+        if version:
+            trouves.append((version, urllib.parse.urljoin(MINISTERE, url.replace("&amp;", "&"))))
+    if not trouves:
+        raise RuntimeError("Ministère de la santé : référentiel des indications SMR introuvable sur sa page")
+    (annee, mois), url = max(trouves)
+    telecharger(dossier, url, f"Referentiel LES SMR {mois:02d}{annee}.xlsx", MINISTERE)
+
+
 def bdpm(dossier):
     echecs = lecture.telecharger_bdpm(dossier)
     if echecs:
@@ -162,6 +204,7 @@ SOURCES = {
     "bdpm": ([bdpm], lecture.BDPM_ETAPES),
     "ucd": ([lambda d: data_gouv(d, "codage-nomenclature-medicament-ucd", r"ucd-dbf-(\d+)\.zip"),
              lambda d: liste_en_sus(d, "unites-communes-de-dispensation-prises-en-charge-en-sus", "ucd")], ["ucd"]),
+    "indications": ([indications_mco, indications_smr], ["indications"]),
     "lpp": ([lambda d: data_gouv(d, "codage-nomenclature-lpp", r"lpp-dbf-(\d+)\.zip"),
              lambda d: data_gouv(d, "arborescence-de-la-lpp", r"arborescencecodelpp\.xlsx"),
              lambda d: liste_en_sus(d, "dispositifs-medicaux-pris-en-charge-en-sus", "lpp")], ["lpp"]),
@@ -170,7 +213,8 @@ SOURCES = {
 }
 
 # Sans ces fichiers, la lecture donnerait un référentiel faux (toutes les UCD hors liste en sus…) : elle n'est pas faite.
-REQUIS = {"ucd": ["ucd-dbf-*.zip", "Historique liste UCD en sus*.xls*"],
+REQUIS = {"indications": ["REFERENTIEL_UCD_INDICATION_LES_COMPLET_RTU_*.csv", "Referentiel LES SMR *.xlsx"],
+          "ucd": ["ucd-dbf-*.zip", "Historique liste UCD en sus*.xls*"],
           "lpp": ["lpp-dbf-*.zip", "Historique liste LPP en sus*.xls*"]}
 
 

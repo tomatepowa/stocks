@@ -124,7 +124,7 @@ const ETAPES = {
   Recevoir: ["receptionner", "attendues", "reception", "retour_fournisseur"],
   Stocker: ["vue_stock", "stock", "lot", "mouvement", "transfert", "deplacement", "inventaire", "destruction", "article_magasin"],
   Distribuer: ["sortie", "retour_service", "armoires", "distributions"],
-  "Contrôler": ["registre", "rappel", "admin_pui", "cessions", "valorisation"],
+  "Contrôler": ["registre", "en_sus", "rappel", "admin_pui", "cessions", "valorisation"],
 };
 /** Référentiels : outils ajoutés à chaque rubrique, et fichiers changés de rubrique. */
 const OUTILS_REFERENTIELS = { Articles: ["carte_referentiels", "mises_a_jour", "creer", "codes", "import"],Fournisseurs: ["societes"], Structure: ["plan"] };
@@ -183,6 +183,7 @@ function travailDuLieu(l) {
     },
     "Contrôler": {
       compteurs: [...(pui ? [["écart hors règle ce mois-ci", "écarts hors règle ce mois-ci", "#mouvement?etape=Contrôler&hors_regle=true&_depuis=mois", true],
+          ["délivrance en sus à compléter", "délivrances en sus à compléter", "#en_sus?manquantes=oui", true],
           ["mise à jour officielle à valider", "mises à jour officielles à valider", "#mises_a_jour"]] : []),
         ["cession ce mois-ci", "cessions ce mois-ci", "#mouvement?etape=Contrôler&cession=true&_depuis=mois"]],
       actions: [pui ? ["Registre des stupéfiants", "#registre"] : ["Cessions à facturer", "#cessions"]],
@@ -195,6 +196,7 @@ async function compter(lien, l) {
   if (nom === "achats") return Number((await api(`/api/achats?magasin_id=${l.id}&etablissement_id=${l.etablissement_id}&compte=oui`)).total);
   if (nom === "ruptures") return (await api(`/api/ruptures?magasin_id=${l.id}&etablissement_id=${l.etablissement_id}`)).lignes.length;
   if (nom === "mises_a_jour") return (await api("/api/collecte?compte=oui")).total;
+  if (nom === "en_sus") return Number((await api(`/api/en_sus?compte=oui&magasin_id=${l.id}`)).total);
   if (nom === "tarifs") return Number((await api(`/api/tarifs?ecarts=oui&compte=oui&magasin_id=${l.id}`)).total);
   const p = parametresListe(filtresAdresse(nom, requete));
   p.set("limit", "0");

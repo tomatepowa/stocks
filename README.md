@@ -59,6 +59,7 @@ ATC, LPP, UCD, CIP et dispositifs médicaux d'EUDAMED sont importés des sources
 |---|---|---|
 | Présentations CIP 7 et 13 | ATIH (enquête médicaments), BDPM de l'ANSM | `ref_cip_AAAA.xlsx`, `CIS_bdpm.txt`, `CIS_CIP_bdpm.txt` |
 | UCD 7 et 13, liste en sus | ATIH, nomenclature UCD de l'Assurance Maladie | `ref_ucd_AAAA.xlsx`, `Historique liste UCD en sus MMAAAA.xls`, `ucd-dbf-*.zip` |
+| Indications des médicaments en sus (codes I et S) | ATIH (MCO, valable en SMR et en HAD), ministère de la santé (SMR) | `REFERENTIEL_UCD_INDICATION_LES_COMPLET_RTU_MMAAAA.csv`, `Referentiel LES SMR MMAAAA.xlsx` |
 | LPP, tarifs, liste en sus | Assurance Maladie (data.gouv.fr), ATIH | `lpp-dbf-*.zip`, `arborescencecodelpp.xlsx`, `Historique liste LPP en sus MMAAAA.xls` |
 | Classification ATC | Open Medic, Assurance Maladie | `NB_AAAA_atc1.CSV.gz` à `NB_AAAA_atc5.CSV.gz` |
 | Répertoire des génériques, composition des spécialités | BDPM de l'ANSM | `CIS_GENER_bdpm.txt`, `CIS_COMPO_bdpm.txt` |
@@ -78,7 +79,7 @@ version :
 (ou `COMPOSE_PROFILES=collecte` dans un fichier `.env`, pour qu'il suive `docker compose up`). Tout se règle et se valide à l'écran :
 Référentiels › **Mises à jour des référentiels**.
 
-- **Vérification automatique** : à cocher. Chaque source a son rythme (BDPM, UCD et LPP chaque jour, EUDAMED chaque semaine, à partir de 5 h) ; « Vérifier maintenant » marche toujours.
+- **Vérification automatique** : à cocher. Chaque source a son rythme (BDPM, UCD et LPP chaque jour, EUDAMED et les indications en sus, publiées chaque mois, chaque semaine, à partir de 5 h) ; « Vérifier maintenant » marche toujours.
 - **À valider** : une nouvelle version est comparée à celle en place ; la page montre ce qui change pour nos articles (prix, tarif, radiation, liste en sus, délivrance…). On l'applique ou on l'écarte. Les ruptures de l'ANSM et EUDAMED s'appliquent d'office ; c'est réglable référentiel par référentiel.
 - **Garde-fous** : une version qui perd plus de 20 % de ses lignes (réglable) ne s'applique jamais d'office ; un fichier illisible ou manquant laisse la version en place.
 - **Fichiers à déposer**, une fois par an (« Déposer un fichier… ») : `ref_cip_AAAA.xlsx` et `ref_ucd_AAAA.xlsx` (ATIH), `NB_AAAA_atc1` à `atc5.CSV.gz` (Open Medic). Un serveur sans Internet reçoit tous ses fichiers ainsi (sauf EUDAMED, trop gros).

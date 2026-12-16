@@ -15,7 +15,9 @@ Le DOSSIER contient les fichiers tels que téléchargés (noms d'origine, une ve
                          NB_*_atc1..5.CSV.gz (Open Medic : libellés ATC)
   data.gouv (CNAM)       arborescencecodelpp.xlsx (arborescence de la LPP)
   ATIH                   ref_ucd_*.xlsx, ref_cip_*.xlsx (référentiels de l'enquête médicaments),
-                         Historique liste UCD en sus *.xls, Historique liste LPP en sus *.xls
+                         Historique liste UCD en sus *.xls, Historique liste LPP en sus *.xls,
+                         REFERENTIEL_UCD_INDICATION_LES_COMPLET_RTU_*.csv (indications des médicaments en sus)
+  Ministère de la santé  Referentiel_LES_SMR*.xlsx (indications en sus propres au SMR)
   Commission européenne  eudamed-udi-full.json.gz (EUDAMED : tous les dispositifs médicaux, refait chaque jour,
                          plus de 1,8 Go). --telecharger le télécharge dans DOSSIER, seulement s'il a changé (ETag) :
                          python -I outils/import_officiel.py DOSSIER --seulement=eudamed --telecharger
@@ -414,6 +416,49 @@ def ucd(d):
         envoyer("ref_ucd", "UCD (ATIH, Assurance Maladie, liste en sus)", [fr, fz, fs], list(base.values()))
 
 
+def indications(d):
+    """Indications des médicaments en sus : référentiel complet de l'ATIH (codes I) et celui du ministère pour le SMR (codes S)."""
+    fm, fs = un(d, "REFERENTIEL_UCD_INDICATION_LES_COMPLET_RTU_*.csv"), un(d, "Referentiel[ _]LES[ _]SMR*.xlsx")
+    if not fm or not fs:
+        return  # l'un sans l'autre effacerait les indications d'un secteur
+    lignes = {}
+    with open(fm, "rb") as f:
+        octets = f.read()
+    for r in csv.DictReader(io.StringIO(octets.decode("utf-8-sig" if est_utf8(octets) else "cp1252")), delimiter=";"):
+        ajouter_indication(lignes, "MCO", r["CODE_LES"], r["UCD 7"], r["LIB INDICATION"], r["INSCRIPTION"], r["DATE DEBUT"], r["DATE FIN"], r.get("CLASS IND 1"))
+    tableau = lire_xlsx(fs)
+    entete = next((i for i, r in enumerate(tableau) if "Code LES" in r), None)
+    if entete is None:
+        anomalie(f"{os.path.basename(fs)} : colonne « Code LES » introuvable, indications non lues")
+        return
+    t = tableau[entete]
+    col = {k: next(i for i, c in enumerate(t) if c.startswith(v)) for k, v in
+           {"code": "Code LES", "ucd": "UCD 7", "lib": "Libellé indication", "ins": "Inscription", "debut": "Date de début", "fin": "Date de fin"}.items()}
+    for r in tableau[entete + 1:]:
+        v = {k: r[i] if len(r) > i else "" for k, i in col.items()}
+        ajouter_indication(lignes, "SMR", v["code"], v["ucd"], v["lib"], v["ins"], v["debut"], v["fin"])
+    envoyer("ref_indication", "Indications des médicaments en sus (ATIH, ministère de la santé)", [fm, fs], list(lignes.values()))
+
+
+def ajouter_indication(lignes, champ, code, ucd7, libelle, inscription, debut, fin, classe=None):
+    """Une ligne par code et UCD. Un même couple publié plusieurs fois (AMM miroir I999997, une ligne par association ;
+    réinscription) n'en fait qu'une : libellés réunis, prise en charge en cours si l'une l'est."""
+    code, ucd7, inscription = code.strip().upper(), ucd7.strip(), inscription.strip().lower() or "non"
+    if not re.fullmatch(r"[ISNC][A-Z0-9]{6}", code) or not re.fullmatch(r"\d{7}|\*", ucd7):
+        return
+    neuve = {"champ": champ, "code": code, "ucd7": ucd7, "libelle": re.sub(r"\s+", " ", libelle).strip(), "classe": (classe or "").strip(" *") or None,
+             "inscription": inscription, "debut": date_iso(debut), "fin": date_iso(fin)}
+    l = lignes.setdefault((champ, code, ucd7), neuve)
+    if l is neuve:
+        return
+    if neuve["libelle"] not in l["libelle"]:
+        l["libelle"] += " | " + neuve["libelle"]
+    # La plus favorable l'emporte : inscrite, puis sans fin ou à la fin la plus lointaine.
+    rang = lambda x: (x["inscription"] != "non", x["fin"] or "9999")
+    if rang(neuve) > rang(l):
+        l.update({k: neuve[k] for k in ("inscription", "debut", "fin")})
+
+
 def cle_ucd13(ucd7):
     """UCD 13 = 34008 + UCD 7 + clé GS1."""
     p = "34008" + ucd7
@@ -687,6 +732,6 @@ if __name__ == "__main__":
         os.makedirs(dossier, exist_ok=True)
         telecharger_eudamed(dossier)
     print("Import des référentiels officiels depuis", dossier)
-    for etape in (atc, lpp, ucd, cip, generiques, compositions, cpd, disponibilite, avis_has, mitm, eudamed):
+    for etape in (atc, lpp, ucd, indications, cip, generiques, compositions, cpd, disponibilite, avis_has, mitm, eudamed):
         if not seulement or etape.__name__ in seulement:
             etape(dossier, forcer=True) if etape is eudamed and "--forcer" in options else etape(dossier)

@@ -315,7 +315,7 @@ async function poserArticleBon(form, tr, { article, quantite = "", lots = null, 
   const recues = form._origine ? form._origine.lignes.filter((m) => m.article_id === article.id) : [];
   tr._p = { article, lots, note, stock: [], recues: recues.length ? recues : null };
   $(".rc-article", tr).innerHTML = `<a href="#article/${article.id}" data-tunnel="1">${codeHtml(article.code)} ${esc(article.designation)}</a>${
-    ["stupefiant", "assimile_stupefiant"].includes(article.liste) ? ` <span class="badge petit alerte">stup.</span>` : ""}<div class="pb-risque"></div>`;
+    ["stupefiant", "assimile_stupefiant"].includes(article.liste) ? ` <span class="badge petit alerte">stup.</span>` : ""}<div class="pb-risque"></div><div class="pb-indication"></div>`;
   $(".pb-unite", tr).innerHTML = `<option value="" data-q="1">${esc(article.unite_stock)}</option>${conds.filter((k) => Number(k.quantite) > 1).map((k) => `<option value="${k.id}" data-q="${k.quantite}">${esc(k.libelle)}</option>`).join("")}`;
   $(".pb-qte", tr).value = String(quantite).replace(".", ",");
   await chargerStockBon(form, tr);
@@ -331,9 +331,20 @@ async function chargerStockBon(form, tr) {
   const autre = (l) => (form._etab && l.proprietaire_id !== form._etab ? 1 : 0);
   const rayon = form.elements.emplacement_destination_id && form.elements.emplacement_destination_id.value;
   tr._p.froid = ["transfert", "deplacement"].includes(form._type) ? await alerteConservation(tr._p.article, vers || depuis, rayon) : "";
+  await chargerIndications(form, tr);
   tr._p.stock = lignes.filter((l) => Number(l.quantite) > 0 && (form._type !== "transfert" || String(l.magasin_id) !== vers) && (!rayon || String(l.emplacement_id) !== rayon))
     .sort((a, b) => autre(a) - autre(b) || (a.peremption || "9999").localeCompare(b.peremption || "9999") || a.id - b.id);
 }
+
+/** Sortie d'un médicament en sus : ses indications, selon l'activité de l'UF servie (rien à demander sinon). */
+async function chargerIndications(form, tr) {
+  const uf = form._type === "sortie" && form.elements.uf_id && form.elements.uf_id.value, zone = $(".pb-indication", tr);
+  const choisie = uf && $("select", zone) ? $("select", zone).value : "";
+  const d = uf ? await api(`/api/indications?article_id=${tr._p.article.id}&uf_id=${uf}`) : null;
+  tr._p.enSus = d && d.demander ? d : null;
+  zone.innerHTML = tr._p.enSus ? `<span class="badge petit attention">en sus</span> ${choixIndication(d, d.indications.some((i) => i.code === choisie) ? choisie : "")}` : "";
+}
+const indicationLigne = (tr) => (tr._p.enSus ? $(".pb-indication select", tr).value : "");
 
 /** Délivrance d'un médicament à risque (liste de la PUI, ou du service servi) : pourquoi il l'est ; vide sinon. */
 const risqueLigne = (form, article) => (["sortie", "transfert"].includes(form._type) ? motifRisque(article, form._risques || new Map()) : "");
@@ -440,16 +451,21 @@ async function enregistrerBon(form) {
   for (const tr of $$("tbody tr", form)) {
     if (!tr._p) continue;
     const { prises, manque } = repartirBon(form, tr), k = $(".pb-unite", tr), coef = contenuUnite(k);
+    if (prises.length && tr._p.enSus && tr._p.enSus.obligatoire && manqueEnSus(form.elements.sejour.value, indicationLigne(tr))) {
+      tr.scrollIntoView({ block: "center" });
+      return dire(`${tr._p.article.designation} : médicament en sus, ${manqueEnSus(form.elements.sejour.value, indicationLigne(tr))} à indiquer`);
+    }
     if (manque > 0) { tr.scrollIntoView({ block: "center" }); return dire(`${tr._p.article.designation} : quantité non couverte par le stock`); }
     for (const { l, q, recue } of tr._p.recues ? partagerRecu(tr._p.recues, prises) : prises) {
-      lignes.push({ article_id: l.article_id, magasin_source_id: l.magasin_id, emplacement_source_id: l.emplacement_id, proprietaire_id: l.proprietaire_id,
+      lignes.push({ article_id: l.article_id, indication: indicationLigne(tr), magasin_source_id: l.magasin_id, emplacement_source_id: l.emplacement_id, proprietaire_id: l.proprietaire_id,
         lot: l.lot, numero_serie: l.numero_serie, peremption: l.peremption, iud: tr._p.iud && tr._p.iud.get(l.id),
         ...(form._type === "deplacement" ? { magasin_destination_id: l.magasin_id } : {}),
         ...(recue ? { retour_de_id: recue.id, commande_ligne_id: remplacement ? recue.commande_ligne_id : null } : {}),
         ...(k.value && Number.isInteger(+(q / coef).toFixed(6)) ? { conditionnement_id: Number(k.value), nombre: Math.round(q / coef) } : { quantite: q }) });
       de.push(tr);
       const risque = risqueLigne(form, tr._p.article);
-      recap.push({ risque: risque && tr._p.article.designation, article: `${codeHtml(tr._p.article.code)} ${esc(tr._p.article.designation)}${risque ? ` <span class="badge petit alerte" title="${esc(risque)}">⚠ À risque</span>` : ""}`, lot: lotRecap(l), lieu: avecCodes(l._l_magasin_id || ""),
+      const manque = tr._p.enSus && manqueEnSus(form.elements.sejour.value, indicationLigne(tr));
+      recap.push({ alerte: manque ? `En sus, ${manque} à indiquer pour la facturation` : "", risque: risque && tr._p.article.designation, article: `${codeHtml(tr._p.article.code)} ${esc(tr._p.article.designation)}${risque ? ` <span class="badge petit alerte" title="${esc(risque)}">⚠ À risque</span>` : ""}`, lot: lotRecap(l), lieu: avecCodes(l._l_magasin_id || ""),
         quantite: esc(enUnites(q, tr._p.article.unite_stock)) });
     }
   }

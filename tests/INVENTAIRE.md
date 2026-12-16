@@ -175,6 +175,13 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ BON13 Bon imprimé (tous les types) : destinataire, séjour, lots et péremptions ; stupéfiants à part, quantité en lettres ; signatures.
 - ✅ BON14 Médicament à risque signalé à la sortie et sur le bon : liste de la PUI pour tous, liste du service pour lui seul.
 
+## Médicaments en sus : SUS
+
+- ✅ SUS01 Indication d'une sortie de médicament en sus :
+  - choisie parmi celles de son UCD, dans la liste de l'activité de l'UF ;
+  - le code d'un autre médicament est refusé ; obligatoire ou seulement signalée (réglage) ;
+  - oubliée, elle se complète dans « Produits en sus délivrés » : seul ce code change, le journal le garde.
+
 ## Lots et traçabilité : LOT
 
 - ✅ LOT01 Rappel de lot : stock restant et sorties par UF.

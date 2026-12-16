@@ -64,6 +64,13 @@ fn comparaison(table: &str) -> Option<Comparaison> {
               ("Laboratoire", "laboratoire")],
             &["ucd7"],
         ),
+        "ref_indication" => c(
+            false,
+            "select string_agg(x.code, ', ' order by x.code) as resume from {t} x
+              where x.ucd7 = coalesce(r.ucd7, substr(r.ucd13, 6, 7)) and x.inscription <> 'non' and (x.fin is null or x.fin >= current_date)",
+            &[("Indications en sus", "resume")],
+            &["ucd7"],
+        ),
         "ref_lpp" => c(
             true,
             "select x.code as cle, replace(x.tarif::text, '.', ',') || ' €' as tarif, case when x.en_sus then 'oui' else 'non' end as en_sus,

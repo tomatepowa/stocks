@@ -4,8 +4,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "outils"))
 
-from collecteur import version_en_sus  # noqa: E402
-from import_officiel import date_iso, etat_en_sus  # noqa: E402
+from collecteur import version_en_sus, version_indications_smr  # noqa: E402
+from import_officiel import ajouter_indication, date_iso, etat_en_sus  # noqa: E402
 
 JOUR = "2026-12-14"
 
@@ -29,6 +29,18 @@ def test_dates():
     assert date_iso("43770") == "2019-11-01", "cellule de date d'un .xlsx"
     assert date_iso("01/11/2019") == date_iso("20191101") == "2019-11-01"
     assert date_iso("") is None
+
+
+def test_indications():
+    assert version_indications_smr("Referentiel_LES_SMR_novembre_2026_normalise.xlsx") == (2026, 11)
+    assert version_indications_smr("Référentiel_LES_SMR_août_2026_normalise.xlsx") == (2026, 8)
+    assert version_indications_smr("referentiel_les_smr_novembre_2026_publication.xlsx") is None, "mis en page : ne se lit pas"
+    # Radiée puis réinscrite, dans n'importe quel ordre : une seule ligne, en cours.
+    for ordre in (1, -1):
+        l = {}
+        for ins, debut, fin in [("non", "", "01/01/2026"), ("oui", "01/03/2026", "")][::ordre]:
+            ajouter_indication(l, "MCO", "I000034", "9000025", "Cancer", ins, debut, fin)
+        assert [(x["inscription"], x["debut"], x["fin"]) for x in l.values()] == [("oui", "2026-03-01", None)]
 
 
 def test_noms_de_l_atih():

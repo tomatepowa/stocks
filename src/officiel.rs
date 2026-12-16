@@ -17,7 +17,7 @@ use crate::Etat;
 /// Tables des référentiels officiels : seules celles-ci s'importent.
 const TABLES: &[&str] = &[
     "ref_atc", "ref_lpp_arbo", "ref_lpp", "ref_ucd", "ref_cip", "ref_generique", "ref_composition", "ref_cpd",
-    "ref_disponibilite", "ref_avis_has", "ref_mitm", "ref_eudamed",
+    "ref_disponibilite", "ref_avis_has", "ref_mitm", "ref_eudamed", "ref_indication",
 ];
 
 fn texte(params: &HashMap<String, String>, cle: &str) -> Option<String> {
@@ -343,6 +343,7 @@ pub async fn carte(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
                        (disponibilite_bdpm(r.cis, r.cip13)).cis is not null as ref_disponibilite,
                        exists(select 1 from ref_avis_has x where x.cis = r.cis) as ref_avis_has,
                        exists(select 1 from ref_mitm x where x.cis = r.cis) as ref_mitm,
+                       exists(select 1 from ref_indication x where x.ucd7 = coalesce(r.ucd7, substr(r.ucd13, 6, 7))) as ref_indication,
                        exists(select 1 from code_barre b join ref_eudamed e on e.cles @> array[cle_code('iud_id', b.valeur)]
                                where b.reference_id = r.id and b.actif and b.type in ('gtin', 'iud_id')) as ref_eudamed
                   from reference r join article a on a.id = r.article_id
@@ -353,7 +354,7 @@ pub async fn carte(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
                   from p, lateral (values ('ref_cip', p.ref_cip), ('ref_ucd', p.ref_ucd), ('ref_lpp', p.ref_lpp),
                         ('ref_atc', p.ref_atc), ('ref_generique', p.ref_generique), ('ref_composition', p.ref_composition),
                         ('ref_cpd', p.ref_cpd), ('ref_disponibilite', p.ref_disponibilite), ('ref_avis_has', p.ref_avis_has),
-                        ('ref_mitm', p.ref_mitm), ('ref_eudamed', p.ref_eudamed)) v(source, reconnu)
+                        ('ref_mitm', p.ref_mitm), ('ref_eudamed', p.ref_eudamed), ('ref_indication', p.ref_indication)) v(source, reconnu)
                  where v.reconnu group by 1, 2
                 union all
                 select a.referentiel_id, 'centrale:' || x.source_id, count(*)

@@ -65,6 +65,7 @@ impl From<tokio_postgres::Error> for Erreur {
                 "liste_medicament" => "Seul un médicament peut relever des listes I et II ou des stupéfiants".to_string(),
                 "mds_tracabilite" => "Un médicament dérivé du sang doit avoir le lot obligatoire à la réception et à la sortie".to_string(),
                 "commande_ligne_nombre_check" => "Quantité commandée : un nombre supérieur à zéro".to_string(),
+                "mouvement_indication_forme" => "Code d'indication : I, S, N ou C suivi de 6 caractères (ex. I000034)".to_string(),
                 "magasin_source_soi" => "Un magasin ne s'approvisionne pas lui-même".to_string(),
                 "magasin_pui_economat" => "Un magasin d'économat ne dépend pas d'une PUI".to_string(),
                 "magasin_pui_obligatoire" => "Un magasin de PUI doit être rattaché à une PUI".to_string(),

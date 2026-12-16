@@ -86,5 +86,5 @@ def lots_proposes(type_, article_id, magasin_id, quantite, etab_id=None):
       const tr = {{ _p: {{ article: await api("/api/e/article/{article_id}") }}, _q: {quantite} }};
       await chargerStockBon(form, tr);
       return repartirBon(form, tr).prises.map((p) => [p.l.lot, p.q]);""",
-        [("preparer.js", "alerteConservation"), ("preparer.js", "chargerStockBon"), ("preparer.js", "perime"), ("preparer.js", "repartirBon")],
-        prelude="const quantiteBon = (tr) => tr._q;")]
+        [("preparer.js", "alerteConservation"), ("preparer.js", "chargerIndications"), ("preparer.js", "chargerStockBon"), ("preparer.js", "perime"), ("preparer.js", "repartirBon")],
+        prelude="const quantiteBon = (tr) => tr._q, $ = () => ({});")]

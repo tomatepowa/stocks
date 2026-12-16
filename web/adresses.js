@@ -11,7 +11,7 @@ const PAGES = {
   rappel: () => pageRappel(), cessions: () => pageCessions(), plan: () => pagePlan(),
   vue_stock: () => pageVueStock(), parametres: () => pageParametres(), carte_referentiels: () => pageCarteReferentiels(), mises_a_jour: () => pageMisesAJour(), codes: () => pageCodes(),
   societes: () => pageSocietes(), receptionner: () => pageReception(), creer: () => pageCreer(),
-  achats: () => pageAchats(), ruptures: () => pageRuptures(), tarifs: () => pageTarifs(), preparer: () => pagePreparer(), bon_commande: () => pageBonCommande(), imprimer_bon: () => pageImprimerBon(),
+  achats: () => pageAchats(), ruptures: () => pageRuptures(), tarifs: () => pageTarifs(), preparer: () => pagePreparer(), bon_commande: () => pageBonCommande(), imprimer_bon: () => pageImprimerBon(), en_sus: () => pageEnSus(),
 };
 
 const enSegment = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
