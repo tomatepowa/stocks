@@ -145,7 +145,7 @@ Activités couvertes : MCO, SMR, HAD et psychiatrie ; secteurs public, privé no
 
 ### 8.1 Sorties de facturation selon l'activité et le secteur
 
-Médicaments : en place (page « FICHCOMP et lignes de facture », cas SUS03). Le cas se déduit de deux données déjà saisies : l'**activité de l'UF** (MCO, SMR, HAD, PSY) et le **secteur de financement de l'établissement** (ex-DG : public et ESPIC ; ex-OQN : privé lucratif).
+Médicaments et DMI : en place (page « FICHCOMP et lignes de facture », cas SUS03 à SUS05). Le cas se déduit de deux données déjà saisies : l'**activité de l'UF** (MCO, SMR, HAD, PSY) et le **secteur de financement de l'établissement** (ex-DG : public et ESPIC ; ex-OQN : privé lucratif).
 
 | Activité | Public, ESPIC (ex-DG) | Privé (ex-OQN) |
 |---|---|---|
@@ -167,19 +167,22 @@ Médicaments : en place (page « FICHCOMP et lignes de facture », cas SUS03). L
 - une ligne par jour de délivrance ou par séjour (réglage) ; la date d'administration est celle de la sortie ;
 - prix d'achat TTC du lot délivré, sinon du dernier lot reçu, ou PUMP (réglage) ; TVA de 2,1 % (réglage) ; retours de service déduits ;
 - n° de facture des séjours de la HAD privée, saisi dans la page ;
-- les délivrances auxquelles il manque une donnée obligatoire sont listées avec leur motif, hors des fichiers.
+- les délivrances auxquelles il manque une donnée obligatoire sont listées avec leur motif, hors des fichiers ;
+- DMI de la liste en sus (LPP), en MCO : FICHCOMP type 02 à la date de pose, ou lignes du RSF P en privé ; TVA du tarif, sinon 5,5 % (réglage) et signalé ;
+- envoi au logiciel de facturation (HL7 DFT^P03), sur demande : seulement ce qui va sur la facture du séjour, est complet, et d'un séjour reçu du dossier patient. Chaque délivrance part une fois ; un retour ou une indication corrigée part ensuite en crédit.
+
+**Contenu du DFT^P03** (à caler avec le logiciel du client) : un message par séjour ; PID-3 IPP, PID-18 dossier, PV1-19 venue ; par délivrance, un FT1 : FT1-2 identifiant (F ou C suivi du n° de la sortie), FT1-4 date, FT1-6 CG (facturé) ou CD (crédit), FT1-7 code UCD 13 ou LPP, FT1-10 quantité, FT1-11 et 12 montants TTC, FT1-13 UF. L'indication n'a pas de champ prévu dans FT1 : elle suit dans un segment propre, ZFT (rubrique, indication, lot et n° de série, tarif LPP).
 
 **Ce qui manque** :
 
-1. DMI en sus (FICHCOMP type 02, RSF P) : absents des fichiers et de « Produits en sus délivrés », limités aux médicaments.
-2. Écart indemnisable en privé.
-3. Liste en sus du MCO : seul l'état du jour est gardé. Une délivrance d'avant une inscription ou une radiation est donc jugée sur la liste d'aujourd'hui (le reste se lit à la date de la sortie).
-4. Psychiatrie privée : marquer une sortie « maladie intercurrente ».
-5. Centre de référence ou de compétence (maladies rares) : le champ du FICHCOMP reste vide.
-6. Une UCD par unité de stock est supposée : un article géré en mg ou en mL est écarté, à convertir.
-7. N° de séjour et IPP partagent le même champ de la sortie ; dans un établissement relié au dossier patient, le séjour se choisit dans la liste.
-8. Reprise automatique des lignes par le logiciel de facturation (HM) : format d'échange à obtenir.
-9. Accès dérogatoires : passer au référentiel RISAD de l'ANS quand l'ATIH arrêtera le sien (mai 2027).
+1. Écart indemnisable en privé.
+2. Liste en sus du MCO : seul l'état du jour est gardé. Une délivrance d'avant une inscription ou une radiation est donc jugée sur la liste d'aujourd'hui (le reste se lit à la date de la sortie).
+3. Psychiatrie privée : marquer une sortie « maladie intercurrente ».
+4. Centre de référence ou de compétence (maladies rares) : le champ du FICHCOMP reste vide.
+5. Une UCD par unité de stock est supposée : un article géré en mg ou en mL est écarté, à convertir.
+6. N° de séjour et IPP partagent le même champ de la sortie ; dans un établissement relié au dossier patient, le séjour se choisit dans la liste.
+7. Reprise des lignes par le logiciel de facturation (HM) : essayer les DFT^P03 avec lui, ou obtenir son format.
+8. Accès dérogatoires : passer au référentiel RISAD de l'ANS quand l'ATIH arrêtera le sien (mai 2027).
 
 ### Échanges avec le dossier patient
 

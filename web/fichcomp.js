@@ -1,4 +1,4 @@
-// Fichiers de facturation des médicaments en sus (#fichcomp) : pour un établissement et une période, les FICHCOMP de son
+// Fichiers de facturation des médicaments et des DMI en sus (#fichcomp) : pour un établissement et une période, les FICHCOMP de son
 // secteur et de ses activités, les lignes à reprendre sur la facture du séjour quand il n'y a pas de FICHCOMP, et ce qui
 // n'y est pas parce qu'il manque une donnée. Les formats sont tenus par la base (src/fichcomp.rs).
 "use strict";
@@ -46,7 +46,7 @@ function enregistrerTexte(nom, contenu, type) {
 }
 
 /** Délivrances écartées ou à vérifier : ce qu'elles sont, et pourquoi. */
-const tableauFichcomp = (lignes) => `<div class="tableau"><table><thead><tr><th>Date · bon</th><th>Séjour</th><th>UF</th><th>Médicament</th><th class="num">Quantité</th><th>Motif</th></tr></thead><tbody>
+const tableauFichcomp = (lignes) => `<div class="tableau"><table><thead><tr><th>Date · bon</th><th>Séjour</th><th>UF</th><th>Produit</th><th class="num">Quantité</th><th>Motif</th></tr></thead><tbody>
   ${lignes.slice(0, 200).map((l) => `<tr><td>${dateFr(l.le)} <a href="#bon/${esc(l.bon)}">${codeHtml(l.bon)}</a>${l.type === "retour_service" ? ` <span class="badge petit">Retour</span>` : ""}</td><td>${esc(l.sejour)}</td>
     <td>${codeHtml(l.uf)} <span class="discret">${esc(l.activite)}</span></td><td><a href="#article/${l.article_id}">${avecCodes(l.article)}</a></td>
     <td class="num">${esc(enUnites(l.quantite, l.unite))}</td><td>${esc(l.motifs.join(" ; "))}</td></tr>`).join("")}</tbody></table></div>
@@ -58,7 +58,13 @@ async function dessinerFichcomp() {
   let d;
   try { d = await api(`/api/fichcomp?${new URLSearchParams({ etablissement_id: r.etablissement, du: r.du, au: r.au, regroupement: r.regroupement })}`); } catch (err) { zone.innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; return; }
   const fichiers = [...d.fichiers.map((f) => ({ ...f, titre: `FICHCOMP ${f.libelle}`, detail: `type ${f.type} · ${f.longueur} caractères`, mime: "text/plain" })),
-    ...(d.facture ? [{ ...d.facture, titre: "Lignes pour la facture du séjour", detail: "CSV, données du RSF H", nature: "Pas de FICHCOMP dans ce cas : à reprendre par le logiciel de facturation", activite: "", mime: "text/csv", marque: "﻿" }] : [])];
+    ...(d.facture ? [{ ...d.facture, titre: "Lignes pour la facture du séjour", detail: "CSV, données du RSF H", nature: "Pas de FICHCOMP dans ce cas : à reprendre par le logiciel de facturation", activite: "", mime: "text/csv", marque: "﻿" }] : []),
+    ...(d.facture_dmi ? [{ ...d.facture_dmi, titre: "DMI pour la facture du séjour", detail: "CSV, données du RSF P", nature: "Pas de FICHCOMP dans ce cas : à reprendre par le logiciel de facturation", activite: "", mime: "text/csv", marque: "\ufeff" }] : [])];
+  const e = d.envoi, plusieurs = e.inconnus.length > 1;
+  const envoi = e.connexion ? `<div class="prix-connus"><div class="prix-connus-tete"><strong>Envoi au logiciel de facturation</strong> <a href="#connexion/${esc(e.connexion)}">${codeHtml(e.connexion)}</a>
+      <span>${e.lignes ? `${pluriel(e.lignes, "ligne")} à envoyer, ${pluriel(e.sejours, "séjour")}` : "Rien de nouveau à envoyer"}</span>
+      ${e.inconnus.length ? `<span class="badge petit alerte" title="${esc(e.inconnus.join(", "))}">${pluriel(e.inconnus.length, "séjour")} absent${plusieurs ? "s" : ""} du dossier patient : non envoyé${plusieurs ? "s" : ""}</span>` : ""}
+      <span class="espace"></span><button type="button" class="petit" id="fc-envoyer" ${e.lignes ? "" : "disabled"}>Envoyer</button> <a class="bouton petit" href="#echanges">Messages</a></div><div id="fc-envoi-message"></div></div>` : "";
   const factures = d.sejours.length ? `<h2>N° de facture des séjours</h2>
     <p class="discret">Demandé par les FICHCOMP de la HAD privée. Le n° vient du logiciel de facturation ; il vaut pour les délivrances de ces dates.</p>
     <div class="tableau"><table><thead><tr><th>N° d'entrée</th><th>Délivrances</th><th>N° de facture</th></tr></thead><tbody>
@@ -70,10 +76,20 @@ async function dessinerFichcomp() {
       ${fichiers.map((f, i) => `<tr><td><b>${esc(f.titre)}</b><div class="discret">${esc(f.detail)}</div></td><td>${esc([f.activite, f.nature].filter(Boolean).join(" · "))}</td><td class="num">${f.lignes}</td><td class="num">${euros(f.montant)}</td>
         <td><button type="button" class="petit" data-telecharger="${i}" ${f.contenu ? "" : "disabled"}>Télécharger</button> <button type="button" class="petit discret" data-voir="${i}" ${f.contenu ? "" : "disabled"}>Voir</button></td></tr>`).join("")}</tbody></table></div>
       <pre id="fc-apercu" class="fc-apercu" hidden></pre>` : `<p class="vide">Rien à déclarer sur cette période${d.ecartees.length ? " tant que les délivrances ci-dessous ne sont pas complétées" : ""}.</p>`}
-    ${factures}
+    ${envoi}${factures}
     ${d.ecartees.length ? `<h2>${pluriel(d.ecartees.length, "délivrance")} hors des fichiers</h2>
       <p class="discret">Il leur manque une donnée obligatoire. L'indication se complète dans <a href="#en_sus?manquantes=oui">Produits en sus délivrés</a> ; un séjour oublié se reprend par un retour, puis une nouvelle sortie.</p>${tableauFichcomp(d.ecartees)}` : ""}
     ${d.avertissements.length ? `<h2>À vérifier</h2>${tableauFichcomp(d.avertissements)}` : ""}`;
+  const envoyer = $("#fc-envoyer", zone);
+  if (envoyer) envoyer.addEventListener("click", async () => {
+    if (!(await demander(`Envoyer ${pluriel(e.lignes, "ligne")} au logiciel de facturation ?\nChaque délivrance n'y part qu'une fois ; un retour ou une indication corrigée y part ensuite en crédit.`, "Envoyer"))) return;
+    envoyer.disabled = true;
+    try {
+      const f = await api("/api/facturation/envoyer", { method: "POST", body: JSON.stringify({ etablissement_id: Number(r.etablissement), du: r.du, au: r.au }) });
+      await dessinerFichcomp();
+      $("#fc-envoi-message").innerHTML = `<p class="message ${f.en_attente ? "attention" : "ok"}">${pluriel(f.messages, "message")}, un par séjour${f.en_attente ? ` ; pas encore accepté${f.en_attente > 1 ? "s" : ""} : ${f.en_attente}, voir <a href="#echanges">Échanges</a>` : ` : accepté${f.messages > 1 ? "s" : ""}`}.</p>`;
+    } catch (err) { $("#fc-envoi-message").innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; envoyer.disabled = false; }
+  });
   for (const b of $$("[data-telecharger]", zone)) {
     const f = fichiers[b.dataset.telecharger];
     b.addEventListener("click", () => enregistrerTexte(f.nom, (f.marque || "") + f.contenu, f.mime));

@@ -70,7 +70,8 @@ référentiels officiels dans [README.md](README.md).
 | `src/registre.rs` | Registre des stupéfiants, déduit des mouvements |
 | `src/evolution.rs` | Évolution du stock (quantités et valeur au PUMP de chaque date) et du PUMP (`mouvement.pump_apres`), déduite des mouvements |
 | `src/indications.rs` | Médicaments en sus : indications possibles d'une sortie, code complété après coup, délivrances en sus d'une période |
-| `src/fichcomp.rs` | FICHCOMP des médicaments (formats tenus dans `fichcomp_format`) et lignes pour la facture du séjour ; n° de facture d'un séjour (`facture_sejour`) |
+| `src/facturation.rs` | Envoi des délivrances en sus au logiciel de facturation (DFT^P03) : différence avec ce qui est déjà parti (`facturation_envoi`) |
+| `src/fichcomp.rs` | FICHCOMP des médicaments et des DMI (formats tenus dans `fichcomp_format`) et lignes pour la facture du séjour ; n° de facture d'un séjour (`facture_sejour`) |
 | `src/hl7.rs` | Échanges HL7 v2.5 (IHE PAM France) : écoute MLLP et HTTP, acquittements, journal et rejeu, envois en attente ; séjours proposés à la saisie (règles des identités et des mouvements en base, `010_patients.sql`) |
 | `src/rapports.rs` | Rappel de lot, cessions, vue du stock |
 | `src/officiel.rs` | Référentiels officiels (ATC, LPP, UCD, CIP, génériques, composition, EUDAMED ; import par paquets, mis à jour par différence), recherche, équivalents BDPM, vue unifiée des codes, sociétés |
@@ -182,6 +183,8 @@ référentiels officiels dans [README.md](README.md).
   (et tout, en MCO et en SMR) va sur la facture du séjour (RSF H, fait par le logiciel de facturation) : nous donnons les lignes, en CSV. Prix d'achat TTC
   du lot délivré (réglages `prix_en_sus`, `tva_en_sus`), retours déduits. Une donnée obligatoire manque : la délivrance est écartée et affichée avec son
   motif, jamais complétée d'office. Formats : classeurs de l'ATIH « Formats PMSI », seuls à faire foi ; un changement d'année = des lignes de `fichcomp_format`.
+- **DMI en sus** : rubrique « dmi » de `delivrance_en_sus` (LPP en sus, `lpp_en_sus`), en MCO seulement, sans indication. **Envoi à la facturation** : jamais d'office, seulement par le bouton ;
+  ce qui est parti se lit dans `facturation_envoi`, un nouvel envoi ne porte que la différence.
 - **Dotations** (`dotation`, par UF et article) : pour un service dont le stock n'est pas suivi (une armoire suivie a son stock maxi ; jamais les deux).
   Renouvelées par une sortie (« Plein-vide », « Dotation complète »). Un stupéfiant se renouvelle sans séjour sur la référence de l'état récapitulatif
   d'administration (`mouvement.etat_administration`), jamais au-delà de la dotation pour un même état (`refus_renouvellement`).

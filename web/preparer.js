@@ -380,8 +380,8 @@ async function chargerIndications(form, tr) {
   const uf = form._type === "sortie" && form.elements.uf_id && form.elements.uf_id.value, zone = $(".pb-indication", tr);
   const choisie = uf && $("select", zone) ? $("select", zone).value : "";
   const d = uf ? await api(`/api/indications?article_id=${tr._p.article.id}&uf_id=${uf}`) : null;
-  tr._p.enSus = d && (d.demander || d.couteux) ? d : null;
-  const badge = d && (d.en_sus ? "en sus" : d.couteux ? "coûteux HAD" : ""), garde = d && [...d.indications, ...d.derogatoires].some((i) => i.code === choisie) ? choisie : "";
+  tr._p.enSus = d && (d.demander || d.couteux || d.dmi) ? d : null;
+  const badge = d && (d.en_sus ? "en sus" : d.dmi ? "DMI en sus" : d.couteux ? "coûteux HAD" : ""), garde = d && [...d.indications, ...d.derogatoires].some((i) => i.code === choisie) ? choisie : "";
   zone.innerHTML = tr._p.enSus ? `${badge ? `<span class="badge petit attention">${badge}</span> ` : ""}${d.demander ? choixIndication(d, garde) : ""}` : "";
 }
 const indicationLigne = (tr) => ($(".pb-indication select", tr) || { value: "" }).value;
@@ -495,7 +495,7 @@ async function enregistrerBon(form) {
     const { prises, manque } = repartirBon(form, tr), k = $(".pb-unite", tr), coef = contenuUnite(k);
     if (prises.length && tr._p.enSus && tr._p.enSus.obligatoire && manqueEnSus(form.elements.sejour.value, indicationLigne(tr), tr._p.enSus)) {
       tr.scrollIntoView({ block: "center" });
-      return dire(`${tr._p.article.designation} : médicament en sus, ${manqueEnSus(form.elements.sejour.value, indicationLigne(tr), tr._p.enSus)} à indiquer`);
+      return dire(`${tr._p.article.designation} : produit en sus, ${manqueEnSus(form.elements.sejour.value, indicationLigne(tr), tr._p.enSus)} à indiquer`);
     }
     if (manque > 0) { tr.scrollIntoView({ block: "center" }); return dire(`${tr._p.article.designation} : quantité non couverte par le stock`); }
     for (const { l, q, recue } of tr._p.recues ? partagerRecu(tr._p.recues, prises) : prises) {

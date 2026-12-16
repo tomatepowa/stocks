@@ -1,4 +1,4 @@
-//! Médicaments en sus : indications possibles d'un produit pour une UF, code noté sur une sortie, et liste des
+//! Produits en sus : indications possibles d'un produit pour une UF, code noté sur une sortie, et liste des
 //! délivrances en sus d'une période (séjour, UCD, indication, quantité, valeur) pour la facturation.
 
 use std::collections::HashMap;
@@ -20,8 +20,8 @@ fn entier(params: &HashMap<String, String>, cle: &str) -> Option<i64> {
 /// `GET /api/indications?article_id=…&uf_id=…[&reference_id=…][&le=…]` : rien à demander (`demander` : faux), ou les
 /// indications du produit en sus dans les listes de l'activité de l'UF, celles prises en charge d'abord (à la date `le` de
 /// la sortie, sinon aujourd'hui), et celles de ses accès dérogatoires en cours. `en_sus` : l'indication est attendue (un
-/// produit qui n'a que des accès dérogatoires peut aussi se délivrer dans son AMM). `couteux` : coûteux de la HAD, sans
-/// indication, mais dont le séjour est nécessaire.
+/// produit qui n'a que des accès dérogatoires peut aussi se délivrer dans son AMM). `couteux` (coûteux de la HAD), `dmi`
+/// (DMI en sus) : sans indication, mais dont le séjour est nécessaire.
 pub async fn possibles(State(etat): State<Arc<Etat>>, Query(params): Query<HashMap<String, String>>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let t: String = c
@@ -37,6 +37,7 @@ pub async fn possibles(State(etat): State<Arc<Etat>>, Query(params): Query<HashM
                     'en_sus', d.ucd is not null, 'obligatoire', d.ucd is not null and d.reglage = 'obligatoire',
                     'ucd7', coalesce(d.ucd, d.produit), 'derogatoires', a.ls,
                     'couteux', d.reglage <> 'non' and coalesce(rubrique_en_sus(d.produit, null, d.activite, d.le) = 'couteux', false),
+                    'dmi', d.reglage <> 'non' and d.produit is null and lpp_en_sus($1, $2, d.activite, d.le) is not null,
                     'indications', (select coalesce(json_agg(x order by x.tous, not x.en_cours, x.champ desc, x.classe nulls last, x.code), '[]')
                         from (select i.code, i.champ, i.libelle, i.classe, i.inscription, i.debut, i.fin, i.ucd7 = '*' as tous,
                                      i.inscription <> 'non' and coalesce(i.debut, d.le) <= d.le
@@ -81,10 +82,10 @@ pub async fn delivres(State(etat): State<Arc<Etat>>, Query(params): Query<HashMa
             "with l as (
                 select m.id, m.le, m.type, b.code as bon, m.sejour, m.prescripteur, m.indication, m.lot, m.quantite, m.valeur_unitaire,
                        m.quantite * m.valeur_unitaire as valeur, m.article_id, a.code, a.designation, a.unite_stock, m.uf_id,
-                       f.code || ' – ' || f.libelle as uf, f.activite, m.ucd7, u.ucd13, m.rubrique,
+                       f.code || ' – ' || f.libelle as uf, f.activite, m.ucd7, m.lpp, u.ucd13, m.rubrique,
                        coalesce((select min(i.libelle) from ref_indication i where i.code = m.indication and i.ucd7 in (m.ucd7, '*')),
                                 (select i.libelle from ref_acces_derogatoire i where i.code = m.indication and i.ucd7 = m.ucd7)) as libelle_indication,
-                       m.type = 'sortie' and (m.indication is null and m.rubrique <> 'couteux' or coalesce(btrim(m.sejour), '') = '') as incomplete
+                       m.type = 'sortie' and (m.indication is null and m.rubrique not in ('couteux', 'dmi') or coalesce(btrim(m.sejour), '') = '') as incomplete
                   from delivrance_en_sus m join article a on a.id = m.article_id join uf f on f.id = m.uf_id join bon b on b.id = m.bon_id
                   left join ref_ucd u on u.ucd7 = m.ucd7
                  where m.rubrique is not null

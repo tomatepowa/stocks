@@ -512,25 +512,31 @@ async fn ecrire_trame(flux: &mut TcpStream, message: &[u8]) -> std::io::Result<(
 
 // ------------------------------------------------------------------ Envois
 
+/// Envoi manqué : destinataire injoignable (repris seul), ou message refusé (à corriger chez lui, puis à rejouer).
+enum Echec {
+    Injoignable(String),
+    Refus(String),
+}
+
 /// Envoie un message et attend l'acquittement : `Ok` s'il est accepté.
-async fn envoyer(adresse: &str, port: u16, contenu: &str) -> Result<(), String> {
+async fn envoyer(adresse: &str, port: u16, contenu: &str) -> Result<(), Echec> {
     let echange = async {
         let mut flux = TcpStream::connect((adresse, port)).await.map_err(|e| format!("Connexion impossible : {e}"))?;
         ecrire_trame(&mut flux, contenu.as_bytes()).await.map_err(|e| format!("Envoi interrompu : {e}"))?;
         lire_trame(&mut flux, &mut Vec::new()).await.ok().flatten().ok_or_else(|| "Pas d'acquittement".to_string())
     };
-    let ack = tokio::time::timeout(Duration::from_secs(15), echange).await.map_err(|_| "Pas d'acquittement en 15 s".to_string())??;
-    let ack = Message::lire(&decoder(&ack)).ok_or("Acquittement illisible")?;
+    let ack = tokio::time::timeout(Duration::from_secs(15), echange).await.map_err(|_| "Pas d'acquittement en 15 s".to_string()).and_then(|r| r).map_err(Echec::Injoignable)?;
+    let ack = Message::lire(&decoder(&ack)).ok_or_else(|| Echec::Injoignable("Acquittement illisible".into()))?;
     match ack.valeur("MSA", 1, 1).as_str() {
         "AA" | "CA" => Ok(()),
         code => {
             let detail = [ack.valeur("ERR", 8, 1), ack.valeur("MSA", 3, 1)].into_iter().find(|d| !d.is_empty()).unwrap_or_default();
-            Err(format!("Refusé par le destinataire ({code}) {detail}").trim().to_string())
+            Err(Echec::Refus(format!("Refusé par le destinataire ({code}) {detail}").trim().to_string()))
         }
     }
 }
 
-/// Envoie les messages en attente, dans l'ordre ; un échec suspend les suivants de la même connexion jusqu'au prochain tour.
+/// Envoie les messages en attente, dans l'ordre ; un destinataire injoignable suspend les suivants jusqu'au prochain tour.
 pub async fn envoyer_en_attente(etat: &Etat) -> Result<(), Erreur> {
     let mut c = etat.pool.get().await?;
     let tx = c.transaction().await?;
@@ -556,7 +562,8 @@ pub async fn envoyer_en_attente(etat: &Etat) -> Result<(), Erreur> {
         let note = etat.pool.get().await?;
         match r {
             Ok(()) => note.execute("update message_hl7 set statut = 'envoye', detail = null where id = $1", &[&id]).await?,
-            Err(e) => {
+            Err(Echec::Refus(e)) => note.execute("update message_hl7 set statut = 'erreur', detail = $2 where id = $1", &[&id, &e]).await?,
+            Err(Echec::Injoignable(e)) => {
                 suspendues.push(connexion);
                 note.execute("update message_hl7 set essais = essais + 1, detail = $2 where id = $1", &[&id, &e]).await?
             }
@@ -574,7 +581,7 @@ pub async fn entretenir(etat: Arc<Etat>) {
         if let Ok(c) = etat.pool.get().await {
             let _ = c
                 .execute(
-                    "delete from message_hl7 where statut <> 'a_envoyer' and le < now() - make_interval(days =>
+                    "delete from message_hl7 where statut <> 'a_envoyer' and not (sens = 'sortant' and statut = 'erreur') and le < now() - make_interval(days =>
                         greatest(1, least(3650, (select valeur::bigint from parametre where cle = 'hl7_conservation_jours')))::int)",
                     &[],
                 )
@@ -659,10 +666,26 @@ pub async fn rejouer(State(etat): State<Arc<Etat>>, axum::Json(corps): axum::Jso
             &[&seul],
         )
         .await?;
-    if lignes.is_empty() {
+    // Messages sortants refusés : remis en file, dans leur ordre.
+    let a_renvoyer: Vec<i64> = c
+        .query(
+            "update message_hl7 set statut = 'a_envoyer', essais = essais + 1
+              where statut = 'erreur' and sens = 'sortant' and ($1::bigint is null or id = $1) returning id",
+            &[&seul],
+        )
+        .await?
+        .iter()
+        .map(|l| l.get(0))
+        .collect();
+    if lignes.is_empty() && a_renvoyer.is_empty() {
         return Err(Erreur(StatusCode::NOT_FOUND, "Aucun message en erreur à rejouer".into()));
     }
     let (mut traites, mut erreurs) = (0, 0);
+    if !a_renvoyer.is_empty() {
+        envoyer_en_attente(&etat).await?;
+        traites = c.query_one("select count(*) from message_hl7 where id = any ($1) and statut = 'envoye'", &[&a_renvoyer]).await?.get(0);
+        erreurs = a_renvoyer.len() as i64 - traites;
+    }
     for l in &lignes {
         let connexion = Connexion { id: l.get(2), code: l.get(3), autorite_ipp: l.get(4), acquitter_reception: false };
         let mut tx = c.transaction().await?;

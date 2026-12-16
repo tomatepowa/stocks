@@ -178,7 +178,7 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ BON13 Bon imprimé (tous les types) : destinataire, séjour, lots et péremptions ; stupéfiants à part, quantité en lettres ; signatures.
 - ✅ BON14 Médicament à risque signalé à la sortie et sur le bon : liste de la PUI pour tous, liste du service pour lui seul.
 
-## Médicaments en sus : SUS
+## Produits en sus : SUS
 
 - ✅ SUS01 Indication d'une sortie de médicament en sus :
   - choisie parmi celles de son UCD, dans la liste de l'activité de l'UF ;
@@ -191,6 +191,12 @@ Chaque cas porte son code dans tout ce qu'il crée.
   - public : FICHCOMP de la liste en sus et des accès dérogatoires ; privé : lignes pour la facture du séjour (MCO, SMR), FICHCOMP en HAD ;
   - enregistrements à la position près ; prix d'achat TTC du lot délivré ; retours déduits ;
   - il manque l'indication, le séjour ou le n° de facture : la délivrance reste hors du fichier, avec son motif.
+- ✅ SUS04 DMI en sus (liste LPP), en MCO :
+  - public : FICHCOMP type 02, 92 caractères, à la date de pose ; privé : lignes pour la facture (RSF P), avec lot et n° de série ;
+  - dispositif rendu déduit ; prix d'achat TTC du lot posé.
+- ✅ SUS05 Envoi au logiciel de facturation (HL7 DFT^P03) :
+  - une délivrance ne part qu'une fois ; un message refusé se renvoie ; un retour ou une indication corrigée part en crédit ;
+  - un séjour absent du dossier patient ne part pas, et se signale.
 
 ## Dossier patient : DPI
 

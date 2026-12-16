@@ -14,9 +14,9 @@ function choixIndication(d, valeur = "") {
 
 /** Ce qui manque à une sortie pour être facturée (vide : rien). `d` : réponse de /api/indications. Un coûteux de la HAD n'a pas
  *  d'indication ; un produit qui n'a que des accès dérogatoires se délivre aussi dans son AMM, sans rien à déclarer. */
-const manqueEnSus = (sejour, indication, d) => [(d.en_sus || d.couteux || indication) && !String(sejour || "").trim() && "séjour", d.en_sus && !indication && "indication"].filter(Boolean).join(" et ");
+const manqueEnSus = (sejour, indication, d) => [(d.en_sus || d.couteux || d.dmi || indication) && !String(sejour || "").trim() && "séjour", d.en_sus && !indication && "indication"].filter(Boolean).join(" et ");
 
-const RUBRIQUES_EN_SUS = { liste_smr: "liste SMR", derogatoire: "accès dérogatoire", couteux: "coûteux HAD" };
+const RUBRIQUES_EN_SUS = { liste_smr: "liste SMR", derogatoire: "accès dérogatoire", couteux: "coûteux HAD", dmi: "DMI" };
 
 const REGLAGES_EN_SUS = { du: "", au: "", manquantes: false };
 
@@ -46,15 +46,15 @@ async function dessinerEnSus() {
   const p = new URLSearchParams({ du: r.du, au: r.au, magasin_id: etat.lieu.id, manquantes: r.manquantes ? "oui" : "" });
   let d;
   try { d = await api(`/api/en_sus?${p}`); } catch (err) { zone.innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; return; }
-  if (!d.lignes.length) { zone.innerHTML = `<p class="vide">${r.manquantes ? "Rien à compléter." : "Aucun médicament en sus délivré."}</p>`; return; }
+  if (!d.lignes.length) { zone.innerHTML = `<p class="vide">${r.manquantes ? "Rien à compléter." : "Aucun produit en sus délivré."}</p>`; return; }
   const signe = (l) => (l.type === "retour_service" ? -1 : 1), total = d.lignes.reduce((n, l) => n + signe(l) * Number(l.valeur || 0), 0);
   zone.innerHTML = `<p class="discret">${pluriel(d.lignes.length, "ligne")} · ${euros(total)} au PUMP${d.incompletes ? ` · <b class="ac-bas">${d.incompletes} à compléter</b>` : ""}</p>
-    <div class="tableau"><table><thead><tr><th>Date · bon</th><th>Séjour</th><th>UF</th><th>Médicament · UCD</th><th class="num">Quantité</th><th class="num">Valeur</th><th>Indication</th></tr></thead><tbody>
+    <div class="tableau"><table><thead><tr><th>Date · bon</th><th>Séjour</th><th>UF</th><th>Produit · UCD ou LPP</th><th class="num">Quantité</th><th class="num">Valeur</th><th>Indication</th></tr></thead><tbody>
     ${d.lignes.map((l) => `<tr data-id="${l.id}"><td>${dateFr(l.le.slice(0, 10))}<br><a href="#bon/${esc(l.bon)}">${codeHtml(l.bon)}</a>${l.type === "retour_service" ? ` <span class="badge petit">Retour</span>` : ""}</td>
       <td>${esc(l.sejour || "") || (l.type === "sortie" ? `<span class="badge petit alerte">sans séjour</span>` : "")}</td><td>${avecCodes(l.uf)}<div class="discret">${esc(l.activite)}</div></td>
-      <td><a href="#article/${l.article_id}">${codeHtml(l.code)} ${esc(l.designation)}</a><div><span class="code-officiel">${esc(l.ucd13 || l.ucd7 || "")}</span>${RUBRIQUES_EN_SUS[l.rubrique] ? ` <span class="badge petit">${RUBRIQUES_EN_SUS[l.rubrique]}</span>` : ""}</div></td>
+      <td><a href="#article/${l.article_id}">${codeHtml(l.code)} ${esc(l.designation)}</a><div><span class="code-officiel">${esc(l.lpp ? `LPP ${l.lpp}` : l.ucd13 || l.ucd7 || "")}</span>${RUBRIQUES_EN_SUS[l.rubrique] ? ` <span class="badge petit">${RUBRIQUES_EN_SUS[l.rubrique]}</span>` : ""}</div></td>
       <td class="num">${signe(l) < 0 ? "−" : ""}${esc(enUnites(l.quantite, l.unite_stock))}</td><td class="num">${euros(signe(l) * Number(l.valeur || 0))}</td>
-      <td class="es-indication">${l.type !== "sortie" || (l.rubrique === "couteux" && !l.indication) ? "" : `${l.indication ? `<span class="code-officiel">${esc(l.indication)}</span> <span class="es-libelle" title="${esc(l.libelle_indication || "")}">${esc(l.libelle_indication || "")}</span>` : `<span class="badge petit alerte">sans indication</span>`}
+      <td class="es-indication">${l.type !== "sortie" || (["couteux", "dmi"].includes(l.rubrique) && !l.indication) ? "" : `${l.indication ? `<span class="code-officiel">${esc(l.indication)}</span> <span class="es-libelle" title="${esc(l.libelle_indication || "")}">${esc(l.libelle_indication || "")}</span>` : `<span class="badge petit alerte">sans indication</span>`}
         <button type="button" class="petit discret">${l.indication ? "Corriger" : "Choisir"}</button>`}</td></tr>`).join("")}</tbody></table></div>`;
   for (const b of $$(".es-indication button", zone)) {
     const tr = b.closest("tr"), l = d.lignes.find((x) => String(x.id) === tr.dataset.id);
