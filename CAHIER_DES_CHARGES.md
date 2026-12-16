@@ -102,7 +102,15 @@ Activités couvertes : MCO, SMR, HAD.
   - Balance mensuelle des entrées et des sorties ; inventaire annuel du stock ; inventaire contradictoire.
   - Données dupliquées sur deux supports distincts (consultation courante et réserve).
   - Conservation **dix ans** à compter de la dernière mention, avec les éditions et les documents de destruction.
-  - **[à vérifier : ces règles viennent de la version du texte en vigueur de 2012 à 2022. Relire la version en vigueur depuis février 2022 et l'arrêté du 12 mars 2013 sur Légifrance]**
+  - État de la vérification (16/12/2026) :
+    - l'article R. 5132-36 en vigueur depuis le 4 février 2022, lu dans une traduction non officielle, garde ces règles : balance mensuelle, inventaire annuel, deux supports distincts, dix ans. Les médicaments périmés, altérés ou rendus se détruisent devant un témoin, avec un avis écrit un mois avant et un procès-verbal ;
+    - l'arrêté du 12 mars 2026 modifie celui du 12 mars 2013 (d'après l'Ordre des pharmaciens). La remise se fait par le personnel de la PUI habilité ou délégué par le pharmacien gérant, à un cadre, une sage-femme ou un infirmier désigné. Le transport est tracé de l'enlèvement à la réception, y compris à distance (HAD, multisite). Pour la dénaturation, le pharmacien gérant désigné comme témoin peut mandater un adjoint ;
+    - **[à vérifier : textes officiels sur Légifrance, qui refuse la lecture automatique : R. 5132-36, et l'arrêté du 12 mars 2013 consolidé (dotation des services et son renouvellement, relevé d'administration, rangement, durées de conservation)]**.
+  - Reste à faire dans le logiciel :
+    - noter qui remet et qui reçoit (aujourd'hui : les signatures du bon imprimé) ;
+    - destruction : témoin, date de l'avis et procès-verbal ;
+    - balance et inventaire suivis mois par mois et année par année ;
+    - second support (sauvegardes).
 
 ## 8. Facturation en sus et PMSI
 
