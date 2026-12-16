@@ -430,7 +430,7 @@ pub async fn reference(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Re
                             'arbo', (select json_agg(x order by x.niveau) from ref_lpp_arbo x
                                       where l.chemin = x.chemin or l.chemin like x.chemin || '.%'))
                           from ref_lpp l where l.code = a.lpp),
-                'ucd', (select to_json(u) from ref_ucd u where u.ucd7 = a.ucd7 or u.ucd13 = a.ucd13 limit 1),
+                'ucd', (select to_jsonb(u) || jsonb_build_object('en_sus_smr', en_sus_smr(u.ucd7)) from ref_ucd u where u.ucd7 = a.ucd7 or u.ucd13 = a.ucd13 limit 1),
                 'cip', (select to_json(p) from ref_cip p where p.cip13 = a.cip13 or p.cip7 = a.cip7 limit 1),
                 'generique', (select json_build_object('groupe', g.groupe, 'libelle', g.libelle, 'type', g.type)
                                 from ref_generique g where g.cis = a.cis order by g.type limit 1),
@@ -469,7 +469,7 @@ pub async fn rechercher(
                          where r.cip13 like $1 || '%' or r.cip7 like $1 || '%'
                             or not exists (select 1 from unnest(mots.a) m where position(m in r.recherche) = 0)
                          order by r.etat nulls last, r.specialite limit 25",
-        Some("ucd") => "select to_json(r) as j from ref_ucd r, mots
+        Some("ucd") => "select (to_jsonb(r) || jsonb_build_object('en_sus_smr', en_sus_smr(r.ucd7)))::json as j from ref_ucd r, mots
                          where r.ucd7 like $1 || '%' or r.ucd13 like $1 || '%'
                             or not exists (select 1 from unnest(mots.a) m where position(m in r.recherche) = 0)
                          order by r.radie_le nulls first, r.libelle limit 25",

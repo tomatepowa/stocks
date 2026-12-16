@@ -55,7 +55,7 @@ async function dessinerEnSus() {
   for (const b of $$(".es-indication button", zone)) {
     const tr = b.closest("tr"), l = d.lignes.find((x) => String(x.id) === tr.dataset.id);
     b.addEventListener("click", async () => {
-      const i = await api(`/api/indications?article_id=${l.article_id}&uf_id=${l.uf_id}`), td = $(".es-indication", tr);
+      const i = await api(`/api/indications?article_id=${l.article_id}&uf_id=${l.uf_id}&le=${l.le.slice(0, 10)}`), td = $(".es-indication", tr);
       td.innerHTML = choixIndication(i, l.indication || "");
       $("select", td).focus();
       $("select", td).addEventListener("change", async (ev) => {

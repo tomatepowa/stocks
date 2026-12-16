@@ -17,23 +17,26 @@ fn entier(params: &HashMap<String, String>, cle: &str) -> Option<i64> {
     params.get(cle).and_then(|v| v.parse().ok())
 }
 
-/// `GET /api/indications?article_id=…&uf_id=…[&reference_id=…]` : rien à demander (`demander` : faux), ou les indications
-/// du produit en sus dans les listes de l'activité de l'UF, celles prises en charge aujourd'hui d'abord.
+/// `GET /api/indications?article_id=…&uf_id=…[&reference_id=…][&le=…]` : rien à demander (`demander` : faux), ou les
+/// indications du produit en sus dans les listes de l'activité de l'UF, celles prises en charge d'abord (à la date `le` de
+/// la sortie, sinon aujourd'hui).
 pub async fn possibles(State(etat): State<Arc<Etat>>, Query(params): Query<HashMap<String, String>>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let t: String = c
         .query_one(
-            "with d as (select ucd_en_sus($1, $2) as ucd, champs_indication((select activite from uf where id = $3)) as champs,
-                               (select valeur from parametre where cle = 'indication_en_sus') as reglage)
+            "with j as (select coalesce($4::text::date, current_date) as le, (select activite from uf where id = $3) as activite),
+                  d as (select j.le, ucd_en_sus($1, $2, j.activite, j.le) as ucd, champs_indication(j.activite) as champs,
+                               (select valeur from parametre where cle = 'indication_en_sus') as reglage from j)
              select json_build_object('demander', d.ucd is not null and d.champs <> '{}' and d.reglage <> 'non',
                     'obligatoire', d.reglage = 'obligatoire', 'ucd7', d.ucd,
                     'indications', (select coalesce(json_agg(x order by x.tous, not x.en_cours, x.champ desc, x.classe nulls last, x.code), '[]')
                         from (select i.code, i.champ, i.libelle, i.classe, i.inscription, i.debut, i.fin, i.ucd7 = '*' as tous,
-                                     i.inscription <> 'non' and coalesce(i.debut, current_date) <= current_date
-                                         and (i.fin is null or i.fin >= current_date) as en_cours
+                                     i.inscription <> 'non' and coalesce(i.debut, d.le) <= d.le
+                                         and (i.fin is null or i.fin >= d.le) as en_cours
                                 from ref_indication i where i.champ = any (d.champs) and i.ucd7 in (d.ucd, '*')) x))::text
                from d",
-            &[&entier(&params, "article_id"), &entier(&params, "reference_id"), &entier(&params, "uf_id")],
+            &[&entier(&params, "article_id"), &entier(&params, "reference_id"), &entier(&params, "uf_id"),
+              &params.get("le").filter(|v| !v.is_empty())],
         )
         .await?
         .get(0);
@@ -73,7 +76,7 @@ pub async fn delivres(State(etat): State<Arc<Etat>>, Query(params): Query<HashMa
                        (select min(i.libelle) from ref_indication i where i.code = m.indication and i.ucd7 in (u.ucd7, '*')) as libelle_indication,
                        m.type = 'sortie' and (m.indication is null or coalesce(btrim(m.sejour), '') = '') as incomplete
                   from mouvement m join article a on a.id = m.article_id join uf f on f.id = m.uf_id join bon b on b.id = m.bon_id
-                  left join ref_ucd u on u.ucd7 = coalesce(ucd_en_sus(m.article_id, m.reference_id),
+                  left join ref_ucd u on u.ucd7 = coalesce(ucd_en_sus(m.article_id, m.reference_id, f.activite, m.le::date),
                         (select coalesce(r.ucd7, substr(r.ucd13, 6, 7)) from reference r where r.id = m.reference_id and m.indication is not null))
                  where m.type in ('sortie', 'retour_service') and champs_indication(f.activite) <> '{}'
                    and (u.ucd7 is not null or m.indication is not null)

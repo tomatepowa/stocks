@@ -225,7 +225,7 @@ pub async fn medicament(State(etat): State<Arc<Etat>>, Query(params): Query<Hash
                                          regexp_match(p.presentation, u.unite || '(?:\(s\)|s)?(?![a-zàâçéèêëîïôûù])([^0-9+]*)\sde\s+([0-9]+(?:[,.][0-9]+)?)\s*(ml|cl|dl|l|mg|g|kg)(?![a-zàâçéèêëîïôûù])', 'i') m
                                    where m[1] !~* '(avec (?!syst.me de s.curit.)|solvant| et )'),
                     'ucd', (select json_build_object('ucd7', u.ucd7, 'ucd13', u.ucd13, 'libelle', u.libelle, 'dci', u.dci,
-                                                     'code_atc', u.code_atc, 'en_sus', u.en_sus, 'radie_le', u.radie_le)
+                                                     'code_atc', u.code_atc, 'en_sus', u.en_sus, 'en_sus_smr', en_sus_smr(u.ucd7), 'radie_le', u.radie_le)
                               from ref_ucd u where u.ucd7 = p.ucd7),
                     'deja', (select coalesce(json_agg(json_build_object('id', a.id, 'code', a.code, 'designation', a.designation,
                                                                     'referentiel_id', a.referentiel_id)), '[]')
@@ -287,7 +287,9 @@ pub async fn medicament(State(etat): State<Arc<Etat>>, Query(params): Query<Hash
     v["article"] = Value::Object(article);
     v["sources"] = Value::Object(sources);
     v["atc_libelle"] = json!(atc);
-    v["en_sus"] = json!(presentations.iter().any(|p| p["ucd"]["en_sus"] == json!(true)));
+    for liste in ["en_sus", "en_sus_smr"] {
+        v[liste] = json!(presentations.iter().any(|p| p["ucd"][liste] == json!(true)));
+    }
     Ok(json_brut(v.to_string(), StatusCode::OK))
 }
 

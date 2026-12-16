@@ -267,7 +267,7 @@ async function propositionMedicament(cle) {
   z.innerHTML = `<form class="as-prop" id="as-prop" novalidate>
     <div class="as-tete"><h2>${esc(d.specialite || "")}</h2><span class="discret">${esc(d.titulaire || "")}${d.cis ? ` · CIS ${esc(d.cis)}` : ""}</span>
       ${d.groupe ? `<span class="plan-puce" title="Répertoire des génériques">${d.princeps ? "princeps · " : ""}${esc(libelleCourt(d.groupe))}</span>` : ""}
-      ${d.en_sus ? `<span class="badge petit attention" title="Une seule UCD par article (FICHCOMP)">en sus</span>` : ""}
+      ${d.en_sus ? `<span class="badge petit attention" title="Une seule UCD par article (FICHCOMP)">en sus</span>` : d.en_sus_smr ? `<span class="badge petit attention" title="Liste en sus propre au SMR">en sus SMR</span>` : ""}
       ${d.mitm ? `<span class="badge petit" title="Médicament d'intérêt thérapeutique majeur (ANSM)">MITM</span>` : ""}
       ${d.surveillance_renforcee ? `<span class="badge petit attention" title="Surveillance renforcée (triangle noir)">▼ surveillance renforcée</span>` : ""}</div>
     <div id="as-apparentes"></div>
@@ -300,7 +300,7 @@ async function propositionMedicament(cle) {
             ${p.prix ? `<span class="discret"> · ${nf.format(p.prix)} €</span>` : ""}
             ${p.agrement === false ? `<span class="badge petit gris" title="Présentation non agréée aux collectivités">non agréée collectivités</span>` : ""}
             ${p.dispo ? badgeDisponibilite(p.dispo) : ""}</td>
-          <td class="court">${p.ucd ? `<span class="code-officiel" title="${esc(p.ucd.libelle)}">${esc(p.ucd.ucd7)}</span>${p.ucd.en_sus ? ` <span class="badge petit attention">en sus</span>` : ""}` : `<span class="discret">${esc(p.ucd7 || "")}</span>`}</td>
+          <td class="court">${p.ucd ? `<span class="code-officiel" title="${esc(p.ucd.libelle)}">${esc(p.ucd.ucd7)}</span>${p.ucd.en_sus ? ` <span class="badge petit attention">en sus</span>` : p.ucd.en_sus_smr ? ` <span class="badge petit attention" title="Liste en sus propre au SMR">en sus SMR</span>` : ""}` : `<span class="discret">${esc(p.ucd7 || "")}</span>`}</td>
           <td>${p.deja.length ? `déjà : ${articlesDejaHtml(p.deja)}` : ""}</td></tr>`).join("")}</tbody></table></div>
       </fieldset>
     </div>

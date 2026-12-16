@@ -159,19 +159,18 @@ Demandé le 16/12/2026, à faire plus tard. Le cas se déduit de deux données d
 - **Psychiatrie privée**, depuis le 01/01/2022 (fiche de l'Assurance maladie, V1.2 du 15/12/2021) : forfait PHJ supprimé ; médicaments intercurrents en PH1 (100 %), PH7 (65 %) et PH4 (30 %), prix unitaire × quantité. **[à vérifier : versions 1.3 et 1.4 de la fiche, qui ajouteraient le PH2]**
 - **Écart indemnisable** (EMI, entre prix d'achat et tarif) à prendre en compte en privé. **[à vérifier : calcul]**
 
-**Déjà en place** : activité de l'UF, secteur de l'établissement, indications I et S, séjour et indication sur la sortie, liste des délivrances en sus à compléter.
+**Déjà en place** : activité de l'UF, secteur de l'établissement, indications I et S, séjour et indication sur la sortie, liste en sus propre au SMR (AmBisome, par exemple, n'est en sus que pour une UF de SMR ; cas SUS02), liste des délivrances en sus à compléter.
 
 **Ce qui manque** :
 
 1. Le secteur de financement est saisi mais ne sert encore à rien : aucun fichier ni export n'est produit.
-2. **Liste en sus propre au SMR** : un médicament inscrit seulement en SMR (AmBisome, codes S depuis le 17/01/2026) n'est pas reconnu en sus, car seule la liste MCO est regardée. Sortie vers une UF de SMR : ni indication demandée, ni ligne dans « Produits en sus délivrés ».
-3. Accès dérogatoires : référentiel de l'ATIH non importé (`lst_ref_fichcomp_aap_aac_medatu_MMAAAA.csv`, mensuel ; l'ATIH l'arrête en mai 2027 au profit du référentiel RISAD de l'ANS). Rien ne les signale à la sortie. Les codes en « R » (cadre de prescription compassionnelle) cités par l'OMéDIT sont refusés à la saisie.
-4. Médicaments coûteux de la HAD : liste non importée, non signalés.
-5. DMI en sus : absents de « Produits en sus délivrés », limité aux médicaments.
-6. Prix : la page donne la valeur au PUMP ; la facturation demande un prix d'achat TTC par UCD. **[à vérifier : PUMP ou dernier prix payé]**
-7. Inscription vérifiée à la date du jour, et non à celle de la délivrance (gênant quand on complète après coup).
-8. Découpage par établissement (FINESS) et par activité : la liste actuelle est par PUI, or une PUI centrale sert plusieurs établissements.
-9. Psychiatrie privée : marquer une sortie « maladie intercurrente ».
+2. Accès dérogatoires : référentiel de l'ATIH non importé (`lst_ref_fichcomp_aap_aac_medatu_MMAAAA.csv`, mensuel ; l'ATIH l'arrête en mai 2027 au profit du référentiel RISAD de l'ANS). Rien ne les signale à la sortie. Les codes en « R » (cadre de prescription compassionnelle) cités par l'OMéDIT sont refusés à la saisie.
+3. Médicaments coûteux de la HAD : liste non importée, non signalés.
+4. DMI en sus : absents de « Produits en sus délivrés », limité aux médicaments.
+5. Prix : la page donne la valeur au PUMP ; la facturation demande un prix d'achat TTC par UCD. **[à vérifier : PUMP ou dernier prix payé]**
+6. Liste en sus du MCO : seul l'état du jour est gardé. Une délivrance d'avant une inscription ou une radiation est donc jugée sur la liste d'aujourd'hui (les indications et la liste du SMR, elles, se lisent à la date de la sortie).
+7. Découpage par établissement (FINESS) et par activité : la liste actuelle est par PUI, or une PUI centrale sert plusieurs établissements.
+8. Psychiatrie privée : marquer une sortie « maladie intercurrente ».
 
 Hors de ce lot : rétrocession (facture à l'Assurance maladie ; RSF-ACE H en public) et prestations entre établissements (facture à l'établissement qui héberge le patient).
 

@@ -168,7 +168,7 @@ référentiels officiels dans [README.md](README.md).
   une seule UCD pour un médicament en sus ; une unité différente ou un produit que la BDPM ne dit pas équivalent (répertoire
   des génériques, composition et forme : `equivalence_cis`) se confirment (« À confirmer : », `_confirme`).
 - **Indications (en sus)** : code porté par la sortie (`mouvement.indication`), vérifié contre `ref_indication` selon l'activité de l'UF (MCO et HAD : codes I ; SMR :
-  S et I). C'est la seule colonne d'un mouvement qui se complète ou se corrige (facturation, hors stock et registre), journalisée. Réglage `indication_en_sus`.
+  S et I ; le SMR a aussi sa propre liste en sus, `en_sus_smr`, lue à la date de la sortie). C'est la seule colonne d'un mouvement qui se complète ou se corrige (facturation, hors stock et registre), journalisée. Réglage `indication_en_sus`.
 - **Dotations** (`dotation`, par UF et article) : pour un service dont le stock n'est pas suivi (une armoire suivie a son stock maxi ; jamais les deux).
   Renouvelées par une sortie (« Plein-vide », « Dotation complète »). Un stupéfiant se renouvelle sans séjour sur la référence de l'état récapitulatif
   d'administration (`mouvement.etat_administration`), jamais au-delà de la dotation pour un même état (`refus_renouvellement`).

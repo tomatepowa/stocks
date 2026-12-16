@@ -95,7 +95,7 @@ async function decorerArticleOfficiel(form, article, nom = "article") {
   if (article.ucd7 || article.ucd13) {
     const u = d.ucd;
     lignes.push(u ? `<div><b>UCD</b> ${esc(u.ucd7)} · ${esc(u.libelle)}${u.laboratoire ? ` · ${esc(u.laboratoire)}` : ""}${u.prix_ht ? ` · ${eur(u.prix_ht)} HT` : ""}
-        ${u.en_sus ? info("en sus") : ""}${u.dci ? ` · <span class="discret">${esc(u.dci)}</span>` : ""}${u.radie_le ? alerte(`radiée le ${date(u.radie_le)}`) : ""}
+        ${u.en_sus ? info("en sus") : u.en_sus_smr ? info("en sus en SMR seulement") : ""}${u.dci ? ` · <span class="discret">${esc(u.dci)}</span>` : ""}${u.radie_le ? alerte(`radiée le ${date(u.radie_le)}`) : ""}
         ${u.code_atc ? `<span class="discret"> · ATC officiel ${esc(u.code_atc)}</span>` : ""}</div>`
       : `<div><b>UCD</b> ${esc(article.ucd7 || article.ucd13)} ${sansImport("ref_ucd") ? info("référentiel non importé") : alerte("UCD inconnue")}</div>`);
   }
@@ -163,7 +163,7 @@ function ouvrirRechercheOfficielle(form, nom = "article") {
     if (mien !== jeton) return;
     const rendu = {
       cip: (r) => [`${r.cip13}${r.cip7 ? ` · ${r.cip7}` : ""}`, `${r.specialite || ""}${r.presentation && r.presentation !== r.specialite ? ` – ${r.presentation}` : ""}`, [r.titulaire, r.commercialise].filter(Boolean).join(" · ")],
-      ucd: (r) => [r.ucd7, r.libelle, [r.dci, r.laboratoire, r.en_sus ? "en sus" : "", r.radie_le ? "radiée" : ""].filter(Boolean).join(" · ")],
+      ucd: (r) => [r.ucd7, r.libelle, [r.dci, r.laboratoire, r.en_sus ? "en sus" : r.en_sus_smr ? "en sus en SMR seulement" : "", r.radie_le ? "radiée" : ""].filter(Boolean).join(" · ")],
       atc: (r) => [r.code, r.libelle, `niveau ${r.niveau}`],
       lpp: (r) => [r.code, r.libelle, [r.chapitre, r.tarif ? `${r.tarif} €` : "", r.en_sus ? "en sus" : "", r.date_fin ? `fin ${r.date_fin}` : ""].filter(Boolean).join(" · ")],
       eudamed: (r) => [r.primary_di, nomDispositif(r), [r.fabricant, r.reference_fabricant && `réf. ${r.reference_fabricant}`, r.classe,

@@ -184,6 +184,9 @@ Chaque cas porte son code dans tout ce qu'il crée.
   - choisie parmi celles de son UCD, dans la liste de l'activité de l'UF ;
   - le code d'un autre médicament est refusé ; obligatoire ou seulement signalée (réglage) ;
   - oubliée, elle se complète dans « Produits en sus délivrés » : seul ce code change, le journal le garde.
+- ✅ SUS02 Liste en sus propre au SMR (AMBISOME, sorti de celle du MCO) :
+  - en sus pour une UF de SMR, avec ses indications S ; rien à demander en MCO ni en HAD ;
+  - l'inscription se lit à la date de la sortie ; la délivrance paraît dans « Produits en sus délivrés ».
 
 ## Dotations de service : DOT
 
