@@ -6,7 +6,7 @@ Version de travail du 25/11/2026. Les points marqués **[à vérifier]** dépend
 
 Logiciel de gestion des stocks de la pharmacie à usage intérieur (PUI) et de l'économat des cliniques, pour un établissement seul ou un groupe. Il est destiné à être commercialisé : modes de fonctionnement, listes, formats d'import et d'export sont paramétrables.
 
-Activités couvertes : MCO, SMR, HAD.
+Activités couvertes : MCO, SMR, HAD et psychiatrie ; secteurs public, privé non lucratif (ESPIC) et privé lucratif.
 
 ## 2. Périmètre
 
@@ -141,6 +141,39 @@ Activités couvertes : MCO, SMR, HAD.
   - la notice 2026 n'ajoute aucun nouveau FICHCOMP. La transmission passe par DRUIDES et l'anonymisation par MAGIC (version 5.12.0 à partir de M1 2026) ;
   - le cadrage initial vise Hospital Manager (HM).
   - **[à vérifier : format du fichier d'échange attendu par HM pour les lignes en sus ; formats 2027 à leur parution]**
+
+### 8.1 À l'ordre du jour : sorties de facturation selon l'activité et le secteur
+
+Demandé le 16/12/2026, à faire plus tard. Le cas se déduit de deux données déjà saisies : l'**activité de l'UF** (MCO, SMR, HAD, PSY) et le **secteur de financement de l'établissement** (ex-DG : public et ESPIC ; ex-OQN : privé lucratif).
+
+| Activité | Public, ESPIC (ex-DG) | Privé (ex-OQN) |
+|---|---|---|
+| MCO | FICHCOMP : liste en sus, accès dérogatoires, DMI | Lignes pour la facture du séjour (RSF H, RSF P ; bordereau S3404) |
+| SMR | Idem, plus la liste en sus propre au SMR | Lignes pour la facture du séjour (RSF H, S3404) |
+| HAD | FICHCOMP : liste en sus, accès dérogatoires, médicaments coûteux hors liste | FICHCOMP : accès dérogatoires et médicaments coûteux hors liste ; liste en sus **[à vérifier : RSF H ou autre]** |
+| Psychiatrie | Rien à produire : suivi des coûts par UF | Pas de liste en sus ; médicaments d'une **maladie intercurrente** facturés par la clinique sur le S3404 |
+
+- **Accès dérogatoires en privé (MCO, SMR)** : sur la facture (RSF H, S3404), d'après le tableau de l'OMéDIT Grand Est de novembre 2026. En HAD privée, les formats ATIH 2026 prévoient un FICHCOMP.
+- **HAD, médicaments coûteux hors liste** : FICHCOMP dû par tous les établissements de HAD en 2026 (page de l'ATIH du 03/04/2026). La liste des UCD est tenue par le ministère et publiée par l'ATIH.
+- **SMR** : une indication de la liste en sus MCO vaut aussi en SMR. Trois FICHCOMP, ou un seul au choix. En 2026, une indication absente ne bloque pas la valorisation. Les traitements intercurrents n'y sont pas pris en charge.
+- **Psychiatrie privée**, depuis le 01/01/2022 (fiche de l'Assurance maladie, V1.2 du 15/12/2021) : forfait PHJ supprimé ; médicaments intercurrents en PH1 (100 %), PH7 (65 %) et PH4 (30 %), prix unitaire × quantité. **[à vérifier : versions 1.3 et 1.4 de la fiche, qui ajouteraient le PH2]**
+- **Écart indemnisable** (EMI, entre prix d'achat et tarif) à prendre en compte en privé. **[à vérifier : calcul]**
+
+**Déjà en place** : activité de l'UF, secteur de l'établissement, indications I et S, séjour et indication sur la sortie, liste des délivrances en sus à compléter.
+
+**Ce qui manque** :
+
+1. Le secteur de financement est saisi mais ne sert encore à rien : aucun fichier ni export n'est produit.
+2. **Liste en sus propre au SMR** : un médicament inscrit seulement en SMR (AmBisome, codes S depuis le 17/01/2026) n'est pas reconnu en sus, car seule la liste MCO est regardée. Sortie vers une UF de SMR : ni indication demandée, ni ligne dans « Produits en sus délivrés ».
+3. Accès dérogatoires : référentiel de l'ATIH non importé (`lst_ref_fichcomp_aap_aac_medatu_MMAAAA.csv`, mensuel ; l'ATIH l'arrête en mai 2027 au profit du référentiel RISAD de l'ANS). Rien ne les signale à la sortie. Les codes en « R » (cadre de prescription compassionnelle) cités par l'OMéDIT sont refusés à la saisie.
+4. Médicaments coûteux de la HAD : liste non importée, non signalés.
+5. DMI en sus : absents de « Produits en sus délivrés », limité aux médicaments.
+6. Prix : la page donne la valeur au PUMP ; la facturation demande un prix d'achat TTC par UCD. **[à vérifier : PUMP ou dernier prix payé]**
+7. Inscription vérifiée à la date du jour, et non à celle de la délivrance (gênant quand on complète après coup).
+8. Découpage par établissement (FINESS) et par activité : la liste actuelle est par PUI, or une PUI centrale sert plusieurs établissements.
+9. Psychiatrie privée : marquer une sortie « maladie intercurrente ».
+
+Hors de ce lot : rétrocession (facture à l'Assurance maladie ; RSF-ACE H en public) et prestations entre établissements (facture à l'établissement qui héberge le patient).
 
 ## 9. Valorisation et exports comptables
 
