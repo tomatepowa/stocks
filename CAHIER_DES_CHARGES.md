@@ -102,15 +102,20 @@ Activités couvertes : MCO, SMR, HAD.
   - Balance mensuelle des entrées et des sorties ; inventaire annuel du stock ; inventaire contradictoire.
   - Données dupliquées sur deux supports distincts (consultation courante et réserve).
   - Conservation **dix ans** à compter de la dernière mention, avec les éditions et les documents de destruction.
-  - État de la vérification (16/12/2026) :
-    - l'article R. 5132-36 en vigueur depuis le 4 février 2022, lu dans une traduction non officielle, garde ces règles : balance mensuelle, inventaire annuel, deux supports distincts, dix ans. Les médicaments périmés, altérés ou rendus se détruisent devant un témoin, avec un avis écrit un mois avant et un procès-verbal ;
-    - l'arrêté du 12 mars 2026 modifie celui du 12 mars 2013 (d'après l'Ordre des pharmaciens). La remise se fait par le personnel de la PUI habilité ou délégué par le pharmacien gérant, à un cadre, une sage-femme ou un infirmier désigné. Le transport est tracé de l'enlèvement à la réception, y compris à distance (HAD, multisite). Pour la dénaturation, le pharmacien gérant désigné comme témoin peut mandater un adjoint ;
-    - **[à vérifier : textes officiels sur Légifrance, qui refuse la lecture automatique : R. 5132-36, et l'arrêté du 12 mars 2013 consolidé (dotation des services et son renouvellement, relevé d'administration, rangement, durées de conservation)]**.
+  - Textes lus sur Légifrance le 16/12/2026 : article R. 5132-36 du CSP (en vigueur depuis le 04/02/2022), arrêté du 12 mars 2013 consolidé (modifié par l'arrêté du 12 mars 2026, en vigueur depuis le 18/03/2026). Les articles 18 à 21 de l'arrêté du 31 mars 1999, sur les stupéfiants, sont abrogés depuis 2013. Ce que l'arrêté ajoute :
+    - **administration** (art. 2) : état récapitulatif par service (établissement, service, date et heure, patient, médicament et forme, dose, prescripteur, administrant et signature), signé par le médecin responsable, gardé **trois ans** par la PUI ;
+    - **dotation** (art. 3) : elle se renouvelle sur présentation de cet état ; le pharmacien peut exiger les conditionnements vides ;
+    - **remise** (art. 4) : par le personnel de la PUI habilité ou délégué, à un cadre de santé, une sage-femme ou un infirmier désigné, ou au prescripteur. Le transport est tracé de l'enlèvement à la réception, le transporteur identifié, la réception validée et enregistrée par un infirmier désigné ; les retours suivent les mêmes règles ;
+    - **détention** (art. 5) : armoire ou compartiment réservé, fermé à clef. Un vol ou un détournement se déclare (police, ARS, ANSM) et se porte au registre ;
+    - **registre** (art. 6) : tenu par le pharmacien gérant ou un pharmacien délégué ; un retour de service non altéré et non périmé est une entrée ;
+    - **destruction** (art. 7 et annexe) : devant un pharmacien gérant d'une autre PUI, désigné par l'Ordre (sections H ou E), ou son délégué. Procès-verbal au modèle annexé, en deux exemplaires (ARS, et dix ans à la PUI). Comptabilité des produits à détruire distincte de celle des entrées ;
+    - **changement de gérance** (art. 8) : inventaire contradictoire, porté au registre et contresigné.
   - Reste à faire dans le logiciel :
-    - noter qui remet et qui reçoit (aujourd'hui : les signatures du bon imprimé) ;
-    - destruction : témoin, date de l'avis et procès-verbal ;
-    - balance et inventaire suivis mois par mois et année par année ;
-    - second support (sauvegardes).
+    - noter qui remet, qui transporte et qui reçoit (aujourd'hui : les signatures du bon imprimé) ;
+    - produits à détruire suivis à part, témoin, et procès-verbal au modèle de l'annexe ;
+    - inventaire annuel et inventaire de changement de gérance portés au registre ; vol ou détournement ;
+    - second support (sauvegardes) ;
+    - dotation : rattacher l'état récapitulatif d'administration au renouvellement.
 
 ## 8. Facturation en sus et PMSI
 
