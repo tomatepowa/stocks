@@ -182,6 +182,13 @@ Chaque cas porte son code dans tout ce qu'il crée.
   - le code d'un autre médicament est refusé ; obligatoire ou seulement signalée (réglage) ;
   - oubliée, elle se complète dans « Produits en sus délivrés » : seul ce code change, le journal le garde.
 
+## Dotations de service : DOT
+
+- ✅ DOT01 Dotation d'un service dont le stock n'est pas suivi :
+  - plein-vide (une ligne par article) ou dotation complète ; au-delà de la dotation, signalé ;
+  - stupéfiant renouvelé sans séjour, sur l'état d'administration, jamais au-delà de la dotation pour un même état ; au registre et sur le bon ;
+  - refusée pour un article déjà suivi dans l'armoire de l'UF, et inversement.
+
 ## Lots et traçabilité : LOT
 
 - ✅ LOT01 Rappel de lot : stock restant et sorties par UF.

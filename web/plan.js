@@ -72,6 +72,7 @@ function planNotions(zone) {
             ${boite("magasin", "Armoire de service", { sous: "dessert une UF", classe: "mini" })}
             ${boite("magasin", "Économat", { sous: "hors PUI", classe: "mini" })}</div>` })}
         ${fleche("un magasin est <b>approvisionné par</b> un autre (même PUI, ou l'économat du site)")}
+        ${boite("dotation", "Dotation de service", { sous: "Service dont le stock n'est pas suivi : ce que son armoire contient." })}
         ${boite("magasin_partage", "Magasin partagé", { sous: "Un autre établissement y garde son propre stock." })}
       </div>
       <div class="plan-colonne-notion">

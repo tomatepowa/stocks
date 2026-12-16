@@ -668,6 +668,23 @@ pub static ENTITES: &[Entite] = &[
         ],
     },
     Entite {
+        nom: "dotation",
+        table: "dotation",
+        libelle: "Dotation de service",
+        pluriel: "Dotations des services",
+        groupe: "Stock",
+        etiquette: "(select u.code from uf u where u.id = t.uf_id) \
+                    || ' / ' || (select a.code || ' – ' || a.designation from article a where a.id = t.article_id)",
+        champs: &[
+            c("uf_id", "UF", Ref("uf")).req().l().p(1),
+            c("etablissement_id", "Établissement", Ref("etablissement")).l().derive("(select u.etablissement_id from uf u where u.id = t.uf_id)"),
+            c("article_id", "Article", Ref("article")).req().l(),
+            c("quantite", "Quantité (unité de stock)", Decimal).req().l().aide("Ce que l'armoire du service contient quand elle est pleine. Pour un service dont le stock n'est pas suivi ; une armoire suivie a un stock maxi."),
+            c("actif", "Actif", Booleen).l(),
+            c("observations", "Observations", Texte),
+        ],
+    },
+    Entite {
         nom: "article_magasin",
         table: "article_magasin",
         libelle: "Seuil de stock",
@@ -804,6 +821,7 @@ pub static ENTITES: &[Entite] = &[
             c("prescripteur", "Prescripteur", Texte).s("Destinataire").quand("type", &["sortie"]).aide("Obligatoire pour un stupéfiant."),
             c("indication", "Indication (en sus)", Texte).s("Destinataire").quand("type", &["sortie"]).aide("Médicament en sus : code du référentiel des indications (I ou S et 6 chiffres), transmis à la facturation."),
             c("motif", "Motif", Texte).s("Destinataire"),
+            c("etat_administration", "État d'administration", Texte).s("Destinataire").quand("type", &["sortie"]).aide("Renouvellement de la dotation d'un service : n° ou date de son état récapitulatif d'administration."),
         ],
     },
     Entite {
@@ -949,6 +967,7 @@ impl Entite {
             "article_magasin" => suite(&[code("magasin", "magasin_id")]),
             "article_fournisseur" => suite(&[code("fournisseur", "fournisseur_id"), code("etablissement", "etablissement_id")]),
             "article_code_externe" => suite(&[code("source_externe", "source_id")]),
+            "dotation" => suite(&[code("uf", "uf_id")]),
             "risque_service" => suite(&[code("service", "service_id")]),
             "commande_ligne" => suite(&[code("commande", "commande_id")]),
             "code_barre" => suite(&["t.valeur".into()]),

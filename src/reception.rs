@@ -138,7 +138,7 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
 /// En-tête et lignes d'un bon préparé depuis le stock.
 const BON: &[&str] = &[
     "bon_id", "uf_id", "sejour", "prescripteur", "magasin_destination_id", "emplacement_destination_id",
-    "proprietaire_destination_id", "fournisseur_id", "motif",
+    "proprietaire_destination_id", "fournisseur_id", "motif", "etat_administration",
 ];
 const LIGNE_BON: &[&str] = &[
     "article_id", "quantite", "conditionnement_id", "nombre", "magasin_source_id", "emplacement_source_id", "proprietaire_id",

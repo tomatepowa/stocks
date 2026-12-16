@@ -11,7 +11,7 @@
 const NON_COPIES = { reference: ["cip13", "cip7", "ucd13", "ucd7", "cis"] };
 /** Fiches de lien : on les duplique pour changer une seule chose, qui reste à choisir (sinon : doublon). */
 const CHAMP_A_CHANGER = { article_fournisseur: ["fournisseur_id", "l'autre fournisseur"], article_site: ["etablissement_id", "l'autre établissement"],
-  article_magasin: ["magasin_id", "l'autre magasin"], risque_service: ["service_id", "l'autre service"], magasin_partage: ["etablissement_id", "l'autre établissement"],
+  article_magasin: ["magasin_id", "l'autre magasin"], risque_service: ["service_id", "l'autre service"], dotation: ["uf_id", "l'autre UF"], magasin_partage: ["etablissement_id", "l'autre établissement"],
   etablissement_referentiel: ["etablissement_id", "l'autre établissement"], code_barre: ["valeur", "l'autre code-barres"], article_code_externe: ["code_externe", "l'autre code"] };
 /** Fiches liées qui ne se recopient pas : identifiants d'un produit précis, documents, historique, calculs. */
 const LIES_NON_COPIES = new Set(["code_barre", "article_code_externe", "article_provenance", "catalogue_produit", "achat", "commande", "commande_ligne",

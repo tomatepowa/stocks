@@ -11,7 +11,7 @@ const PROPRIETAIRE = ["proprietaire_destination_id", "etablissement", "Pour le c
 
 /** Ce que demande chaque type de bon : titre, bouton, en-tête (* : obligatoire). */
 const PREPARATIONS = {
-  sortie: { titre: "Sortie vers un service", verbe: "Délivrer", champs: [["uf_id", "uf", "Service (UF) *"], ["sejour", "", "Séjour ou IPP"], ["prescripteur", "", "Prescripteur"], ["motif", "", "Motif"]] },
+  sortie: { titre: "Sortie vers un service", verbe: "Délivrer", champs: [["uf_id", "uf", "Service (UF) *"], ["sejour", "", "Séjour ou IPP"], ["prescripteur", "", "Prescripteur"], ["motif", "", "Motif"], ["etat_administration", "", "État d'administration (dotation)"]] },
   transfert: { titre: "Transfert entre magasins", verbe: "Transférer", champs: [["magasin_destination_id", "magasin", "Vers *"], PROPRIETAIRE, ["motif", "", "Motif"]] },
   deplacement: { titre: "Changement d'emplacement", verbe: "Déplacer", champs: [["emplacement_destination_id", "emplacement", "Vers l'emplacement *"], ["motif", "", "Motif"]] },
   retour_fournisseur: { titre: "Retour au fournisseur", verbe: "Renvoyer", champs: [["fournisseur_id", "fournisseur", "Fournisseur *"], ["motif", "", "Motif"]] },
@@ -159,6 +159,14 @@ async function suivreDestinataire(form) {
   // Médicaments à risque du service servi (l'armoire d'un service l'est par son UF).
   const uf = !dest || el.name === "uf_id" ? dest : dest.type === "service" && dest.uf_id ? await api(`/api/e/uf/${dest.uf_id}`) : null;
   form._risques = await risquesDuService(uf && uf.service_id);
+  // Dotation de l'UF servie : le champ de l'état d'administration ne se montre que pour la renouveler.
+  if (form._type !== "sortie") return;
+  const lignes = form.elements.uf_id.value ? await api(`/api/e/dotation?uf_id=${form.elements.uf_id.value}&_servie_par=${etat.lieu.id}&limit=1000`) : [];
+  form._dotation = new Map(lignes.map((d) => [d.article_id, Number(d.quantite)]));
+  const etatAdm = form.elements.etat_administration;
+  etatAdm.closest(".filtre").hidden = !lignes.length;
+  etatAdm.placeholder = "N° ou date";
+  if (!lignes.length) etatAdm.value = "";
 }
 
 // ------------------------------------------------------------------ Retour d'une réception ou d'une commande entière
@@ -246,6 +254,9 @@ async function dessinerPropositions(form) {
     const armoires = new Map();
     for (const l of lignes) armoires.set(l.magasin_id, [...(armoires.get(l.magasin_id) || []), l]);
     boutons = [...armoires].map(([id, ls]) => ({ actif: form.elements.magasin_destination_id.value === String(id), titre: `<b>${avecCodes(ls[0]._l_magasin_id)}</b> · ${pluriel(ls.length, "article")}`, faire: () => remplirArmoire(form, id, ls) }));
+  } else if (form._type === "sortie" && form._dotation.size && !form._bon) {
+    boutons = [{ titre: `<b>Plein-vide</b> · ${pluriel(form._dotation.size, "article")}`, aide: "Une ligne par article de la dotation : saisissez les vides rendus ou les quantités du relevé", faire: () => chargerDotation(form, false) },
+      { titre: "Dotation complète", aide: "Première mise en place : toute la dotation", faire: () => chargerDotation(form, true) }];
   } else if (form._type === "destruction") {
     const lots = await api(`/api/e/stock?${parametresListe({ _lieu: etat.lieu.id, _peremption: "perime" })}`);
     if (lots.length) boutons = [{ titre: `${pluriel(lots.length, "lot")} périmé${lots.length > 1 ? "s" : ""}`, faire: () => chargerPerimes(form, lots) }];
@@ -253,7 +264,7 @@ async function dessinerPropositions(form) {
   }
   if (!zone.isConnected) return;
   zone.hidden = !boutons.length;
-  zone.innerHTML = `<span>${form._type === "transfert" ? "À remplir" : "À retirer"}</span>${boutons.map((b, i) => `<button type="button" class="petit${b.actif ? " actif" : ""}" data-i="${i}">${b.titre}</button>`).join("")}`;
+  zone.innerHTML = `<span>${{ transfert: "À remplir", sortie: "Dotation" }[form._type] || "À retirer"}</span>${boutons.map((b, i) => `<button type="button" class="petit${b.actif ? " actif" : ""}" data-i="${i}" title="${esc(b.aide || "")}">${b.titre}</button>`).join("")}`;
   for (const b of $$("[data-i]", zone)) b.addEventListener("click", async () => { b.disabled = true; await boutons[b.dataset.i].faire(); b.disabled = false; });
 }
 
@@ -272,6 +283,22 @@ async function remplirArmoire(form, magasin, lignes) {
     await ajouterLigneBon(form, { article: await api(`/api/e/article/${l.article_id}`), quantite: Math.max(0, Number(l.stock_maxi ?? l.point_commande ?? l.stock_mini) - reste) || "", note: `${nf.format(reste)} dans l'armoire` });
   }
   dessinerPropositions(form);
+}
+
+/** Articles de la dotation de l'UF : quantités à saisir (vides rendus, relevé), ou dotation entière à mettre en place. */
+async function chargerDotation(form, complete) {
+  if (lignesSaisies(form).length && !(await demander("Remplacer les lignes déjà saisies ?", "Remplacer"))) return;
+  viderBon(form);
+  if (!form.elements.motif.value) form.elements.motif.value = complete ? "Mise en place de la dotation" : "Renouvellement de dotation";
+  for (const [id, quantite] of form._dotation) await ajouterLigneBon(form, { article: await api(`/api/e/article/${id}`), quantite: complete ? quantite : "" });
+  $(".pb-qte", form).focus();
+}
+
+/** Ce que la dotation de l'UF dit d'une ligne : [rappel, dépassement]. Une sortie nominative n'y est pas tenue. */
+function dotationLigne(form, article, quantite) {
+  const d = form._type === "sortie" && form._dotation ? form._dotation.get(article.id) : undefined;
+  if (d === undefined) return ["", ""];
+  return [`dotation : ${enUnites(d, article.unite_stock)}`, quantite > d && !form.elements.sejour.value.trim() ? `Plus que la dotation (${enUnites(d, article.unite_stock)})` : ""];
 }
 
 async function chargerPerimes(form, lots) {
@@ -380,6 +407,8 @@ function majBon(form) {
     if (lots) { $(".pb-unite", tr).value = ""; $(".pb-qte", tr).value = String(+[...lots.values()].reduce((s, q) => s + q, 0).toFixed(4) || "").replace(".", ","); }
     const { prises, manque } = repartirBon(form, tr), q = quantiteBon(tr);
     if (prises.length) n++;
+    const [dotation, depasse] = dotationLigne(form, article, q);
+    if (dotation) $(".pb-dispo", tr).insertAdjacentHTML("beforeend", `<div class="${depasse ? "pb-manque" : "discret"}">${esc(depasse || dotation)}</div>`);
     const risque = risqueLigne(form, article);
     $(".pb-risque", tr).innerHTML = risque ? `<span class="badge petit alerte">⚠ À risque</span> <span>${esc(risque)}</span>` : "";
     $(".soit", tr).textContent = q && contenuUnite($(".pb-unite", tr)) > 1 ? `= ${enUnites(q, article.unite_stock)}` : "";
@@ -465,7 +494,8 @@ async function enregistrerBon(form) {
       de.push(tr);
       const risque = risqueLigne(form, tr._p.article);
       const manque = tr._p.enSus && manqueEnSus(form.elements.sejour.value, indicationLigne(tr));
-      recap.push({ alerte: manque ? `En sus, ${manque} à indiquer pour la facturation` : "", risque: risque && tr._p.article.designation, article: `${codeHtml(tr._p.article.code)} ${esc(tr._p.article.designation)}${risque ? ` <span class="badge petit alerte" title="${esc(risque)}">⚠ À risque</span>` : ""}`, lot: lotRecap(l), lieu: avecCodes(l._l_magasin_id || ""),
+      const depasse = dotationLigne(form, tr._p.article, quantiteBon(tr))[1];
+      recap.push({ alerte: [manque && `En sus, ${manque} à indiquer pour la facturation`, esc(depasse)].filter(Boolean).join(" · "), risque: risque && tr._p.article.designation, article: `${codeHtml(tr._p.article.code)} ${esc(tr._p.article.designation)}${risque ? ` <span class="badge petit alerte" title="${esc(risque)}">⚠ À risque</span>` : ""}`, lot: lotRecap(l), lieu: avecCodes(l._l_magasin_id || ""),
         quantite: esc(enUnites(q, tr._p.article.unite_stock)) });
     }
   }
@@ -508,7 +538,7 @@ async function envoyerBon(form, t, lignes, de, recap, vider) {
       <a class="bouton petit" href="#imprimer_bon/${esc(bon)}">Imprimer</a>
       <a class="bouton petit" href="#preparer?type=${form._type}&amp;copie=${esc(bon)}" title="Nouveau bon avec le même destinataire, les mêmes articles et quantités">Refaire ce bon</a></div></div>`;
     // Bon suivant : le séjour et le prescripteur ne se reportent pas d'un patient à l'autre.
-    for (const c of ["sejour", "prescripteur"]) if (form.elements[c]) form.elements[c].value = "";
+    for (const c of ["sejour", "prescripteur", "etat_administration"]) if (form.elements[c]) form.elements[c].value = "";
     await vider();
   } catch (err) {
     const n = Number((/^Ligne (\d+)/.exec(err.message) || [])[1]);

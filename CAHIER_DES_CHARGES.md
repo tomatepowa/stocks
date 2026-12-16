@@ -114,8 +114,7 @@ Activités couvertes : MCO, SMR, HAD.
     - noter qui remet, qui transporte et qui reçoit (aujourd'hui : les signatures du bon imprimé) ;
     - produits à détruire suivis à part, témoin, et procès-verbal au modèle de l'annexe ;
     - inventaire annuel et inventaire de changement de gérance portés au registre ; vol ou détournement ;
-    - second support (sauvegardes) ;
-    - dotation : rattacher l'état récapitulatif d'administration au renouvellement.
+    - second support (sauvegardes).
 
 ## 8. Facturation en sus et PMSI
 

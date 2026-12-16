@@ -860,6 +860,7 @@ a.bouton.principal:hover { background: var(--accent-fonce); }
 .bon-details { margin: 8px 0; }
 .bon-risque { font-size: 11px; font-weight: 700; color: var(--alerte); }
 .pb-indication { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+.ac-tete .filtre:has([name=etat_administration]) { flex: 0 1 260px; }
 .pb-indication .badge { white-space: nowrap; flex: none; }
 .pb-indication:empty { display: none; }
 select.indication { width: 100%; max-width: 420px; min-width: 0; }

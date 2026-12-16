@@ -369,6 +369,12 @@ pub async fn lister(
                           and (s.peremption is null or s.peremption >= current_date)
                           and s.magasin_id in (select magasins_commandes_ensemble($::text::bigint))))",
             ),
+            // Dotations que ce lieu sert : selon le circuit de l'article, sa pharmacie ou son économat.
+            ("_servie_par", "dotation") => Some(
+                "(t.actif and exists (select 1 from article a join nature n on n.code = a.nature, magasin m
+                          where a.id = t.article_id and a.actif and m.id = $::text::bigint
+                            and (n.circuit = 'economat') = (m.type = 'economat')))",
+            ),
             // Articles sous leur seuil dans les armoires que ce lieu réapprovisionne.
             ("_a_remplir", "article_magasin") => Some(
                 "(t.actif and exists (select 1 from magasin m where m.id = t.magasin_id and m.actif and m.type = 'service'

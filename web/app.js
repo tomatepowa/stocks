@@ -890,6 +890,7 @@ const FUSIONS = {
   pui: { libelle: ["pharmacien_gerant"], controle_stupefiants: ["cadre"] },
   emplacement: { magasin_id: ["etablissement_id"] },
   risque_service: { service_id: ["etablissement_id"] },
+  dotation: { uf_id: ["etablissement_id"] },
   uf: { libelle: ["centre_cout"] },
   entite_juridique: { raison_sociale: ["code_societe_compta"], finess_ej: ["siren"] },
   lot: { lot: ["gtin"] },
@@ -2201,6 +2202,7 @@ const IDENTITE = {
   article_site: ["#00897b", "SITE", "Un article dans un établissement : livret, code et libellé locaux."],
   article_magasin: ["#00695c", "SEU", "Stock mini, stock maxi et point de commande d'un article dans un magasin, avec son emplacement habituel."],
   risque_service: ["#c62828", "RISQ", "Médicament à risque dans un service, en plus de la liste de la PUI."],
+  dotation: ["#00796b", "DOT", "Ce que contient l'armoire d'un service dont le stock n'est pas suivi ; se renouvelle par plein-vide ou relevé."],
   article_code_externe: ["#00838f", "CODE", "Code d'un article chez une centrale ou une autre source."],
   conditionnement: ["#558b2f", "COND", "Niveau de conditionnement d'un produit (boîte, carton, palette) et son contenu en unités de stock."],
   code_barre: ["#00796b", "CB", "Code-barres d'un produit : GTIN ou EAN d'une boîte ou de l'unité, IUD-ID d'un dispositif."],
@@ -2252,6 +2254,7 @@ async function titreLisible(e, l) {
       titre: `${await article()} dans ${await nom("magasin", l.magasin_id)}`,
       sous: [`${nf.format(Number(l.quantite))} en stock`, l.lot ? `lot ${l.lot}` : "", l.peremption ? `péremption ${afficher({ genre: "date" }, l.peremption)}` : ""].filter(Boolean).join(" · "),
     };
+    case "dotation": return { titre: `${await article()} en dotation, ${await nom("uf", l.uf_id)}` };
     case "risque_service": return { titre: `${await article()} à risque en ${await nom("service", l.service_id)}` };
     case "conditionnement": return {
       titre: `${l.libelle} — ${await article()}`,

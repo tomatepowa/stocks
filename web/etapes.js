@@ -107,6 +107,7 @@ function preparerListe(nom, requete, ancien) {
 function actionListe(nom, f) {
   if (nom === "stock" && f._peremption === "perime") return ["Retirer les périmés", "#preparer?type=destruction&perimes=oui"];
   if (nom === "article_magasin" && f._a_remplir) return ["Remplir les armoires", "#preparer?type=transfert"];
+  if (nom === "dotation") return ["Renouveler une dotation", "#preparer?type=sortie"];
   if (nom === "article" && f._rupture) return ["Réapprovisionnement", "#achats"];
   if (nom === "commande" && f._attendue) return ["Réceptionner un colis", "#receptionner"];
   if (nom === "mouvement" && f.circuit === "distribution") return ["Sortie vers un service", OUTILS.sortie[3]];
@@ -123,7 +124,7 @@ const ETAPES = {
   Commander: ["achats", "ruptures", "commande", "tarifs"],
   Recevoir: ["receptionner", "attendues", "reception", "retour_fournisseur"],
   Stocker: ["vue_stock", "stock", "lot", "mouvement", "transfert", "deplacement", "inventaire", "destruction", "article_magasin"],
-  Distribuer: ["sortie", "retour_service", "armoires", "distributions"],
+  Distribuer: ["sortie", "retour_service", "armoires", "dotation", "distributions"],
   "Contrôler": ["registre", "en_sus", "rappel", "admin_pui", "cessions", "valorisation"],
 };
 /** Référentiels : outils ajoutés à chaque rubrique, et fichiers changés de rubrique. */

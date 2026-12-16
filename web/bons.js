@@ -197,7 +197,9 @@ async function bonImprimeHtml(b, lignes) {
       : f ? `<strong>${esc(f.raison_sociale)}</strong><br>${adresse(f)}`
         : b.type === "deplacement" ? avecCodes([...new Set(lignes.map((m) => rayons.get(m.emplacement_destination_id)).filter(Boolean))].join(", ")) : "";
   const prescripteurs = [...new Set(lignes.map((m) => m.prescripteur).filter(Boolean))], motifs = [...new Set(lignes.map((m) => m.motif).filter(Boolean))];
+  const etats = [...new Set(lignes.map((m) => m.etat_administration).filter(Boolean))];
   const details = [b.sejour && `Séjour ou IPP : <b>${esc(b.sejour)}</b>`, prescripteurs.length && `Prescripteur : <b>${esc(prescripteurs.join(", "))}</b>`,
+    etats.length && `Renouvellement de dotation, état d'administration : <b>${esc(etats.join(", "))}</b>`,
     motifs.length && `Motif : ${esc(motifs.join(" ; "))}`, lignes.some((m) => m.cession) && "Cession entre établissements, au PUMP de celui qui cède"].filter(Boolean);
   const montants = b.type === "retour_fournisseur" || lignes.some((m) => m.cession);
   const signe = (m) => (m.type === "inventaire_moins" ? "−" : m.type === "inventaire_plus" ? "+" : "");
