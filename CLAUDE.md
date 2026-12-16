@@ -71,6 +71,7 @@ référentiels officiels dans [README.md](README.md).
 | `src/evolution.rs` | Évolution du stock (quantités et valeur au PUMP de chaque date) et du PUMP (`mouvement.pump_apres`), déduite des mouvements |
 | `src/indications.rs` | Médicaments en sus : indications possibles d'une sortie, code complété après coup, délivrances en sus d'une période |
 | `src/facturation.rs` | Envoi des délivrances en sus au logiciel de facturation (DFT^P03) : différence avec ce qui est déjà parti (`facturation_envoi`) |
+| `src/fhir.rs` | API FHIR R4 en lecture (`/fhir/Patient`, `Encounter`, `MedicationDispense`), jeton par connexion |
 | `src/fichcomp.rs` | FICHCOMP des médicaments et des DMI (formats tenus dans `fichcomp_format`) et lignes pour la facture du séjour ; n° de facture d'un séjour (`facture_sejour`) |
 | `src/hl7.rs` | Échanges HL7 v2.5 (IHE PAM France) : écoute MLLP et HTTP, acquittements, journal et rejeu, envois en attente ; séjours proposés à la saisie (règles des identités et des mouvements en base, `010_patients.sql`) |
 | `src/rapports.rs` | Rappel de lot, cessions, vue du stock |
@@ -100,7 +101,7 @@ référentiels officiels dans [README.md](README.md).
 | `web/ensus.js` | Choix de l'indication d'une sortie en sus, page « Produits en sus délivrés » (`#en_sus`) |
 | `web/fichcomp.js` | FICHCOMP et lignes de facture (`#fichcomp`) : fichiers d'un établissement et d'une période, délivrances hors des fichiers |
 | `web/sejours.js` | Choix du séjour d'une sortie ou d'un retour, identité affichée, délivrances sur la fiche d'un séjour |
-| `web/echanges.js` | Échanges avec le dossier patient (`#echanges`) : connexions, UF à faire correspondre, messages, rejeu |
+| `web/echanges.js` | Échanges avec le dossier patient (`#echanges`) : connexions, UF à faire correspondre, messages, rejeu ; jeton FHIR sur la fiche d'une connexion |
 | `web/dupliquer.js` | Dupliquer : toute fiche (`#fichier/nouveau?copie=ID`, fiches liées au choix), commande (`#achats?copie=`), réception (`#receptionner?copie=`), bon (`#preparer?type=…&copie=`, `&ligne=ID`) |
 | `outils/groupe_test.py` | Groupe de cliniques de test (un seul), chargé par l'API, puis un an d'historique |
 | `outils/produits_reels.py` | Produits réels tirés des référentiels importés, pour le générateur |

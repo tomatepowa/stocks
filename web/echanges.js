@@ -84,3 +84,23 @@ async function rejouerMessages(corps) {
   } catch (err) { message(err.message, "erreur"); }
   await dessinerEchanges();
 }
+
+/** Accès à l'API FHIR, sur la fiche d'une connexion : jeton montré une seule fois, remplacé ou retiré. */
+async function dessinerJeton(c, jeton = "") {
+  const etatCnx = (await api("/api/echanges")).connexions.find((x) => x.id === c.id), zone = $("#bloc-connexion");
+  if (!zone || !zone.isConnected || !etatCnx) return;
+  const cree = etatCnx.jeton_le;
+  zone.innerHTML = `<div class="prix-connus-tete cd-tete"><strong>API FHIR (lecture)</strong>
+      <span class="discret">${cree ? `jeton créé le ${quandMaj(cree)}` : "aucun jeton : l'API ne répond pas à ce logiciel"}</span><span class="espace"></span>
+      <button type="button" class="petit" id="jt-creer">${cree ? "Remplacer le jeton" : "Créer un jeton"}</button>${cree ? ` <button type="button" class="petit" id="jt-retirer">Retirer</button>` : ""}</div>
+    ${jeton ? `<p class="message attention">À copier maintenant, il ne sera plus affiché : <code class="jt-jeton">${esc(jeton)}</code><br>Adresse : <code>${esc(location.origin)}/fhir</code>, en-tête <code>Authorization: Bearer …</code></p>` : ""}`;
+  const agir = (methode) => async () => {
+    try { dessinerJeton(c, (await api(`/api/connexion/${c.id}/jeton`, { method: methode })).jeton); } catch (err) { message(err.message, "erreur"); }
+  };
+  $("#jt-creer").addEventListener("click", async () => {
+    if (!cree || await demander("Remplacer le jeton ?\nLe logiciel qui utilise l'ancien n'aura plus accès tant qu'il n'a pas le nouveau.", "Remplacer")) agir("POST")();
+  });
+  if (cree) $("#jt-retirer").addEventListener("click", async () => {
+    if (await demander("Retirer le jeton ?\nLe logiciel relié ne pourra plus lire les séjours ni les dispensations.", "Retirer")) agir("DELETE")();
+  });
+}

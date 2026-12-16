@@ -122,6 +122,19 @@ faire correspondre.
 Le port n'est ouvert que sur la machine elle-même (`127.0.0.1`, variable `PORT_HL7`) : la liaison MLLP n'est ni chiffrée ni
 authentifiée, ne l'ouvrir que sur un réseau protégé ou derrière un tunnel.
 
+### API FHIR R4 (lecture)
+
+Sur la fiche d'une connexion, « Créer un jeton » ouvre l'accès à `/fhir` (en-tête `Authorization: Bearer …`) ; `/fhir/metadata` décrit
+l'API. Exemples :
+
+    GET  /fhir/Encounter?patient=12&status=in-progress
+    GET  /fhir/MedicationDispense?context=Encounter/34
+    GET  /fhir/MedicationDispense?patient=12&whenhandedover=ge2026-12-01
+    POST /fhir/Patient/_search      name=dupont&birthdate=1950-01-01
+
+Chercher un nom ou un IPP par `POST …/_search` : il ne passe alors pas dans l'adresse, donc pas dans les journaux. Réponses par pages
+de 50 (`_count`, 200 au plus), lien `next`. Le jeton voyage en clair : placer le serveur derrière HTTPS.
+
 ### Identifier un code-barres, sources en ligne
 
 Un code scanné (DataMatrix GS1 avec lot et péremption, HIBC, EAN, CIP, IUD-ID de tout niveau de conditionnement)

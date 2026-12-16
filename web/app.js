@@ -272,7 +272,7 @@ function creerALaVolee(nom, initiales) {
     const e = etat.entites[nom];
     const visibles = e.champs.filter((c) => !c.calcule && c.col !== "code" && c.genre !== "horodatage");
     let champs = "";
-    for (const c of visibles) champs += await champHtml(c, c.col in initiales ? initiales[c.col] : (c.col === "actif" ? true : null), true);
+    for (const c of visibles) champs += await champHtml(c, c.col in initiales ? initiales[c.col] : (c.col === "actif" ? e.nom !== "connexion" : null), true);
     const voile = document.createElement("div");
     voile.className = "voile";
     voile.innerHTML = `<div class="fenetre moyenne" role="dialog" aria-modal="true" style="--teinte: ${teinte(e)}">
@@ -1164,7 +1164,7 @@ const moment = (lib) => { const m = lib.match(/à\s+(la |l')?(réception|entrée
 async function blocHtml(champs, ligne, valeursInitiales, nouveau) {
   const valeur = (c) => {
     let v = ligne ? ligne[c.col] : valeursInitiales[c.col];
-    if (nouveau && c.genre === "booleen" && v === undefined) v = c.col === "actif" || c.col === "au_livret";
+    if (nouveau && c.genre === "booleen" && v === undefined) v = (c.col === "actif" && etat.courant.nom !== "connexion") || c.col === "au_livret";  // une connexion naît inactive
     return v;
   };
   const matrice = paireEntreeSortie(champs);
@@ -1341,7 +1341,7 @@ async function pageFiche(id, valeursInitiales = {}) {
     </div>
     <div id="impacts" class="impacts" hidden></div>
     ${e.nom === "article" && !nouveau ? `<div id="parcours-article" class="parcours-article" hidden></div>${carteArticleHtml(ligne)}` : ""}
-    ${["commande", "reception", "bon", "sejour"].includes(e.nom) ? `<div id="bloc-${e.nom}" class="prix-connus"></div>` : ""}
+    ${["commande", "reception", "bon", "sejour", "connexion"].includes(e.nom) && !nouveau ? `<div id="bloc-${e.nom}" class="prix-connus"></div>` : ""}
     ${e.nom === "article_fournisseur" ? `<div id="prix-connus" class="prix-connus" hidden></div>` : ""}
     <form id="formulaire" class="sections feuille" novalidate style="--teinte: ${teinte(e)}">${themes}</form>
     ${e.nom === "commande" ? `<div id="historique-commande" class="prix-connus"></div>` : ""}
@@ -1411,6 +1411,7 @@ async function pageFiche(id, valeursInitiales = {}) {
   if (e.nom === "reception") dessinerReception(ligne);
   if (e.nom === "bon") dessinerBon(ligne);
   if (e.nom === "sejour") dessinerSejour(ligne);
+  if (e.nom === "connexion" && ligne) dessinerJeton(ligne);
   await dessinerRattachement();
   if (!nouveau && e.nom === "article") {
     $("#sources").addEventListener("click", () => ouvrirSources(null));

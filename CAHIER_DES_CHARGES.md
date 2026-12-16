@@ -194,7 +194,14 @@ Médicaments et DMI : en place (page « FICHCOMP et lignes de facture », cas SU
 - Les codes d'UF de l'émetteur se font correspondre aux UF d'ici ; les séjours déjà reçus suivent.
 - À la sortie et au retour de service : séjour retrouvé par son n°, l'IPP, le nom ou la date de naissance ; l'UF se remplit, l'identité s'affiche. Une UF différente, un séjour terminé ou inconnu se signalent.
 
-**Avant de recevoir de vrais patients** : authentification et droits d'accès, liaison MLLP sur un réseau protégé (elle n'est pas chiffrée), essai avec le logiciel réel du client.
+**API FHIR R4 en lecture** (cas API01) : `Patient`, `Encounter` et `MedicationDispense` (le médicament y est contenu, avec CIP, UCD, CIS, ATC, lot et péremption), pour un logiciel relié.
+
+- Un jeton par connexion, créé sur sa fiche et montré une seule fois. Il ouvre les séjours reçus par cette connexion et ceux de son établissement.
+- Une sortie ne se modifie pas : ce que le service a rendu depuis est dit dans une note de la dispensation.
+- Médicaments seulement ; les sorties sans séjour ni IPP connu n'y sont pas.
+- Le guide français du médicament (Interop'Santé) est encore un projet, sa partie dispensation aussi : les réponses ne déclarent pas suivre ses profils. À aligner quand il sera publié.
+
+**Avant de recevoir de vrais patients** : authentification des utilisateurs et droits d'accès, trace des consultations (écran et API), liaison MLLP sur un réseau protégé (elle n'est pas chiffrée), API derrière un serveur HTTPS, essai avec les logiciels réels du client.
 
 **Non commencés** : prescriptions et dispensations avec le logiciel de prescription (PN13), administrations, documents CDA.
 

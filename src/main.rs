@@ -10,6 +10,7 @@ mod crud;
 mod en_ligne;
 mod evolution;
 mod facturation;
+mod fhir;
 mod fichcomp;
 mod gs1;
 mod hl7;
@@ -86,6 +87,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("009_fichcomp", include_str!("../migrations/009_fichcomp.sql")),
     ("010_patients", include_str!("../migrations/010_patients.sql")),
     ("011_facturation", include_str!("../migrations/011_facturation.sql")),
+    ("012_fhir", include_str!("../migrations/012_fhir.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {
@@ -218,6 +220,10 @@ async fn main() -> Result<()> {
             // Un catalogue complet peut peser plusieurs dizaines de Mo.
             post(referentiels::importer).layer(DefaultBodyLimit::max(200 * 1024 * 1024)),
         )
+        .route("/api/connexion/{id}/jeton", post(fhir::creer_jeton).delete(fhir::retirer_jeton))
+        .route("/fhir", any(fhir::servir))
+        .route("/fhir/", any(fhir::servir))
+        .route("/fhir/{*chemin}", any(fhir::servir))
         .route("/api/{*reste}", any(crud::route_inconnue))
         .with_state(etat)
         // Pages : le navigateur revérifie chaque fichier (sans le retélécharger s'il n'a pas changé),

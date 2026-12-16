@@ -204,6 +204,10 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ DPI02 Identités : fusion (les séjours suivent), IPP corrigé, dossier réattribué, message en erreur rejoué.
 - ✅ DPI03 Messages : émetteur inconnu ou connexion inactive refusés, accents en ISO 8859-15, liaison MLLP, émetteur sans segment ZBE, annulation reçue avant son mouvement.
 - ✅ DPI04 Sortie au bon séjour : retrouvé par le nom, avec son UF ; séjour inconnu signalé, ou refusé si le réglage l'exige ; saisie libre dans un établissement non relié ; patient nommé sur le bon imprimé.
+- ✅ API01 API FHIR R4 en lecture :
+  - patient, séjour et dispensation (codes CIP, UCD et ATC, lot, péremption, ce qui a été rendu) avec le jeton de la connexion ;
+  - rien sans jeton, avec un jeton retiré ou remplacé, une connexion inactive, ou celui d'un autre établissement ;
+  - critère inconnu refusé, jamais ignoré ; aucune écriture possible.
 
 ## Dotations de service : DOT
 

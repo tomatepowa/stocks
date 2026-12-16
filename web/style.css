@@ -1596,3 +1596,4 @@ body.en-tunnel.mode-fiche .cadre { grid-template-columns: minmax(0, 1fr); }
 .sj-identite.sj-inconnu { border-left-color: var(--alerte); background: var(--alerte-fond); color: var(--alerte); }
 .sj-autre { font-weight: 600; margin-left: 8px; }
 .ec-contenu pre { margin: 0; padding: 8px 10px; background: var(--fond-doux); border-radius: var(--rayon-petit); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.jt-jeton { font-weight: 600; user-select: all; overflow-wrap: anywhere; }
