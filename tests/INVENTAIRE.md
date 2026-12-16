@@ -172,6 +172,8 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ BON10 UF d'un autre établissement : refusée.
 - ✅ BON11 Circuit de l'économat : magasin de l'économat → UF.
 - ✅ BON12 Un bon ne se modifie pas et ne s'efface pas.
+- ✅ BON13 Bon imprimé (tous les types) : destinataire, séjour, lots et péremptions ; stupéfiants à part, quantité en lettres ; signatures.
+- ✅ BON14 Médicament à risque signalé à la sortie et sur le bon : liste de la PUI pour tous, liste du service pour lui seul.
 
 ## Lots et traçabilité : LOT
 

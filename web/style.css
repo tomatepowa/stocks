@@ -855,6 +855,11 @@ a.bouton.principal:hover { background: var(--accent-fonce); }
 .bon table.bon-stups thead th { background: #fbeceb; }
 .bon-lettres { font-size: 11px; font-style: italic; white-space: normal; }
 .bon tfoot tr.bon-total td { border-top: 2px solid var(--trait-fort); }
+.bon-signatures { display: flex; gap: 12px; margin-top: 14px; break-inside: avoid; }
+.bon-signatures .bon-signature { flex: 1; min-height: 76px; margin: 0; }
+.bon-details { margin: 8px 0; }
+.bon-risque { font-size: 11px; font-weight: 700; color: var(--alerte); }
+.pb-risque { font-size: 12px; color: var(--alerte); }
 .bon-signature { margin-top: 10px; min-height: 56px; padding: 6px 10px; border: 1px dashed var(--trait-fort); border-radius: var(--rayon-petit); font-size: 12px; color: var(--fg-doux); }
 @page bon { size: A4 portrait; margin: 14mm; }
 @media print {

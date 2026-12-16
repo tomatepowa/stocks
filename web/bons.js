@@ -149,7 +149,87 @@ async function dessinerBon(b) {
   const valeur = lignes.reduce((n, m) => n + (m.type === "inventaire_moins" ? -1 : 1) * m.quantite * (m.valeur_unitaire || 0), 0);
   zone.innerHTML = `<div class="prix-connus-tete cd-tete"><strong>${pluriel(lignes.length, "ligne")} · ${euros(valeur)} HT</strong><span class="espace"></span>
       ${duJour ? `<a class="bouton" href="#preparer?type=${b.type}&amp;bon=${b.code}">＋ Ajouter des lignes</a>` : ""}
+      <a class="bouton" href="#imprimer_bon/${b.code}" title="Bon à joindre à la marchandise et à faire signer">Imprimer</a>
       <a class="bouton" href="#preparer?type=${b.type}&amp;copie=${b.code}" title="Nouveau bon avec le même destinataire, les mêmes articles et quantités, à modifier avant d'enregistrer">Refaire ce bon</a></div>
     ${fil}${lignesDocument(lignes, "Magasin", (m) => m._l_magasin_source_id || m._l_magasin_destination_id, (m) => m.valeur_unitaire)}`;
   lierLignesDocument(zone, lignes);
+}
+
+// ------------------------------------------------------------------ Bon à imprimer (#imprimer_bon/SOR000003)
+
+/** Par type de bon : son titre, les deux parties (« De », « À ») et qui signe. */
+const BONS_IMPRIMES = {
+  sortie: ["Bon de délivrance", "Délivré par", "Délivré à", ["Préparé par", "Reçu dans le service par"]],
+  transfert: ["Bon de transfert", "Départ", "Arrivée", ["Préparé par", "Reçu par"]],
+  deplacement: ["Changement d'emplacement", "Magasin", "Rangé à", ["Rangé par"]],
+  retour_service: ["Retour de service", "Repris par", "Rendu par", ["Rendu par", "Repris par"]],
+  retour_fournisseur: ["Bon de retour au fournisseur", "Expéditeur", "Fournisseur", ["Préparé par", "Enlevé par (transporteur)"]],
+  destruction: ["Bon de destruction", "Magasin", "", ["Détruit par", "Témoin"]],
+  inventaire: ["Écarts d'inventaire", "Magasin", "", ["Compté par", "Validé par"]],
+};
+
+/** Médicaments à risque d'un service, en plus de la liste de la PUI : article → motif. */
+async function risquesDuService(service) {
+  return new Map(service ? (await api(`/api/e/risque_service?service_id=${service}&limit=1000`)).map((r) => [r.article_id, r.motif || ""]) : []);
+}
+
+/** Pourquoi un médicament est à risque ici : liste de la PUI, du service, ou les deux (vide : il ne l'est pas). */
+function motifRisque(article, risques) {
+  const duService = risques.has(article.id), motif = risques.get(article.id);
+  const listes = [article.a_risque && "liste de la PUI", duService && `liste du service${motif ? ` : ${motif}` : ""}`].filter(Boolean);
+  return listes.join(" · ");
+}
+
+async function bonImprimeHtml(b, lignes) {
+  const [titre, de, a, signatures] = BONS_IMPRIMES[b.type], lire = (nom, id) => (id ? api(`/api/e/${nom}/${id}`) : null);
+  const [etab, magasin, vers, uf, f] = await Promise.all([lire("etablissement", b.etablissement_id), lire("magasin", b.magasin_id),
+    lire("magasin", b.magasin_destination_id), lire("uf", b.uf_id), lire("fournisseur", b.fournisseur_id)]);
+  const [pui, service, siteVers] = await Promise.all([lire("pui", magasin.pui_id), lire("service", uf && uf.service_id),
+    lire("etablissement", (uf || vers || {}).etablissement_id)]);
+  const articles = new Map((await Promise.all([...new Set(lignes.map((m) => m.article_id))].map((id) => api(`/api/e/article/${id}`)))).map((x) => [x.id, x]));
+  const risques = await risquesDuService(uf && uf.service_id);
+  const adresse = (x) => [x.adresse, [x.code_postal, x.commune].filter(Boolean).join(" ")].filter(Boolean).map(esc).join("<br>");
+  const site = (x) => esc(x.nom_usuel || x.raison_sociale), lieu = (m) => `<strong>${codeHtml(m.code)} ${esc(m.libelle)}</strong>`;
+  const range = b.type === "retour_service" ? "destination" : "source", idRayon = (m) => m[`emplacement_${range}_id`];
+  const rayons = new Map(await Promise.all([...new Set(lignes.flatMap((m) => [idRayon(m), m.emplacement_destination_id]).filter(Boolean))].map(async (id) => [id, await etiquette("emplacement", id)])));
+  const arrivee = uf ? `${`<strong>${codeHtml(uf.code)} ${esc(uf.libelle)}</strong>`}<br>${service ? `${esc(service.libelle)}<br>` : ""}${site(siteVers)}`
+    : vers && b.type !== "deplacement" ? `${lieu(vers)}<br>${site(siteVers)}`
+      : f ? `<strong>${esc(f.raison_sociale)}</strong><br>${adresse(f)}`
+        : b.type === "deplacement" ? avecCodes([...new Set(lignes.map((m) => rayons.get(m.emplacement_destination_id)).filter(Boolean))].join(", ")) : "";
+  const prescripteurs = [...new Set(lignes.map((m) => m.prescripteur).filter(Boolean))], motifs = [...new Set(lignes.map((m) => m.motif).filter(Boolean))];
+  const details = [b.sejour && `Séjour ou IPP : <b>${esc(b.sejour)}</b>`, prescripteurs.length && `Prescripteur : <b>${esc(prescripteurs.join(", "))}</b>`,
+    motifs.length && `Motif : ${esc(motifs.join(" ; "))}`, lignes.some((m) => m.cession) && "Cession entre établissements, au PUMP de celui qui cède"].filter(Boolean);
+  const montants = b.type === "retour_fournisseur" || lignes.some((m) => m.cession);
+  const signe = (m) => (m.type === "inventaire_moins" ? "−" : m.type === "inventaire_plus" ? "+" : "");
+  const ligne = (m, stup) => {
+    const x = articles.get(m.article_id), risque = motifRisque(x, risques);
+    return `<tr><td>${codeHtml(x.code)}</td><td>${esc(x.designation)}${risque ? `<div class="bon-risque">⚠ Médicament à risque (${esc(risque)})</div>` : ""}${m.hors_regle ? `<div class="bon-risque">Hors règle</div>` : ""}</td>
+      <td>${esc(m.lot || "")}${m.numero_serie ? `<div>n° ${esc(m.numero_serie)}</div>` : ""}</td><td>${dateFr(m.peremption)}</td><td>${avecCodes((rayons.get(idRayon(m)) || "").split(" · ")[0])}</td>
+      <td class="num"><b>${signe(m)}${esc(enUnites(m.quantite, x.unite_stock))}</b>${m.saisi_en ? `<div class="soit">${esc(m.saisi_en)}</div>` : ""}${stup && nombreEnLettres(Number(m.quantite)) ? `<div class="bon-lettres">${nombreEnLettres(Number(m.quantite))}</div>` : ""}</td>
+      ${montants ? `<td class="num">${euros(m.quantite * (m.valeur_unitaire || 0))}</td>` : ""}</tr>`;
+  };
+  const tableau = (ls, stup) => `<table${stup ? ` class="bon-stups"` : ""}><thead><tr><th>Code</th><th>Désignation</th><th>Lot</th><th>Péremption</th><th>Emplacement</th><th class="num">Quantité</th>${montants ? `<th class="num">Montant HT</th>` : ""}</tr></thead>
+    <tbody>${ls.map((m) => ligne(m, stup)).join("")}</tbody>${montants ? `<tfoot><tr><td colspan="6">Total HT</td><td class="num">${euros(ls.reduce((n, m) => n + m.quantite * (m.valeur_unitaire || 0), 0))}</td></tr></tfoot>` : ""}</table>`;
+  const stupefiant = (m) => ["stupefiant", "assimile_stupefiant"].includes(articles.get(m.article_id).liste);
+  const stups = lignes.filter(stupefiant), autres = lignes.filter((m) => !stupefiant(m));
+  return `<article class="bon bon-stock">
+    <header><div><strong>${esc(etab.raison_sociale)}</strong><br>${adresse(etab)}${etab.finess_geographique ? `<br>FINESS ${esc(etab.finess_geographique)}` : ""}${pui ? `<br>${esc(pui.libelle)}` : ""}</div>
+      <div class="bon-titre"><h2>${titre}</h2>${codeHtml(b.code)}<br>${new Date(b.le).toLocaleString("fr-FR", { timeZone: "Europe/Paris", dateStyle: "short", timeStyle: "short" })}</div></header>
+    <div class="bon-parties"><div><span>${de}</span>${lieu(magasin)}<br>${site(etab)}</div>${arrivee ? `<div><span>${a}</span>${arrivee}</div>` : ""}</div>
+    ${details.length ? `<p class="bon-details">${details.join(" · ")}</p>` : ""}
+    ${autres.length ? tableau(autres, false) : ""}
+    ${stups.length ? `<h3 class="bon-section bon-stups">Stupéfiants et assimilés</h3>${tableau(stups, true)}` : ""}
+    <div class="bon-signatures">${signatures.map((x) => `<div class="bon-signature"><span>${x}<br>Nom, date et signature :</span></div>`).join("")}</div>
+  </article>`;
+}
+
+async function pageImprimerBon() {
+  const b = await api(`/api/e/bon/${encodeURIComponent(codeAdresse())}`);
+  poserAdresse(`#imprimer_bon/${b.code}`);
+  marquerMenu("bon", BONS[b.type][0]);
+  const lignes = (await api(`/api/e/mouvement?bon_id=${b.id}&limit=1000`)).sort((x, y) => x.id - y.id);
+  $("#page").innerHTML = `<div class="tete-liste sans-impression"><h1>Bon ${codeHtml(b.code)}</h1><span class="espace"></span>
+      <a class="bouton" href="#bon/${b.code}">Retour au bon</a><button type="button" class="principal" id="bon-imprimer">Imprimer ou PDF</button></div>
+    ${await bonImprimeHtml(b, lignes)}`;
+  $("#bon-imprimer").addEventListener("click", () => window.print());
 }

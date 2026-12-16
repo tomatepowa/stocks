@@ -20,10 +20,11 @@ COMMUNES = [("parametres.js", "parametre"), ("parametres.js", "roleMagasin"), ("
 
 
 def extraire(fichier, nom):
-    """Texte d'une fonction (`function nom(` jusqu'à l'accolade fermante en début de ligne) ou d'une constante d'une ligne."""
+    """Texte d'une fonction (`function nom(` jusqu'à l'accolade fermante en début de ligne) ou d'une constante."""
     src = (WEB / fichier).read_text(encoding="utf-8")
     m = (re.search(rf"^(?:async )?function {nom}\(.*?^\}}", src, re.S | re.M)
-         or re.search(rf"^const {nom} = .*?;$", src, re.M))
+         or re.search(rf"^const {nom} = .*?;$", src, re.M)
+         or re.search(rf"^const {nom} = .*?^\}};$", src, re.S | re.M))
     assert m, f"{nom} introuvable dans web/{fichier}"
     return m.group(0)
 

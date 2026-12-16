@@ -154,7 +154,11 @@ async function pagePreparer() {
 async function suivreDestinataire(form) {
   const el = ["uf_id", "magasin_destination_id"].map((k) => form.elements[k]).find((x) => x && x.value);
   await suivreProprietaire(form);
-  form._etab = el ? (await api(`/api/e/${el.name === "uf_id" ? "uf" : "magasin"}/${el.value}`)).etablissement_id : null;
+  const dest = el ? await api(`/api/e/${el.name === "uf_id" ? "uf" : "magasin"}/${el.value}`) : null;
+  form._etab = dest ? dest.etablissement_id : null;
+  // Médicaments à risque du service servi (l'armoire d'un service l'est par son UF).
+  const uf = !dest || el.name === "uf_id" ? dest : dest.type === "service" && dest.uf_id ? await api(`/api/e/uf/${dest.uf_id}`) : null;
+  form._risques = await risquesDuService(uf && uf.service_id);
 }
 
 // ------------------------------------------------------------------ Retour d'une réception ou d'une commande entière
@@ -311,7 +315,7 @@ async function poserArticleBon(form, tr, { article, quantite = "", lots = null, 
   const recues = form._origine ? form._origine.lignes.filter((m) => m.article_id === article.id) : [];
   tr._p = { article, lots, note, stock: [], recues: recues.length ? recues : null };
   $(".rc-article", tr).innerHTML = `<a href="#article/${article.id}" data-tunnel="1">${codeHtml(article.code)} ${esc(article.designation)}</a>${
-    ["stupefiant", "assimile_stupefiant"].includes(article.liste) ? ` <span class="badge petit alerte">stup.</span>` : ""}`;
+    ["stupefiant", "assimile_stupefiant"].includes(article.liste) ? ` <span class="badge petit alerte">stup.</span>` : ""}<div class="pb-risque"></div>`;
   $(".pb-unite", tr).innerHTML = `<option value="" data-q="1">${esc(article.unite_stock)}</option>${conds.filter((k) => Number(k.quantite) > 1).map((k) => `<option value="${k.id}" data-q="${k.quantite}">${esc(k.libelle)}</option>`).join("")}`;
   $(".pb-qte", tr).value = String(quantite).replace(".", ",");
   await chargerStockBon(form, tr);
@@ -330,6 +334,9 @@ async function chargerStockBon(form, tr) {
   tr._p.stock = lignes.filter((l) => Number(l.quantite) > 0 && (form._type !== "transfert" || String(l.magasin_id) !== vers) && (!rayon || String(l.emplacement_id) !== rayon))
     .sort((a, b) => autre(a) - autre(b) || (a.peremption || "9999").localeCompare(b.peremption || "9999") || a.id - b.id);
 }
+
+/** Délivrance d'un médicament à risque (liste de la PUI, ou du service servi) : pourquoi il l'est ; vide sinon. */
+const risqueLigne = (form, article) => (["sortie", "transfert"].includes(form._type) ? motifRisque(article, form._risques || new Map()) : "");
 
 const perime = (l) => !!l.peremption && l.peremption < aujourdhuiIso();
 const quantiteBon = (tr) => (nombreSaisi($(".pb-qte", tr).value) || 0) * contenuUnite($(".pb-unite", tr));
@@ -362,6 +369,8 @@ function majBon(form) {
     if (lots) { $(".pb-unite", tr).value = ""; $(".pb-qte", tr).value = String(+[...lots.values()].reduce((s, q) => s + q, 0).toFixed(4) || "").replace(".", ","); }
     const { prises, manque } = repartirBon(form, tr), q = quantiteBon(tr);
     if (prises.length) n++;
+    const risque = risqueLigne(form, article);
+    $(".pb-risque", tr).innerHTML = risque ? `<span class="badge petit alerte">⚠ À risque</span> <span>${esc(risque)}</span>` : "";
     $(".soit", tr).textContent = q && contenuUnite($(".pb-unite", tr)) > 1 ? `= ${enUnites(q, article.unite_stock)}` : "";
     if (tr._p.ouvert) {
       // En train de saisir lot par lot : les cases restent en place.
@@ -439,7 +448,8 @@ async function enregistrerBon(form) {
         ...(recue ? { retour_de_id: recue.id, commande_ligne_id: remplacement ? recue.commande_ligne_id : null } : {}),
         ...(k.value && Number.isInteger(+(q / coef).toFixed(6)) ? { conditionnement_id: Number(k.value), nombre: Math.round(q / coef) } : { quantite: q }) });
       de.push(tr);
-      recap.push({ article: `${codeHtml(tr._p.article.code)} ${esc(tr._p.article.designation)}`, lot: lotRecap(l), lieu: avecCodes(l._l_magasin_id || ""),
+      const risque = risqueLigne(form, tr._p.article);
+      recap.push({ risque: risque && tr._p.article.designation, article: `${codeHtml(tr._p.article.code)} ${esc(tr._p.article.designation)}${risque ? ` <span class="badge petit alerte" title="${esc(risque)}">⚠ À risque</span>` : ""}`, lot: lotRecap(l), lieu: avecCodes(l._l_magasin_id || ""),
         quantite: esc(enUnites(q, tr._p.article.unite_stock)) });
     }
   }
@@ -467,9 +477,9 @@ async function envoyerBon(form, t, lignes, de, recap, vider) {
   if (form._bon) corps.bon_id = form._bon.id;
   for (const [col, cible] of t.champs) { const v = form.elements[col].value; corps[col] = cible && v ? Number(v) : v; }
   const entete = t.champs.map(([col, cible, lib]) => [lib.replace(" *", ""), cible ? avecCodes(texteCombo(col, form)) : esc(form.elements[col].value.trim())]);
-  const destruction = form._type === "destruction";
+  const destruction = form._type === "destruction", aRisque = [...new Set(recap.map((x) => x.risque).filter(Boolean))];
   if (!(await recapituler({ titre: `${t.titre} : à relire avant d'enregistrer`, entete, lignes: recap, danger: destruction,
-    notes: [destruction ? "Le stock est retiré définitivement." : "Le stock change à l'enregistrement ; le bon ne se modifie plus."],
+    notes: [...(aRisque.length ? [`⚠ Médicament${aRisque.length > 1 ? "s" : ""} à risque : vérifiez produit, dosage et quantité de ${esc(aRisque.join(", "))}.`] : []), destruction ? "Le stock est retiré définitivement." : "Le stock change à l'enregistrement ; le bon ne se modifie plus."],
     oui: recap.length > 1 ? `${t.verbe} (${recap.length} lignes)` : t.verbe }))) return;
   $("#pb-valider").disabled = true;
   try {
@@ -479,6 +489,7 @@ async function envoyerBon(form, t, lignes, de, recap, vider) {
     if (form._bon) { location.hash = `#bon/${bon}`; return; }
     zone.innerHTML = "";
     $("#pb-resultat").innerHTML = `<div class="prix-connus"><div class="prix-connus-tete"><strong>Bon <a href="#bon/${esc(bon)}">${esc(bon)}</a> enregistré</strong><span class="compte">${pluriel(faits.length, "ligne")}</span><span class="espace"></span>
+      <a class="bouton petit" href="#imprimer_bon/${esc(bon)}">Imprimer</a>
       <a class="bouton petit" href="#preparer?type=${form._type}&amp;copie=${esc(bon)}" title="Nouveau bon avec le même destinataire, les mêmes articles et quantités">Refaire ce bon</a></div></div>`;
     // Bon suivant : le séjour et le prescripteur ne se reportent pas d'un patient à l'autre.
     for (const c of ["sejour", "prescripteur"]) if (form.elements[c]) form.elements[c].value = "";
