@@ -1,10 +1,7 @@
 """Une réception ne se modifie pas et ne s'efface pas (ni par l'API ni dans la base) ; on la corrige par un retour au
 fournisseur, qui ne dépasse pas ce qui a été reçu."""
-import subprocess
-from pathlib import Path
-
 from api import creer, lire, ok, refuse
-from cas._aide import PEREMPTION, lien, recevoir
+from cas._aide import PEREMPTION, lien, psql, recevoir
 
 CODE = "REC08"
 TITRE = "Une réception ne se modifie pas ; un retour ne dépasse pas ce qui a été reçu et pas encore renvoyé"
@@ -14,8 +11,7 @@ A_VOIR = ["« REC08 Glucose 5 % poche 500 mL » : réceptions de 30 puis 10 du m
 
 def sql_refuse(requete):
     """Message d'erreur de la base pour une requête qui doit être refusée."""
-    r = subprocess.run(["docker", "compose", "exec", "-T", "db", "psql", "-U", "stocks", "-d", "stocks", "-At", "-v", "ON_ERROR_STOP=1",
-                        "-c", requete], cwd=Path(__file__).resolve().parents[2], capture_output=True)
+    r = psql(requete)
     assert r.returncode != 0, f"accepté par la base : {requete}"
     return r.stderr.decode("utf-8")
 

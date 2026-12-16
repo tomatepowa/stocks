@@ -1587,3 +1587,12 @@ body.en-tunnel.mode-fiche .cadre { grid-template-columns: minmax(0, 1fr); }
 /* FICHCOMP : aperçu d'un fichier à positions fixes */
 .fc-apercu { max-height: 220px; overflow: auto; margin: 8px 0; padding: 8px 10px; font-size: 11.5px; background: var(--fond-doux); border: 1px solid var(--trait-fort); border-radius: 6px; }
 .fc-facture { width: 110px !important; padding: 3px 8px; }
+
+/* Séjours du dossier patient, échanges HL7 */
+.sj-combo input { width: 100%; }
+.sj-combo .combo-liste { min-width: min(560px, 48vw); }
+.sj-identite { margin: 0 0 8px; padding: 6px 10px; border-left: 3px solid #0277bd; background: #e8f3fa; border-radius: var(--rayon-petit); font-size: 13px; }
+.sj-identite.sj-attention { border-left-color: #b26a00; background: var(--attention-fond); }
+.sj-identite.sj-inconnu { border-left-color: var(--alerte); background: var(--alerte-fond); color: var(--alerte); }
+.sj-autre { font-weight: 600; margin-left: 8px; }
+.ec-contenu pre { margin: 0; padding: 8px 10px; background: var(--fond-doux); border-radius: var(--rayon-petit); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }

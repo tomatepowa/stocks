@@ -23,6 +23,8 @@ services:
     init: true
     ports:
       - "127.0.0.1:${PORT_SERVEUR:-8090}:8090"
+      # Messages HL7 du dossier patient (MLLP, en clair) : à n'ouvrir qu'à l'EAI ou au dossier patient, sur un réseau protégé.
+      - "127.0.0.1:${PORT_HL7:-2575}:2575"
     # Pages lues dans le dépôt : une modification de web/ se voit au rechargement.
     volumes:
       - ./web:/app/web:ro

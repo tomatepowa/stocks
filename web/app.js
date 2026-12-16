@@ -472,6 +472,7 @@ const OUTILS = {
   rappel: ["Rappel de lot", "⚠", "Où est le lot, à qui il a été délivré."],
   en_sus: ["Produits en sus délivrés", "€", "Séjour, UCD et indication de chaque délivrance en sus ; ce qui manque avant la facturation."],
   fichcomp: ["FICHCOMP et lignes de facture", "⇩", "Médicaments en sus, accès dérogatoires, coûteux de la HAD : les fichiers à transmettre, selon le secteur et l'activité."],
+  echanges: ["Échanges avec le dossier patient", "⇌", "Messages HL7 reçus et envoyés, erreurs à rejouer, UF à faire correspondre."],
   codes: ["Vue unifiée des codes", "#", "CIP, UCD, LPP, GTIN : tout ce qui désigne un article."],
   cessions: ["Cessions entre établissements", "⇄", "Transferts à facturer, valorisés au PUMP du cédant."],
   admin_pui: ["Administration de la PUI", "℞", "Contrôle des stupéfiants, magasins sécurisés, écarts."],
@@ -555,6 +556,7 @@ function marquerMenu(nom, etape) {
 // ------------------------------------------------------------------ Fiches récentes et « Aller à… »
 
 function noterRecent(e, ligne) {
+  if (["patient", "sejour", "sejour_mouvement"].includes(e.nom)) return;  // pas d'identité de patient gardée par le navigateur
   const r = prefs.lire("recents", []).filter((x) => !(x.nom === e.nom && x.id === ligne.id));
   r.unshift({ nom: e.nom, id: ligne.id, etiquette: ligne._etiquette });
   prefs.ecrire("recents", r.slice(0, 12));
@@ -1339,7 +1341,7 @@ async function pageFiche(id, valeursInitiales = {}) {
     </div>
     <div id="impacts" class="impacts" hidden></div>
     ${e.nom === "article" && !nouveau ? `<div id="parcours-article" class="parcours-article" hidden></div>${carteArticleHtml(ligne)}` : ""}
-    ${["commande", "reception", "bon"].includes(e.nom) ? `<div id="bloc-${e.nom}" class="prix-connus"></div>` : ""}
+    ${["commande", "reception", "bon", "sejour"].includes(e.nom) ? `<div id="bloc-${e.nom}" class="prix-connus"></div>` : ""}
     ${e.nom === "article_fournisseur" ? `<div id="prix-connus" class="prix-connus" hidden></div>` : ""}
     <form id="formulaire" class="sections feuille" novalidate style="--teinte: ${teinte(e)}">${themes}</form>
     ${e.nom === "commande" ? `<div id="historique-commande" class="prix-connus"></div>` : ""}
@@ -1408,6 +1410,7 @@ async function pageFiche(id, valeursInitiales = {}) {
   if (e.nom === "commande") dessinerCommande(ligne.id);
   if (e.nom === "reception") dessinerReception(ligne);
   if (e.nom === "bon") dessinerBon(ligne);
+  if (e.nom === "sejour") dessinerSejour(ligne);
   await dessinerRattachement();
   if (!nouveau && e.nom === "article") {
     $("#sources").addEventListener("click", () => ouvrirSources(null));
@@ -2234,6 +2237,11 @@ const IDENTITE = {
   stock: ["#6a1b9a", "STK", "Quantité en stock d'un article par magasin, emplacement et lot (calculée par les mouvements)."],
   mouvement: ["#ad1457", "HIST", "Tout ce qui est entré ou sorti, ligne par ligne. Une ligne ouvre sa réception ou son bon."],
   valorisation: ["#4527a0", "PUMP", "Prix unitaire moyen pondéré d'un article dans un établissement (calculé)."],
+  sejour: ["#0277bd", "SÉJ", "Séjour reçu du dossier patient : où est le patient, ce qui lui a été délivré."],
+  sejour_mouvement: ["#4f7d95", "MVT", "Entrée, mutation, absence ou sortie d'un séjour."],
+  patient: ["#01579b", "PAT", "Patient reçu du dossier patient, et ses séjours."],
+  connexion: ["#37474f", "CNX", "Logiciel relié : d'où viennent les séjours, où vont les données de facturation."],
+  uf_externe: ["#546e7a", "COR", "Code d'une UF dans le logiciel relié, et l'UF d'ici qui lui correspond."],
   compteur: ["#616161", "CPT", "Numérotation automatique des codes d'un fichier."],
   forme_conditionnement: ["#827717", "FORM", "Forme de conditionnement (boîte, carton, sachet…) qui compose le libellé des conditionnements."],
 };

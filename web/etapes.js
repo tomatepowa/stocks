@@ -124,7 +124,7 @@ const ETAPES = {
   Commander: ["achats", "ruptures", "commande", "tarifs"],
   Recevoir: ["receptionner", "attendues", "reception", "retour_fournisseur"],
   Stocker: ["vue_stock", "stock", "lot", "mouvement", "transfert", "deplacement", "inventaire", "destruction", "article_magasin"],
-  Distribuer: ["sortie", "retour_service", "armoires", "dotation", "distributions"],
+  Distribuer: ["sortie", "retour_service", "armoires", "dotation", "sejour", "distributions"],
   "Contrôler": ["registre", "en_sus", "fichcomp", "rappel", "admin_pui", "cessions", "valorisation"],
 };
 /** Référentiels : outils ajoutés à chaque rubrique, et fichiers changés de rubrique. */
@@ -134,7 +134,7 @@ const PREMIERS = ["article", "fournisseur", "etablissement"];
 // Fichiers sans entrée de menu : ils se gèrent depuis la fiche de leur parent (ex. : les sites qui utilisent
 // un référentiel, sur la fiche du référentiel ; les prix, conditionnements et codes d'un article, sur la fiche de l'article).
 // Les bons se retrouvent par l'historique du stock, ou par leur numéro.
-const HORS_MENU = new Set(["bon", "etablissement_referentiel", "commande_ligne", "article_fournisseur", "article_site", "conditionnement", "code_barre", "article_code_externe"]);
+const HORS_MENU = new Set(["echanges", "patient", "sejour_mouvement", "bon", "etablissement_referentiel", "commande_ligne", "article_fournisseur", "article_site", "conditionnement", "code_barre", "article_code_externe"]);
 
 function groupesMenu() {
   const entree = (nom) => (etat.entites[nom] ? etat.entites[nom] : entreeOutil(nom));
@@ -147,7 +147,7 @@ function groupesMenu() {
   groupes.set("Référentiels", noms.flatMap((r) => [
     ...fiches.filter((e) => rubrique(e) === r).sort((a, b) => PREMIERS.includes(b.nom) - PREMIERS.includes(a.nom)),
     ...(OUTILS_REFERENTIELS[r] || []).map(entreeOutil)].map((e) => ({ ...e, rubrique: r }))));
-  groupes.set("Réglages", [entreeOutil("parametres"), ...reste.filter((e) => e.groupe === "Paramètres")]);
+  groupes.set("Réglages", [entreeOutil("parametres"), entreeOutil("echanges"), ...reste.filter((e) => e.groupe === "Paramètres")]);
   return groupes;
 }
 

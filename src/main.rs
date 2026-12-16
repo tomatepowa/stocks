@@ -11,6 +11,7 @@ mod en_ligne;
 mod evolution;
 mod fichcomp;
 mod gs1;
+mod hl7;
 mod indications;
 mod officiel;
 mod rapports;
@@ -54,6 +55,10 @@ struct Cli {
     #[arg(long, default_value = "127.0.0.1")]
     hote: String,
 
+    /// Port d'écoute des messages HL7 (MLLP) du dossier patient ; absent : pas d'écoute (`POST /api/hl7` reste possible).
+    #[arg(long, env = "PORT_HL7_ECOUTE")]
+    port_hl7: Option<u16>,
+
     /// Dossier des pages.
     #[arg(long, default_value = concat!(env!("CARGO_MANIFEST_DIR"), "/web"))]
     web: PathBuf,
@@ -63,6 +68,8 @@ pub struct Etat {
     pub pool: Pool,
     /// Client HTTP des sources en ligne.
     pub http: reqwest::Client,
+    /// Port d'écoute HL7, s'il y en a un.
+    pub port_hl7: Option<u16>,
 }
 
 /// Migrations, dans l'ordre ; une migration appliquée ne se modifie plus, on en ajoute une nouvelle.
@@ -76,6 +83,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("007_statut_article", include_str!("../migrations/007_statut_article.sql")),
     ("008_en_sus_smr", include_str!("../migrations/008_en_sus_smr.sql")),
     ("009_fichcomp", include_str!("../migrations/009_fichcomp.sql")),
+    ("010_patients", include_str!("../migrations/010_patients.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {
@@ -120,7 +128,14 @@ async fn main() -> Result<()> {
     let pool = Pool::builder(Manager::new(config, NoTls)).max_size(16).build()?;
     migrer(&pool).await?;
 
-    let etat = Arc::new(Etat { pool, http: en_ligne::client() });
+    let etat = Arc::new(Etat { pool, http: en_ligne::client(), port_hl7: cli.port_hl7 });
+    if let Some(port) = cli.port_hl7 {
+        let adresse = format!("{}:{port}", cli.hote);
+        let ecoute = tokio::net::TcpListener::bind(&adresse).await.with_context(|| format!("écoute HL7 sur {adresse}"))?;
+        println!("HL7 (MLLP) : {adresse}");
+        tokio::spawn(hl7::ecouter(etat.clone(), ecoute));
+    }
+    tokio::spawn(hl7::entretenir(etat.clone()));
     let app = Router::new()
         .route("/api/schema", get(crud::schema_json))
         .route("/api/parametres", get(crud::parametres).put(crud::modifier_parametres))
@@ -140,6 +155,12 @@ async fn main() -> Result<()> {
         .route("/api/en_sus", get(indications::delivres))
         .route("/api/fichcomp", get(fichcomp::produire))
         .route("/api/fichcomp/facture", put(fichcomp::noter_facture))
+        .route("/api/hl7", post(hl7::poster))
+        .route("/api/sejours", get(hl7::sejours))
+        .route("/api/echanges", get(hl7::etat_des_echanges))
+        .route("/api/echanges/messages", get(hl7::messages))
+        .route("/api/echanges/message/{id}", get(hl7::message))
+        .route("/api/echanges/rejouer", post(hl7::rejouer))
         .route("/api/tarifs", get(tarifs::lister).post(tarifs::appliquer))
         .route("/api/achats", get(commandes::a_commander))
         .route("/api/commandes", post(commandes::creer))

@@ -27,6 +27,13 @@ async function bonACompleter(p) {
     magasin_destination_id: b.magasin_destination_id || b.magasin_id, prescripteur: derniere.prescripteur, motif: derniere.motif } };
 }
 
+/** Bon préparé depuis la fiche d'un séjour (`sejour_id`) : son n° et son UF. */
+async function valeursSejour(p) {
+  if (!p.get("sejour_id")) return {};
+  const s = await api(`/api/e/sejour/${encodeURIComponent(p.get("sejour_id"))}`);
+  return { sejour: s.numero, uf_id: s.uf_id };
+}
+
 /** En-tête d'un bon : ses champs, avec leurs valeurs de départ. */
 async function champsBon(t, valeurs) {
   let html = "";
@@ -77,7 +84,7 @@ async function pagePreparer() {
   // Refaire un bon (#preparer?type=sortie&copie=SOR000003) : même destinataire, mêmes articles et quantités.
   const copie = await documentACopier(p, "bon");
   const bon = await bonACompleter(p), valeurs = { depuis: type === "deplacement" ? l.id : "", ...Object.fromEntries(p),
-    ...(copie ? valeursBonCopie(copie.doc, copie.lignes) : {}), ...(bon ? bon.valeurs : {}) };
+    ...(await valeursSejour(p)), ...(copie ? valeursBonCopie(copie.doc, copie.lignes) : {}), ...(bon ? bon.valeurs : {}) };
   let champs = await champsBon(t, valeurs);
   if (type === "retour_fournisseur" && !bon) {
     for (const [cible, lib] of [["reception", "Toute une réception"], ["commande", "ou toute une commande"]]) {
@@ -98,6 +105,13 @@ async function pagePreparer() {
   const form = $("#pb-form");
   Object.assign(form, { _type: type, _bon: bon });
   form._perimes = p.get("perimes") === "oui";
+  // Destinataire changé : le stock de chaque ligne, la dotation et les propositions se relisent.
+  const relireDestinataire = async () => {
+    await suivreDestinataire(form);
+    for (const tr of $$("tbody tr", form)) if (tr._p) await chargerStockBon(form, tr);
+    majBon(form);
+    dessinerPropositions(form);
+  };
   const deChez = () => ({ _lieu: l.id, ...(form.elements.fournisseur_id.value ? { fournisseur_id: form.elements.fournisseur_id.value } : {}) });
   const contexte = { reception: deChez, commande: () => ({ ...deChez(), _recue: "oui" }), uf: () => ({ actif: "true", _admis_magasin: l.id }), magasin: () => ({ actif: "true" }), fournisseur: () => ({ actif: "true" }),
     etablissement: () => ({ actif: "true", _admis_magasin: form.elements.magasin_destination_id.value }),
@@ -113,10 +127,7 @@ async function pagePreparer() {
         const m = (await api(`/api/e/emplacement/${id}`)).magasin_id;
         remplirCombo("depuis", m, await etiquette("magasin", m), form);
       }
-      await suivreDestinataire(form);
-      for (const tr of $$("tbody tr", form)) if (tr._p) await chargerStockBon(form, tr);
-      majBon(form);
-      dessinerPropositions(form);
+      await relireDestinataire();
     }, { creer: true });
   }
   $("#pb-ajouter").addEventListener("click", () => ajouterLigneBon(form).then((tr) => $(".combo-texte", tr).focus()));
@@ -125,6 +136,7 @@ async function pagePreparer() {
   activerScanBon(form);
   figerDestinataire(form);
   await suivreDestinataire(form);
+  await activerSejour(form, () => l.id, relireDestinataire);
   for (const cible of ["reception", "commande"]) if (type === "retour_fournisseur" && p.get(cible)) { await chargerOrigine(form, cible, p.get(cible)); return; }
   if (copie) {
     for (const x of articlesDuBon(copie.lignes)) {
@@ -523,7 +535,7 @@ async function envoyerBon(form, t, lignes, de, recap, vider) {
   const zone = $("#pb-message"), corps = { type: form._type, lignes };
   if (form._bon) corps.bon_id = form._bon.id;
   for (const [col, cible] of t.champs) { const v = form.elements[col].value; corps[col] = cible && v ? Number(v) : v; }
-  const entete = t.champs.map(([col, cible, lib]) => [lib.replace(" *", ""), cible ? avecCodes(texteCombo(col, form)) : esc(form.elements[col].value.trim())]);
+  const entete = t.champs.map(([col, cible, lib]) => [lib.replace(" *", ""), cible ? avecCodes(texteCombo(col, form)) : esc(form.elements[col].value.trim()) + (col === "sejour" && form._sejour ? ` · <b>${esc(form._sejour.patient)}</b>` : "")]);
   const destruction = form._type === "destruction", aRisque = [...new Set(recap.map((x) => x.risque).filter(Boolean))];
   if (!(await recapituler({ titre: `${t.titre} : à relire avant d'enregistrer`, entete, lignes: recap, danger: destruction,
     notes: [...(aRisque.length ? [`⚠ Médicament${aRisque.length > 1 ? "s" : ""} à risque : vérifiez produit, dosage et quantité de ${esc(aRisque.join(", "))}.`] : []), destruction ? "Le stock est retiré définitivement." : "Le stock change à l'enregistrement ; le bon ne se modifie plus."],
@@ -539,7 +551,7 @@ async function envoyerBon(form, t, lignes, de, recap, vider) {
       <a class="bouton petit" href="#imprimer_bon/${esc(bon)}">Imprimer</a>
       <a class="bouton petit" href="#preparer?type=${form._type}&amp;copie=${esc(bon)}" title="Nouveau bon avec le même destinataire, les mêmes articles et quantités">Refaire ce bon</a></div></div>`;
     // Bon suivant : le séjour et le prescripteur ne se reportent pas d'un patient à l'autre.
-    for (const c of ["sejour", "prescripteur", "etat_administration"]) if (form.elements[c]) form.elements[c].value = "";
+    for (const c of ["sejour", "prescripteur", "etat_administration"]) if (form.elements[c]) { form.elements[c].value = ""; form.elements[c].dispatchEvent(new Event("change", { bubbles: true })); }
     await vider();
   } catch (err) {
     const n = Number((/^Ligne (\d+)/.exec(err.message) || [])[1]);

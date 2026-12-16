@@ -119,6 +119,8 @@ const TRAC: &[(&str, &str)] =
     &[("obligatoire", "Obligatoire"), ("facultatif", "Facultatif"), ("sans_objet", "Sans objet")];
 /// Niveaux de conditionnement (GS1 : unité consommateur, colis, palette).
 const NIVEAUX: &[(&str, &str)] = &[("1", "Niveau 1"), ("2", "Niveau 2"), ("3", "Niveau 3")];
+/// Statut d'une identité : table HL7 0445 de l'extension française d'IHE PAM.
+const IDENTITES: &[(&str, &str)] = &[("VALI", "Validée"), ("PROV", "Provisoire"), ("VIDE", "Non encore qualifiée"), ("DOUB", "Doublon ou esclave"), ("DESA", "Désactivée"), ("DPOT", "Doublon potentiel"), ("DOUA", "Doublon avéré"), ("COLP", "Collision potentielle"), ("COLV", "Collision validée"), ("FILI", "Filiation"), ("CACH", "Cachée"), ("ANOM", "Anonyme"), ("IDVER", "Vérifiée par le patient"), ("RECD", "Reçue d'un autre domaine"), ("IDRA", "Rapprochée dans un autre domaine"), ("USUR", "Usurpation"), ("HOMD", "Homonyme détecté"), ("HOMA", "Homonyme avéré"), ("INVA", "Invalidée")];
 const OUI_NON: &[(&str, &str)] = &[("true", "Oui"), ("false", "Non")];
 const ACTIVITES: &[(&str, &str)] =
     &[("MCO", "MCO"), ("SMR", "SMR"), ("HAD", "HAD"), ("PSY", "Psychiatrie"), ("autre", "Autre")];
@@ -687,6 +689,112 @@ pub static ENTITES: &[Entite] = &[
         ],
     },
     Entite {
+        nom: "sejour",
+        table: "sejour",
+        libelle: "Séjour",
+        pluriel: "Séjours",
+        groupe: "Stock",
+        etiquette: "t.numero || ' – ' || (select nom_patient(p) from patient p where p.id = t.patient_id)",
+        champs: &[
+            c("etablissement_id", "Établissement", Ref("etablissement")).l().p(1),
+            c("numero", "N° de séjour", Texte).l().aide("Celui qui se note sur les sorties."),
+            c("patient_id", "Patient", Ref("patient")).l(),
+            c("statut", "Statut", Choix(&[("en_cours", "En cours"), ("prevu", "Prévu"), ("sorti", "Sorti"), ("annule", "Annulé")])).l().badge("*"),
+            c("classe", "Venue", Choix(&[("I", "Hospitalisé"), ("E", "Urgences"), ("O", "Externe"), ("R", "Séances")])).l(),
+            c("uf_id", "UF", Ref("uf")).l().aide("Unité où il est, d'après ses derniers mouvements et la correspondance des UF de la connexion."),
+            c("chambre", "Chambre", Texte).l(),
+            c("lit", "Lit", Texte).l(),
+            c("entree_le", "Entré le", Horodatage).l(),
+            c("sortie_le", "Sorti le", Horodatage).l(),
+            c("nda", "N° de dossier administratif", Texte),
+            c("venue", "N° de venue", Texte),
+            c("connexion_id", "Reçu de", Ref("connexion")),
+            c("maj_le", "Dernier message", Horodatage),
+        ],
+    },
+    Entite {
+        nom: "sejour_mouvement",
+        table: "sejour_mouvement",
+        libelle: "Mouvement de séjour",
+        pluriel: "Mouvements du séjour",
+        groupe: "Stock",
+        etiquette: "to_char(t.le, 'DD/MM/YYYY HH24:MI') || ' – ' || t.evenement",
+        champs: &[
+            c("sejour_id", "Séjour", Ref("sejour")).l().p(1),
+            c("le", "Date", Horodatage).l(),
+            c("evenement", "Mouvement", Choix(&[("A01", "Entrée"), ("A02", "Mutation"), ("A03", "Sortie"), ("A04", "Venue externe ou urgences"), ("A05", "Préadmission"),
+                ("A06", "Externe devenu hospitalisé"), ("A07", "Hospitalisé devenu externe"), ("A14", "Entrée prévue"), ("A15", "Mutation prévue"), ("A16", "Sortie prévue"),
+                ("A21", "Absence provisoire"), ("A22", "Retour d'absence"), ("A54", "Changement de médecin"), ("Z99", "Modification")])).l(),
+            c("uf_hebergement", "UF d'hébergement", Texte).l().aide("Codes du dossier patient."),
+            c("uf_medicale", "UF médicale", Texte).l(),
+            c("uf_soins", "UF de soins", Texte).l(),
+            c("chambre", "Chambre", Texte).l(),
+            c("lit", "Lit", Texte).l(),
+            c("annule", "Annulé", Booleen).l().badge("Annulé"),
+            c("identifiant", "Identifiant", Texte),
+        ],
+    },
+    Entite {
+        nom: "patient",
+        table: "patient",
+        libelle: "Patient",
+        pluriel: "Patients",
+        groupe: "Stock",
+        etiquette: "nom_patient(t) || coalesce(' – ' || to_char(t.naissance, 'DD/MM/YYYY'), '') || ' – IPP ' || t.ipp",
+        champs: &[
+            c("ipp", "IPP", Texte).l(),
+            c("nom_naissance", "Nom de naissance", Texte).l(),
+            c("nom_utilise", "Nom utilisé", Texte).l(),
+            c("prenom", "Prénom", Texte).l(),
+            c("naissance", "Né(e) le", Date).l(),
+            c("sexe", "Sexe", Choix(&[("F", "Féminin"), ("M", "Masculin"), ("O", "Autre"), ("U", "Inconnu")])).l(),
+            c("statut_identite", "Identité", Choix(IDENTITES)).l().badge("*"),
+            c("fusionne_dans_id", "Fusionné avec", Ref("patient")).l().aide("Ses séjours sont passés à ce patient."),
+            c("connexion_id", "Reçu de", Ref("connexion")).l(),
+            c("maj_le", "Dernier message", Horodatage),
+        ],
+    },
+    Entite {
+        nom: "connexion",
+        table: "connexion",
+        libelle: "Connexion",
+        pluriel: "Connexions",
+        groupe: "Paramètres",
+        etiquette: "t.code || ' – ' || t.libelle",
+        champs: &[
+            c("etablissement_id", "Établissement", Ref("etablissement")).req().l().p(1).aide("Celui des séjours dont l'UF n'est pas encore connue. Un même émetteur peut servir plusieurs établissements : chaque séjour suit son UF."),
+            c("code", "Code", Texte).l().aide(CODE_AUTO),
+            c("libelle", "Libellé", Texte).req().l().aide("Le logiciel relié : dossier patient, gestion administrative, EAI."),
+            c("actif", "Active", Booleen).l().aide("Inactive : ses messages sont refusés, l'API FHIR ne répond pas, rien n'est envoyé."),
+            c("application", "Application émettrice (MSH-3)", Texte).req().l().s("Messages reçus (HL7 v2.5, IHE PAM)").aide("Telle qu'elle s'écrit dans les messages : c'est ainsi que l'émetteur est reconnu."),
+            c("site", "Établissement émetteur (MSH-4)", Texte).l().s("Messages reçus (HL7 v2.5, IHE PAM)").aide("Vide : n'importe lequel."),
+            c("numero_sejour", "N° de séjour retenu", Choix(&[("nda", "Dossier administratif (PID-18)"), ("venue", "Venue (PV1-19)")])).req().s("Messages reçus (HL7 v2.5, IHE PAM)").aide("Celui qui se note sur les sorties et part dans les fichiers de facturation. Ne change plus une fois des séjours reçus."),
+            c("uf_retenue", "Unité retenue", Choix(&[("hebergement", "Hébergement"), ("medicale", "Responsabilité médicale"), ("soins", "Responsabilité de soins")])).req().s("Messages reçus (HL7 v2.5, IHE PAM)").aide("Celle que la sortie propose d'office. Absente du message, une autre la remplace."),
+            c("autorite_ipp", "Autorité de l'IPP", Texte).s("Messages reçus (HL7 v2.5, IHE PAM)").aide("Seulement si les messages portent plusieurs IPP : code ou n° de l'autorité d'affectation à retenir (PID-3)."),
+            c("acquittement", "Message en erreur", Choix(&[("traitement", "Signalé à l'émetteur (AE)"), ("reception", "Accepté, à rejouer ici (AA)")])).req().s("Messages reçus (HL7 v2.5, IHE PAM)").aide("Accepté : si l'émetteur se bloque ou renvoie sans fin un message refusé."),
+            c("envoi_adresse", "Adresse du serveur", Texte).s("Envoi à la facturation (HL7 DFT^P03)").aide("Vide : rien ne s'envoie. Les délivrances en sus s'envoient depuis « FICHCOMP et lignes de facture »."),
+            c("envoi_port", "Port", Entier).s("Envoi à la facturation (HL7 DFT^P03)"),
+            c("envoi_application", "Application destinataire (MSH-5)", Texte).s("Envoi à la facturation (HL7 DFT^P03)"),
+            c("envoi_site", "Établissement destinataire (MSH-6)", Texte).s("Envoi à la facturation (HL7 DFT^P03)"),
+            c("systeme_ipp", "Espace de noms des IPP", Texte).s("API FHIR").aide("URI donnée aux IPP dans les réponses (ex. : urn:oid:… de l'établissement)."),
+            c("systeme_sejour", "Espace de noms des séjours", Texte).s("API FHIR").aide("URI donnée aux n° de séjour dans les réponses."),
+        ],
+    },
+    Entite {
+        nom: "uf_externe",
+        table: "uf_externe",
+        libelle: "UF du dossier patient",
+        pluriel: "Correspondance des UF",
+        groupe: "Paramètres",
+        etiquette: "(select c.code from connexion c where c.id = t.connexion_id) || ' / ' || t.code_externe || coalesce(' – ' || t.libelle_externe, '')",
+        champs: &[
+            c("connexion_id", "Connexion", Ref("connexion")).req().l().p(1),
+            c("code_externe", "Code de l'UF là-bas", Texte).req().l(),
+            c("libelle_externe", "Libellé là-bas", Texte).l(),
+            c("uf_id", "UF d'ici", Ref("uf")).l().aide("Les séjours qui utilisent ce code se mettent à jour aussitôt."),
+        ],
+    },
+    Entite {
         nom: "article_magasin",
         table: "article_magasin",
         libelle: "Seuil de stock",
@@ -948,7 +1056,7 @@ pub static ENTITES: &[Entite] = &[
                     || coalesce(' / ' || (select e.code from etablissement e where e.id = t.etablissement_id), '') \
                     || ' : ' || t.prefixe || lpad(t.prochain::text, t.longueur, '0')",
         champs: &[
-            c("entite", "Fichier", Choix(&[("article", "Articles"), ("fournisseur", "Fournisseurs"), ("commande", "Commandes"), ("reception", "Réceptions"), ("bon", "Bons"), ("mouvement", "Mouvements"), ("famille", "Familles"), ("etablissement", "Établissements"), ("entite_juridique", "Entités juridiques"), ("pui", "PUI"), ("referentiel", "Référentiels"), ("pole", "Pôles"), ("service", "Services"), ("uf", "UF"), ("magasin", "Magasins"), ("emplacement", "Emplacements"), ("source_externe", "Sources externes"), ("nature", "Types de produits"), ("role_magasin", "Rôles des magasins"), ("type_emplacement", "Types d'emplacement"), ("statut_article", "Statuts des articles")])).req().l(),
+            c("entite", "Fichier", Choix(&[("article", "Articles"), ("fournisseur", "Fournisseurs"), ("commande", "Commandes"), ("reception", "Réceptions"), ("bon", "Bons"), ("mouvement", "Mouvements"), ("famille", "Familles"), ("etablissement", "Établissements"), ("entite_juridique", "Entités juridiques"), ("pui", "PUI"), ("referentiel", "Référentiels"), ("pole", "Pôles"), ("service", "Services"), ("uf", "UF"), ("magasin", "Magasins"), ("emplacement", "Emplacements"), ("source_externe", "Sources externes"), ("nature", "Types de produits"), ("role_magasin", "Rôles des magasins"), ("type_emplacement", "Types d'emplacement"), ("statut_article", "Statuts des articles"), ("connexion", "Connexions")])).req().l(),
             c("variante", "Variante", Texte).l().aide("Nature (articles) ou type (magasins, fournisseurs…) concerné ; vide : toutes les fiches du fichier."),
             c("prefixe", "Préfixe", Texte).l(),
             c("longueur", "Nombre de chiffres", Entier).req().l(),
@@ -963,7 +1071,7 @@ pub static ENTITES: &[Entite] = &[
 /// par la base) ou « ajout » (mouvements : on en saisit, on ne les modifie ni ne les supprime).
 pub fn mode(nom: &str) -> &'static str {
     match nom {
-        "stock" | "valorisation" | "lot" | "reception" | "bon" => "lecture",
+        "stock" | "valorisation" | "lot" | "reception" | "bon" | "patient" | "sejour" | "sejour_mouvement" => "lecture",
         "mouvement" => "ajout",
         _ => "normal",
     }

@@ -143,11 +143,11 @@ async function dessinerReception(r) {
 async function dessinerBon(b) {
   marquerMenu("bon", BONS[b.type][0]);
   const zone = $("#bloc-bon");
-  const [lignes, fil] = await Promise.all([api(`/api/e/mouvement?bon_id=${b.id}&limit=1000`), b.type === "retour_fournisseur" ? filDocuments("bon", b.id) : ""]);
+  const [lignes, fil, patient] = await Promise.all([api(`/api/e/mouvement?bon_id=${b.id}&limit=1000`), b.type === "retour_fournisseur" ? filDocuments("bon", b.id) : "", patientDuBon(b)]);
   if (!zone || !zone.isConnected) return;
   const duJour = new Date(b.le).toDateString() === new Date().toDateString();
   const valeur = lignes.reduce((n, m) => n + (m.type === "inventaire_moins" ? -1 : 1) * m.quantite * (m.valeur_unitaire || 0), 0);
-  zone.innerHTML = `<div class="prix-connus-tete cd-tete"><strong>${pluriel(lignes.length, "ligne")} · ${euros(valeur)} HT</strong><span class="espace"></span>
+  zone.innerHTML = `<div class="prix-connus-tete cd-tete"><strong>${pluriel(lignes.length, "ligne")} · ${euros(valeur)} HT</strong>${patient ? `<span>Patient : ${patient}</span>` : ""}<span class="espace"></span>
       ${duJour ? `<a class="bouton" href="#preparer?type=${b.type}&amp;bon=${b.code}">＋ Ajouter des lignes</a>` : ""}
       <a class="bouton" href="#imprimer_bon/${b.code}" title="Bon à joindre à la marchandise et à faire signer">Imprimer</a>
       <a class="bouton" href="#preparer?type=${b.type}&amp;copie=${b.code}" title="Nouveau bon avec le même destinataire, les mêmes articles et quantités, à modifier avant d'enregistrer">Refaire ce bon</a></div>
@@ -198,7 +198,8 @@ async function bonImprimeHtml(b, lignes) {
         : b.type === "deplacement" ? avecCodes([...new Set(lignes.map((m) => rayons.get(m.emplacement_destination_id)).filter(Boolean))].join(", ")) : "";
   const prescripteurs = [...new Set(lignes.map((m) => m.prescripteur).filter(Boolean))], motifs = [...new Set(lignes.map((m) => m.motif).filter(Boolean))];
   const etats = [...new Set(lignes.map((m) => m.etat_administration).filter(Boolean))];
-  const details = [b.sejour && `Séjour ou IPP : <b>${esc(b.sejour)}</b>`, prescripteurs.length && `Prescripteur : <b>${esc(prescripteurs.join(", "))}</b>`,
+  const patient = await patientDuBon(b);
+  const details = [b.sejour && `Séjour ou IPP : <b>${esc(b.sejour)}</b>`, patient && `Patient : ${patient}`, prescripteurs.length && `Prescripteur : <b>${esc(prescripteurs.join(", "))}</b>`,
     etats.length && `Renouvellement de dotation, état d'administration : <b>${esc(etats.join(", "))}</b>`,
     motifs.length && `Motif : ${esc(motifs.join(" ; "))}`, lignes.some((m) => m.cession) && "Cession entre établissements, au PUMP de celui qui cède"].filter(Boolean);
   const montants = b.type === "retour_fournisseur" || lignes.some((m) => m.cession);

@@ -71,6 +71,7 @@ référentiels officiels dans [README.md](README.md).
 | `src/evolution.rs` | Évolution du stock (quantités et valeur au PUMP de chaque date) et du PUMP (`mouvement.pump_apres`), déduite des mouvements |
 | `src/indications.rs` | Médicaments en sus : indications possibles d'une sortie, code complété après coup, délivrances en sus d'une période |
 | `src/fichcomp.rs` | FICHCOMP des médicaments (formats tenus dans `fichcomp_format`) et lignes pour la facture du séjour ; n° de facture d'un séjour (`facture_sejour`) |
+| `src/hl7.rs` | Échanges HL7 v2.5 (IHE PAM France) : écoute MLLP et HTTP, acquittements, journal et rejeu, envois en attente ; séjours proposés à la saisie (règles des identités et des mouvements en base, `010_patients.sql`) |
 | `src/rapports.rs` | Rappel de lot, cessions, vue du stock |
 | `src/officiel.rs` | Référentiels officiels (ATC, LPP, UCD, CIP, génériques, composition, EUDAMED ; import par paquets, mis à jour par différence), recherche, équivalents BDPM, vue unifiée des codes, sociétés |
 | `src/collecte.rs` | Mises à jour des référentiels : travail du collecteur, versions en attente (`_attente_ref_…`), effets sur nos produits (`comparaison`), appliquer ou écarter |
@@ -97,6 +98,8 @@ référentiels officiels dans [README.md](README.md).
 | `web/compter.js` | Retours de service et inventaires : lots attendus, quantité rendue ou comptée |
 | `web/ensus.js` | Choix de l'indication d'une sortie en sus, page « Produits en sus délivrés » (`#en_sus`) |
 | `web/fichcomp.js` | FICHCOMP et lignes de facture (`#fichcomp`) : fichiers d'un établissement et d'une période, délivrances hors des fichiers |
+| `web/sejours.js` | Choix du séjour d'une sortie ou d'un retour, identité affichée, délivrances sur la fiche d'un séjour |
+| `web/echanges.js` | Échanges avec le dossier patient (`#echanges`) : connexions, UF à faire correspondre, messages, rejeu |
 | `web/dupliquer.js` | Dupliquer : toute fiche (`#fichier/nouveau?copie=ID`, fiches liées au choix), commande (`#achats?copie=`), réception (`#receptionner?copie=`), bon (`#preparer?type=…&copie=`, `&ligne=ID`) |
 | `outils/groupe_test.py` | Groupe de cliniques de test (un seul), chargé par l'API, puis un an d'historique |
 | `outils/produits_reels.py` | Produits réels tirés des référentiels importés, pour le générateur |
@@ -138,7 +141,7 @@ référentiels officiels dans [README.md](README.md).
   - Approvisionnement : réceptions (tête de chaîne, réception directe possible, hybride selon l'article),
     retours fournisseur, transferts, cessions entre sites.
   - Distribution : sorties vers une UF, retours de service.
-  - Séjour ou IPP saisi à la main (pas d'autre donnée de santé ; pas d'HDS pour l'instant).
+  - Séjour ou IPP saisi à la main, ou choisi parmi les séjours reçus du dossier patient si l'établissement est relié.
 - **Commandes** : une commande ne touche pas au stock ; chaque réception se lie à sa ligne (`commande_ligne_id`), le
   reçu et le reste en sont déduits. Lignes figées à la validation ; un reliquat se solde, il ne s'efface pas.
   Stupéfiants commandés avec le reste par défaut, en section à part sur le bon (réglage `commande_stupefiants_a_part`
@@ -150,6 +153,9 @@ référentiels officiels dans [README.md](README.md).
   article-magasin, fournisseur (`couverture_jours`), réglage `reappro_couverture_jours`. Fournisseur retenu d'office : le premier
   dont le produit n'est ni en rupture ni arrêté (`disponibilite_bdpm`, `disponibilite_article`). Pas d'achat groupé : les
   commandes passées ensemble s'impriment ensemble.
+- **Dossier patient** (`connexion`, `patient`, `sejour`, `sejour_mouvement`) : reçu par messages, jamais saisi ni modifié à l'écran. Une connexion naît inactive ; un établissement
+  sans connexion active garde la saisie libre. L'état d'un séjour se recalcule de ses mouvements (`recalculer_sejour`), quel que soit leur ordre d'arrivée. Réglage `sejour_connu` : signaler (défaut), obligatoire, non.
+  Jamais d'identité de patient dans l'adresse d'une page, ni gardée par le navigateur.
 - **Retours fournisseur** : une réception ou une commande entière se renvoie d'un coup ; chaque ligne désigne la ligne reçue (`retour_de_id`).
   Liée aussi à la ligne de commande, elle attend un remplacement. Le fournisseur n'est jamais mémorisé d'une réception à l'autre.
 - **Tarifs** : un prix saisi en commande ou en réception ne change jamais le tarif. Le tarif se change dans « Tarifs des fournisseurs »
@@ -260,6 +266,6 @@ référentiels officiels dans [README.md](README.md).
 ## Hors périmètre pour l'instant
 
 Prescription, validation pharmaceutique, FMD, préparations magistrales, factures fournisseurs,
-authentification (le journal note « poste local »). Prévus plus tard : LDAP, exports Sage X3 / Sage 100,
+authentification (le journal note « poste local » ; indispensable avant de recevoir de vrais patients). Prévus plus tard : LDAP, exports Sage X3 / Sage 100,
 FICHCOMP des DMI (type 02), interfaces avec les centrales (Helpévia, CACIP, Exhausmed : pas de contact pour l'instant,
 on prévoit API ou fichiers à plat).

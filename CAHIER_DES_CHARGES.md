@@ -177,11 +177,23 @@ Médicaments : en place (page « FICHCOMP et lignes de facture », cas SUS03). L
 4. Psychiatrie privée : marquer une sortie « maladie intercurrente ».
 5. Centre de référence ou de compétence (maladies rares) : le champ du FICHCOMP reste vide.
 6. Une UCD par unité de stock est supposée : un article géré en mg ou en mL est écarté, à convertir.
-7. N° de séjour et IPP partagent le même champ de la sortie : les distinguer, ou recevoir les séjours du dossier patient.
+7. N° de séjour et IPP partagent le même champ de la sortie ; dans un établissement relié au dossier patient, le séjour se choisit dans la liste.
 8. Reprise automatique des lignes par le logiciel de facturation (HM) : format d'échange à obtenir.
 9. Accès dérogatoires : passer au référentiel RISAD de l'ANS quand l'ATIH arrêtera le sien (mai 2027).
 
-**Échanges avec le dossier patient** (identité, mouvements, prescriptions, administrations : HL7 v2, HPRIM, FHIR, CDA) : lot à part, non commencé. Il donnerait le séjour, l'UF et la date réelle d'administration au lieu de les saisir.
+### Échanges avec le dossier patient
+
+**En place** : réception des identités et des mouvements (HL7 v2.5, profil IHE PAM, extension française 2.10), cas DPI01 à DPI04.
+
+- Une **connexion** par établissement et par logiciel émetteur, inactive à la création. Sans connexion, la saisie du séjour reste libre ; avec, elle l'est aussi, sauf si le réglage « séjour connu » l'interdit.
+- Messages reçus en MLLP (port 2575) ou en HTTP, acquittés une fois traités. Chacun est gardé 30 jours (réglage), avec son résultat ; une erreur se rejoue une fois la cause corrigée.
+- Identités (création, modification, fusion, changement d'IPP, réattribution d'un dossier) et mouvements (préadmission, entrée, mutation, absence, sortie, insertion, correction, annulation), même reçus dans le désordre.
+- Les codes d'UF de l'émetteur se font correspondre aux UF d'ici ; les séjours déjà reçus suivent.
+- À la sortie et au retour de service : séjour retrouvé par son n°, l'IPP, le nom ou la date de naissance ; l'UF se remplit, l'identité s'affiche. Une UF différente, un séjour terminé ou inconnu se signalent.
+
+**Avant de recevoir de vrais patients** : authentification et droits d'accès, liaison MLLP sur un réseau protégé (elle n'est pas chiffrée), essai avec le logiciel réel du client.
+
+**Non commencés** : prescriptions et dispensations avec le logiciel de prescription (PN13), administrations, documents CDA.
 
 Hors de ce lot : rétrocession (facture à l'Assurance maladie ; RSF-ACE H en public) et prestations entre établissements (facture à l'établissement qui héberge le patient).
 

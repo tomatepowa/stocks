@@ -9,7 +9,8 @@ THEME = "Bons"
 A_VOIR = ["« Imprimer » sur la fiche d'un bon (et juste après son enregistrement) : bon de délivrance à joindre et à faire signer"]
 
 FRONT = [("app.js", "nf"), ("app.js", "enUnites"), ("bons.js", "BONS_IMPRIMES"), ("bons.js", "risquesDuService"), ("bons.js", "motifRisque"),
-         ("bons.js", "bonImprimeHtml"), ("achats.js", "nombreEnLettres")]
+         ("bons.js", "bonImprimeHtml"), ("achats.js", "nombreEnLettres"),
+         ("sejours.js", "chercherSejours"), ("sejours.js", "patientDuBon")]
 PRELUDE = """
 const esc = (s) => String(s ?? ""), codeHtml = (c) => `[${c}]`, avecCodes = (s) => s, dateFr = (d) => (d ? d.split("-").reverse().join("/") : "");
 const euros = (n) => `${Number(n).toFixed(2)} €`, pluriel = (n, m) => `${n} ${m}`, etiquette = async () => "", accorder = (n, u) => u;

@@ -22,15 +22,21 @@ def relire(entite, fiche):
 PEREMPTION = "2029-06-30"
 
 
-def sql(requete):
-    """Valeur rendue par une requête lue directement dans la base (conteneur `db`), pour ce que l'API n'expose pas."""
+def psql(requete):
+    """Requête passée directement à la base (conteneur `db`) : code de retour, sortie et erreurs de psql."""
     import os
     import pathlib
     import subprocess
     # STOCKS_DB : autre base du conteneur stocks-db-1 (serveur d'essai lancé à côté, sur une base à lui).
-    psql = ["docker", "exec", "-i", "stocks-db-1"] if os.environ.get("STOCKS_DB") else ["docker", "compose", "exec", "-T", "db"]
-    r = subprocess.run([*psql, "psql", "-U", "stocks", "-d", os.environ.get("STOCKS_DB", "stocks"), "-At", "-v", "ON_ERROR_STOP=1",
-                        "-c", requete], cwd=pathlib.Path(__file__).resolve().parents[2], capture_output=True, check=True)
+    ici = ["docker", "exec", "-i", "stocks-db-1"] if os.environ.get("STOCKS_DB") else ["docker", "compose", "exec", "-T", "db"]
+    return subprocess.run([*ici, "psql", "-U", "stocks", "-d", os.environ.get("STOCKS_DB", "stocks"), "-At", "-v", "ON_ERROR_STOP=1",
+                           "-c", requete], cwd=pathlib.Path(__file__).resolve().parents[2], capture_output=True)
+
+
+def sql(requete):
+    """Valeur rendue par une requête, pour ce que l'API n'expose pas."""
+    r = psql(requete)
+    r.check_returncode()
     return r.stdout.decode("utf-8").strip()
 
 

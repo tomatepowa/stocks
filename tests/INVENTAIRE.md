@@ -192,6 +192,13 @@ Chaque cas porte son code dans tout ce qu'il crée.
   - enregistrements à la position près ; prix d'achat TTC du lot délivré ; retours déduits ;
   - il manque l'indication, le séjour ou le n° de facture : la délivrance reste hors du fichier, avec son motif.
 
+## Dossier patient : DPI
+
+- ✅ DPI01 Parcours d'un séjour reçu en HL7 (IHE PAM France) : préadmission, entrée, mutation annulée, mutation insérée après coup, sortie ; l'UF se retrouve par le code de l'UF ou sa correspondance.
+- ✅ DPI02 Identités : fusion (les séjours suivent), IPP corrigé, dossier réattribué, message en erreur rejoué.
+- ✅ DPI03 Messages : émetteur inconnu ou connexion inactive refusés, accents en ISO 8859-15, liaison MLLP, émetteur sans segment ZBE, annulation reçue avant son mouvement.
+- ✅ DPI04 Sortie au bon séjour : retrouvé par le nom, avec son UF ; séjour inconnu signalé, ou refusé si le réglage l'exige ; saisie libre dans un établissement non relié ; patient nommé sur le bon imprimé.
+
 ## Dotations de service : DOT
 
 - ✅ DOT01 Dotation d'un service dont le stock n'est pas suivi :

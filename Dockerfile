@@ -19,4 +19,4 @@ WORKDIR /app
 COPY --from=build /usr/local/bin/stocks /usr/local/bin/
 COPY web web
 ENV DATABASE_URL="host=db user=stocks password=stocks_dev dbname=stocks"
-CMD ["stocks", "--hote", "0.0.0.0", "--web", "/app/web"]
+CMD ["stocks", "--hote", "0.0.0.0", "--web", "/app/web", "--port-hl7", "2575"]

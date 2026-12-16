@@ -67,6 +67,7 @@ impl From<tokio_postgres::Error> for Erreur {
                 "commande_ligne_nombre_check" => "Quantité commandée : un nombre supérieur à zéro".to_string(),
                 "mouvement_indication_forme" => "Code d'indication : I, S, N, C, R ou D suivi de 6 caractères (ex. I000034)".to_string(),
                 "facture_sejour_forme" => "N° de facture : 9 chiffres au plus, différent de zéro".to_string(),
+                "connexion_envoi_complet" => "Envoi à la facturation : l'adresse et le port vont ensemble".to_string(),
                 "magasin_source_soi" => "Un magasin ne s'approvisionne pas lui-même".to_string(),
                 "magasin_pui_economat" => "Un magasin d'économat ne dépend pas d'une PUI".to_string(),
                 "magasin_pui_obligatoire" => "Un magasin de PUI doit être rattaché à une PUI".to_string(),
@@ -469,7 +470,7 @@ pub async fn lister(
     // (L'expression de l'étiquette, pas son alias : le tri sert aussi au rang, où l'alias n'existe pas.)
     let tri_t = if e.champ("ordre").is_some() {
         format!("t.ordre, {}", e.etiquette)
-    } else if matches!(e.table, "commande" | "reception" | "bon" | "mouvement") {
+    } else if matches!(e.table, "commande" | "reception" | "bon" | "mouvement" | "sejour") {
         "t.id desc".into() // les plus récentes d'abord
     } else {
         e.etiquette.to_string()

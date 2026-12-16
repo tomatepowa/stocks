@@ -112,6 +112,16 @@ Les autres référentiels sont remplacés en entier ; la carte des référentiel
 `.xls` de l'ATIH sont convertis par LibreOffice s'il est installé. Réutilisation : citer la source
 et la date de mise à jour (BDPM), licence ODbL (données de l'Assurance Maladie).
 
+### Dossier patient (HL7)
+
+Le serveur reçoit les identités et les mouvements du dossier patient (HL7 v2.5, IHE PAM France) en MLLP sur le port 2575, ou par
+`POST /api/hl7`. Réglages › **Connexions** : une fiche par établissement et par logiciel émetteur, avec l'application annoncée dans ses
+messages (MSH-3) ; inactive à la création. Réglages › **Échanges avec le dossier patient** : messages, erreurs à rejouer, codes d'UF à
+faire correspondre.
+
+Le port n'est ouvert que sur la machine elle-même (`127.0.0.1`, variable `PORT_HL7`) : la liaison MLLP n'est ni chiffrée ni
+authentifiée, ne l'ouvrir que sur un réseau protégé ou derrière un tunnel.
+
 ### Identifier un code-barres, sources en ligne
 
 Un code scanné (DataMatrix GS1 avec lot et péremption, HIBC, EAN, CIP, IUD-ID de tout niveau de conditionnement)
