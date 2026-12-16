@@ -232,7 +232,7 @@ Hors de ce lot : rétrocession (facture à l'Assurance maladie ; RSF-ACE H en pu
 - Un serveur installé chez chaque client. Les données restent chez le client.
 - **Pile technique** : API Rust, base PostgreSQL, interface web, le tout dans Docker.
 - **Mises à jour** : nouvelle image, puis migration automatique de la base.
-- **Sauvegardes** : planifiées, avec une procédure de restauration documentée.
+- **Sauvegardes** : planifiées, avec une procédure de restauration documentée. La procédure est dans le README et vérifiée à chaque envoi (cas SQL04) ; la planification reste à faire.
 - Le serveur a besoin d'un accès Internet pour détecter les mises à jour des listes officielles.
 - **Volumétrie cible** (estimation à confirmer chez un client) :
   - environ 15 établissements ;

@@ -23,6 +23,22 @@ Groupe de test complet (base vide, serveur lancé) : `python -I outils/groupe_te
 - **Organisation** : la Clinique des Pins (MCO) et sa PUI ; une PUI centrale pour les cliniques du Nord et du Sud (MCO, dépôt au Sud) ; un SMR et une HAD, chacun avec sa PUI.
 - **Historique** : un an de commandes aux fournisseurs, de réceptions et de sorties vers les UF (`outils/historique_test.sql`) ; les commandes des derniers jours restent attendues. `--sans-historique` pour s'en passer.
 
+### Sauvegarder et restaurer la base
+
+Sauvegarder, serveur en marche :
+
+    docker compose exec db pg_dump -U stocks -Fc -f /tmp/stocks.dump stocks
+    docker compose cp db:/tmp/stocks.dump stocks.dump
+
+Restaurer (la base actuelle est effacée et remplacée) :
+
+    docker compose stop serveur
+    docker compose cp stocks.dump db:/tmp/stocks.dump
+    docker compose exec db pg_restore -U stocks -d postgres --clean --if-exists --create /tmp/stocks.dump
+    docker compose start serveur
+
+Une sauvegarde faite avant la migration 013 se restaure sans la table EUDAMED (`ref_eudamed`).
+
 ## Contenu
 
 - `migrations/` : schéma PostgreSQL. `001_schema.sql` contient le schéma complet ; les évolutions s'ajoutent en `002_…`, `003_…`. Une migration appliquée ne se modifie plus : on en ajoute une nouvelle.

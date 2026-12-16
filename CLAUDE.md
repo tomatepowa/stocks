@@ -129,6 +129,8 @@ référentiels officiels dans [README.md](README.md).
   migrations dans `001_schema.sql` et reconstruire la base (dernière fois le 10 décembre 2026 : 001 à 019 regroupées dans 001 ; les commentaires de colonnes y sont écrits en commentaires SQL, pas en `comment on`). Garder son rangement (tables par
   thème, données de référence, puis chaque fonction suivie de ses triggers) et ses commentaires ; vérifier que le `pg_dump`
   d'une base neuve est le même avant et après, objet par objet. Mettre de côté les tables `ref_*` et les remettre ensuite.
+- Une fonction lue par une colonne calculée, un index ou une contrainte nomme `public.` les fonctions qu'elle appelle : sinon la sauvegarde
+  ne se restaure pas (cas SQL04).
 - Les triggers d'un même moment s'exécutent par ordre alphabétique : nommer en conséquence
   (ex. `a_verrou_lot` avant `appliquer_mouvement`).
 

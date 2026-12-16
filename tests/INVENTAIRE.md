@@ -261,6 +261,7 @@ Testées directement en SQL, puisque l'API les protège déjà.
 - ✅ SQL01 Le journal d'audit ne se modifie ni ne s'efface.
 - ✅ SQL02 Stock, lots et valorisation : écrits seulement par les mouvements, même en SQL direct.
 - ✅ SQL03 Mouvements, réceptions et bons ne se modifient pas.
+- ✅ SQL04 Une sauvegarde (`pg_dump`) se restaure sans erreur, chaque table à l'identique.
 
 ## Écrans
 
