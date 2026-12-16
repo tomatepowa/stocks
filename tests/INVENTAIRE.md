@@ -185,8 +185,12 @@ Chaque cas porte son code dans tout ce qu'il crée.
   - le code d'un autre médicament est refusé ; obligatoire ou seulement signalée (réglage) ;
   - oubliée, elle se complète dans « Produits en sus délivrés » : seul ce code change, le journal le garde.
 - ✅ SUS02 Liste en sus propre au SMR (AMBISOME, sorti de celle du MCO) :
-  - en sus pour une UF de SMR, avec ses indications S ; rien à demander en MCO ni en HAD ;
+  - en sus pour une UF de SMR, avec ses indications S ; rien à demander en MCO ; en HAD, coûteux hors liste, sans indication ;
   - l'inscription se lit à la date de la sortie ; la délivrance paraît dans « Produits en sus délivrés ».
+- ✅ SUS03 FICHCOMP et lignes de facture, selon l'activité de l'UF et le secteur de l'établissement :
+  - public : FICHCOMP de la liste en sus et des accès dérogatoires ; privé : lignes pour la facture du séjour (MCO, SMR), FICHCOMP en HAD ;
+  - enregistrements à la position près ; prix d'achat TTC du lot délivré ; retours déduits ;
+  - il manque l'indication, le séjour ou le n° de facture : la délivrance reste hors du fichier, avec son motif.
 
 ## Dotations de service : DOT
 

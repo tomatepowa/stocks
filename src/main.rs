@@ -9,6 +9,7 @@ mod commandes;
 mod crud;
 mod en_ligne;
 mod evolution;
+mod fichcomp;
 mod gs1;
 mod indications;
 mod officiel;
@@ -74,6 +75,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("006_dotation", include_str!("../migrations/006_dotation.sql")),
     ("007_statut_article", include_str!("../migrations/007_statut_article.sql")),
     ("008_en_sus_smr", include_str!("../migrations/008_en_sus_smr.sql")),
+    ("009_fichcomp", include_str!("../migrations/009_fichcomp.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {
@@ -136,6 +138,8 @@ async fn main() -> Result<()> {
         .route("/api/indications", get(indications::possibles))
         .route("/api/mouvement/{id}/indication", put(indications::noter))
         .route("/api/en_sus", get(indications::delivres))
+        .route("/api/fichcomp", get(fichcomp::produire))
+        .route("/api/fichcomp/facture", put(fichcomp::noter_facture))
         .route("/api/tarifs", get(tarifs::lister).post(tarifs::appliquer))
         .route("/api/achats", get(commandes::a_commander))
         .route("/api/commandes", post(commandes::creer))

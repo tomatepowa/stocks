@@ -72,6 +72,8 @@ TABLES = {
                 f"select * from ref_ucd where ucd7 in (select ucd7 from ref_cip where cis in ({SPECIALITES}) or cip13 in ({liste(cips)}))"),
     "ref_indication": ("Indications des médicaments en sus (ATIH, ministère de la santé)",
                        f"select * from ref_indication where ucd7 = '*' or ucd7 in (select ucd7 from ref_cip where cis in ({SPECIALITES}) or cip13 in ({liste(cips)}))"),
+    "ref_acces_derogatoire": ("Accès précoces et compassionnels (ATIH)", f"select * from ref_acces_derogatoire where ucd7 in (select ucd7 from ref_cip where cis in ({SPECIALITES}) or cip13 in ({liste(cips)}))"),
+    "ref_couteux_had": ("Médicaments coûteux de la HAD (ATIH)", f"select * from ref_couteux_had where ucd7 in (select ucd7 from ref_cip where cis in ({SPECIALITES}) or cip13 in ({liste(cips)}))"),
     "ref_generique": ("Répertoire des génériques (BDPM de l'ANSM)",
                       f"select * from ref_generique where groupe in (select groupe from ref_generique where cis in ({SPECIALITES}))"),
     "ref_composition": ("Composition des spécialités (BDPM de l'ANSM)",

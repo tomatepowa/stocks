@@ -36,6 +36,7 @@ MOIS = ["janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout",
 # Fichiers qui entrent dans un référentiel : un de chaque sorte, l'ancienne version est effacée.
 SORTES = ["ref_cip_*.xlsx", "ref_ucd_*.xlsx", "ucd-dbf-*.zip", "lpp-dbf-*.zip", "arborescencecodelpp.xlsx",
           "REFERENTIEL_UCD_INDICATION_LES_COMPLET_RTU_*.csv", "Referentiel LES SMR *.xlsx",
+          "lst_ref_fichcomp_aap_aac_medatu_*.csv", "fichcomp_had_*.xlsx",
           "Historique liste UCD en sus*.xls*", "Historique liste LPP en sus*.xls*",
           "NB_*_atc1.CSV.gz", "NB_*_atc2.CSV.gz", "NB_*_atc3.CSV.gz", "NB_*_atc4.CSV.gz", "NB_*_atc5.CSV.gz"]
 
@@ -186,6 +187,42 @@ def indications_smr(dossier):
     telecharger(dossier, url, f"Referentiel LES SMR {mois:02d}{annee}.xlsx", MINISTERE)
 
 
+def acces_derogatoires(dossier):
+    """Accès précoces et compassionnels (ATIH), publiés chaque mois. L'ATIH annonce l'arrêt de ce fichier en mai 2027, au
+    profit de la terminologie RISAD de l'ANS."""
+    texte = lire_page(dossier, ATIH + "medicament-en-aap-aac-et-cpc-ex-atu-et-post-atu", ATIH)
+    trouves = []
+    for url in re.findall(r'href="([^"]+\.csv)"', texte):
+        m = re.match(r"lst_ref_fichcomp_aap_aac_medatu_(\d{2})(\d{4})", urllib.parse.unquote(url).rsplit("/", 1)[-1].lower())
+        if m:
+            trouves.append((m.group(2), m.group(1), urllib.parse.urljoin(ATIH, url.replace("&amp;", "&"))))
+    if not trouves:
+        raise RuntimeError("ATIH : référentiel des accès précoces et compassionnels introuvable sur sa page")
+    annee, mois, url = max(trouves)
+    telecharger(dossier, url, f"lst_ref_fichcomp_aap_aac_medatu_{mois}{annee}.csv", ATIH)
+
+
+def couteux_had(dossier):
+    """Médicaments coûteux de la HAD (ATIH) : une page par année ; tant que la nouvelle n'est pas parue, celle d'avant."""
+    annee, erreur = time.localtime().tm_year, None
+    for a in (annee, annee - 1):
+        try:
+            texte = lire_page(dossier, f"{ATIH}recueillir-les-donnees/guides-et-documentations/specialites-pharmaceutiques-en-had-{a}", ATIH)
+        except RuntimeError as e:
+            erreur = e
+            continue
+        trouves = []
+        for url in re.findall(r'href="([^"]+\.xlsx)"', texte):
+            m = re.match(r"fichcomp_had_(\d{4})_vdef_(\d{2})(\d{2})", url.rsplit("/", 1)[-1].lower())
+            if m:
+                trouves.append((m.group(1), m.group(3), m.group(2), urllib.parse.urljoin(ATIH, url.replace("&amp;", "&"))))
+        if trouves:
+            an, mois, jour, url = max(trouves)
+            telecharger(dossier, url, f"fichcomp_had_{an}_vdef_{jour}{mois}.xlsx", ATIH)
+            return
+    raise RuntimeError(f"ATIH : liste des médicaments coûteux de la HAD introuvable{f' ({erreur})' if erreur else ''}")
+
+
 def bdpm(dossier):
     echecs = lecture.telecharger_bdpm(dossier)
     if echecs:
@@ -205,6 +242,7 @@ SOURCES = {
     "ucd": ([lambda d: data_gouv(d, "codage-nomenclature-medicament-ucd", r"ucd-dbf-(\d+)\.zip"),
              lambda d: liste_en_sus(d, "unites-communes-de-dispensation-prises-en-charge-en-sus", "ucd")], ["ucd"]),
     "indications": ([indications_mco, indications_smr], ["indications"]),
+    "hors_liste": ([acces_derogatoires, couteux_had], ["acces_derogatoires", "couteux_had"]),
     "lpp": ([lambda d: data_gouv(d, "codage-nomenclature-lpp", r"lpp-dbf-(\d+)\.zip"),
              lambda d: data_gouv(d, "arborescence-de-la-lpp", r"arborescencecodelpp\.xlsx"),
              lambda d: liste_en_sus(d, "dispositifs-medicaux-pris-en-charge-en-sus", "lpp")], ["lpp"]),

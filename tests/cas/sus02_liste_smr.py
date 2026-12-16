@@ -50,7 +50,10 @@ def verifier(S, R):
     assert {R["fait"], R["oubli"]} <= set(l) and l[R["fait"]]["ucd7"] == "9218261" and l[R["fait"]]["libelle_indication"], l
     manquantes = delivres("OLI:RES", manquantes="oui")
     assert R["oubli"] in manquantes and R["fait"] not in manquantes
-    assert R["mco"] not in delivres("PIN:RES") and R["had"] not in delivres("GAR:RES")
+    # Rien à déclarer en MCO ; en HAD, il est sur la liste des coûteux hors liste en sus (séjour nécessaire, pas d'indication).
+    assert R["mco"] not in delivres("PIN:RES") and not possibles("PIN:MED")["couteux"]
+    had = delivres("GAR:RES")[R["had"]]
+    assert had["rubrique"] == "couteux" and not had["incomplete"] and possibles("GAR:NORD")["couteux"], had
 
     # Un code qui n'est pas celui du médicament est refusé, à la sortie comme après coup.
     refuse("n'est pas celle de ce médicament", "/bon", {"type": "sortie", "uf_id": S["uf"]["OLI:SMR"]["id"], "sejour": f"{CODE}-E", "lignes": [

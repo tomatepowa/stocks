@@ -368,10 +368,11 @@ async function chargerIndications(form, tr) {
   const uf = form._type === "sortie" && form.elements.uf_id && form.elements.uf_id.value, zone = $(".pb-indication", tr);
   const choisie = uf && $("select", zone) ? $("select", zone).value : "";
   const d = uf ? await api(`/api/indications?article_id=${tr._p.article.id}&uf_id=${uf}`) : null;
-  tr._p.enSus = d && d.demander ? d : null;
-  zone.innerHTML = tr._p.enSus ? `<span class="badge petit attention">en sus</span> ${choixIndication(d, d.indications.some((i) => i.code === choisie) ? choisie : "")}` : "";
+  tr._p.enSus = d && (d.demander || d.couteux) ? d : null;
+  const badge = d && (d.en_sus ? "en sus" : d.couteux ? "coûteux HAD" : ""), garde = d && [...d.indications, ...d.derogatoires].some((i) => i.code === choisie) ? choisie : "";
+  zone.innerHTML = tr._p.enSus ? `${badge ? `<span class="badge petit attention">${badge}</span> ` : ""}${d.demander ? choixIndication(d, garde) : ""}` : "";
 }
-const indicationLigne = (tr) => (tr._p.enSus ? $(".pb-indication select", tr).value : "");
+const indicationLigne = (tr) => ($(".pb-indication select", tr) || { value: "" }).value;
 
 /** Délivrance d'un médicament à risque (liste de la PUI, ou du service servi) : pourquoi il l'est ; vide sinon. */
 const risqueLigne = (form, article) => (["sortie", "transfert"].includes(form._type) ? motifRisque(article, form._risques || new Map()) : "");
@@ -480,9 +481,9 @@ async function enregistrerBon(form) {
   for (const tr of $$("tbody tr", form)) {
     if (!tr._p) continue;
     const { prises, manque } = repartirBon(form, tr), k = $(".pb-unite", tr), coef = contenuUnite(k);
-    if (prises.length && tr._p.enSus && tr._p.enSus.obligatoire && manqueEnSus(form.elements.sejour.value, indicationLigne(tr))) {
+    if (prises.length && tr._p.enSus && tr._p.enSus.obligatoire && manqueEnSus(form.elements.sejour.value, indicationLigne(tr), tr._p.enSus)) {
       tr.scrollIntoView({ block: "center" });
-      return dire(`${tr._p.article.designation} : médicament en sus, ${manqueEnSus(form.elements.sejour.value, indicationLigne(tr))} à indiquer`);
+      return dire(`${tr._p.article.designation} : médicament en sus, ${manqueEnSus(form.elements.sejour.value, indicationLigne(tr), tr._p.enSus)} à indiquer`);
     }
     if (manque > 0) { tr.scrollIntoView({ block: "center" }); return dire(`${tr._p.article.designation} : quantité non couverte par le stock`); }
     for (const { l, q, recue } of tr._p.recues ? partagerRecu(tr._p.recues, prises) : prises) {
@@ -493,7 +494,7 @@ async function enregistrerBon(form) {
         ...(k.value && Number.isInteger(+(q / coef).toFixed(6)) ? { conditionnement_id: Number(k.value), nombre: Math.round(q / coef) } : { quantite: q }) });
       de.push(tr);
       const risque = risqueLigne(form, tr._p.article);
-      const manque = tr._p.enSus && manqueEnSus(form.elements.sejour.value, indicationLigne(tr));
+      const manque = tr._p.enSus && manqueEnSus(form.elements.sejour.value, indicationLigne(tr), tr._p.enSus);
       const depasse = dotationLigne(form, tr._p.article, quantiteBon(tr))[1];
       recap.push({ alerte: [manque && `En sus, ${manque} à indiquer pour la facturation`, esc(depasse)].filter(Boolean).join(" · "), risque: risque && tr._p.article.designation, article: `${codeHtml(tr._p.article.code)} ${esc(tr._p.article.designation)}${risque ? ` <span class="badge petit alerte" title="${esc(risque)}">⚠ À risque</span>` : ""}`, lot: lotRecap(l), lieu: avecCodes(l._l_magasin_id || ""),
         quantite: esc(enUnites(q, tr._p.article.unite_stock)) });

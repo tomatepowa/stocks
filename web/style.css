@@ -1583,3 +1583,7 @@ body.en-tunnel.mode-fiche .cadre { grid-template-columns: minmax(0, 1fr); }
 .mj-historique .tableau { margin-top: 6px; }
 .mj-detail > td { background: var(--fond-page); padding: 6px 12px 10px !important; }
 .mj-detail table { width: 100%; background: var(--fond); }
+
+/* FICHCOMP : aperçu d'un fichier à positions fixes */
+.fc-apercu { max-height: 220px; overflow: auto; margin: 8px 0; padding: 8px 10px; font-size: 11.5px; background: var(--fond-doux); border: 1px solid var(--trait-fort); border-radius: 6px; }
+.fc-facture { width: 110px !important; padding: 3px 8px; }

@@ -70,6 +70,7 @@ référentiels officiels dans [README.md](README.md).
 | `src/registre.rs` | Registre des stupéfiants, déduit des mouvements |
 | `src/evolution.rs` | Évolution du stock (quantités et valeur au PUMP de chaque date) et du PUMP (`mouvement.pump_apres`), déduite des mouvements |
 | `src/indications.rs` | Médicaments en sus : indications possibles d'une sortie, code complété après coup, délivrances en sus d'une période |
+| `src/fichcomp.rs` | FICHCOMP des médicaments (formats tenus dans `fichcomp_format`) et lignes pour la facture du séjour ; n° de facture d'un séjour (`facture_sejour`) |
 | `src/rapports.rs` | Rappel de lot, cessions, vue du stock |
 | `src/officiel.rs` | Référentiels officiels (ATC, LPP, UCD, CIP, génériques, composition, EUDAMED ; import par paquets, mis à jour par différence), recherche, équivalents BDPM, vue unifiée des codes, sociétés |
 | `src/collecte.rs` | Mises à jour des référentiels : travail du collecteur, versions en attente (`_attente_ref_…`), effets sur nos produits (`comparaison`), appliquer ou écarter |
@@ -95,6 +96,7 @@ référentiels officiels dans [README.md](README.md).
 | `web/preparer.js` | Préparation d'un bon de plusieurs articles, lots pris au premier périmé |
 | `web/compter.js` | Retours de service et inventaires : lots attendus, quantité rendue ou comptée |
 | `web/ensus.js` | Choix de l'indication d'une sortie en sus, page « Produits en sus délivrés » (`#en_sus`) |
+| `web/fichcomp.js` | FICHCOMP et lignes de facture (`#fichcomp`) : fichiers d'un établissement et d'une période, délivrances hors des fichiers |
 | `web/dupliquer.js` | Dupliquer : toute fiche (`#fichier/nouveau?copie=ID`, fiches liées au choix), commande (`#achats?copie=`), réception (`#receptionner?copie=`), bon (`#preparer?type=…&copie=`, `&ligne=ID`) |
 | `outils/groupe_test.py` | Groupe de cliniques de test (un seul), chargé par l'API, puis un an d'historique |
 | `outils/produits_reels.py` | Produits réels tirés des référentiels importés, pour le générateur |
@@ -169,6 +171,11 @@ référentiels officiels dans [README.md](README.md).
   des génériques, composition et forme : `equivalence_cis`) se confirment (« À confirmer : », `_confirme`).
 - **Indications (en sus)** : code porté par la sortie (`mouvement.indication`), vérifié contre `ref_indication` selon l'activité de l'UF (MCO et HAD : codes I ; SMR :
   S et I ; le SMR a aussi sa propre liste en sus, `en_sus_smr`, lue à la date de la sortie). C'est la seule colonne d'un mouvement qui se complète ou se corrige (facturation, hors stock et registre), journalisée. Réglage `indication_en_sus`.
+- **FICHCOMP** : `rubrique_en_sus` classe chaque délivrance à sa date (liste, liste du SMR, accès dérogatoire : code choisi à la sortie dans `ref_acces_derogatoire`,
+  préfixes I, N, C, R, D ; coûteux de la HAD : `ref_couteux_had`). Le fichier dépend de l'activité de l'UF et du secteur de l'établissement. En privé, la liste en sus
+  (et tout, en MCO et en SMR) va sur la facture du séjour (RSF H, fait par le logiciel de facturation) : nous donnons les lignes, en CSV. Prix d'achat TTC
+  du lot délivré (réglages `prix_en_sus`, `tva_en_sus`), retours déduits. Une donnée obligatoire manque : la délivrance est écartée et affichée avec son
+  motif, jamais complétée d'office. Formats : classeurs de l'ATIH « Formats PMSI », seuls à faire foi ; un changement d'année = des lignes de `fichcomp_format`.
 - **Dotations** (`dotation`, par UF et article) : pour un service dont le stock n'est pas suivi (une armoire suivie a son stock maxi ; jamais les deux).
   Renouvelées par une sortie (« Plein-vide », « Dotation complète »). Un stupéfiant se renouvelle sans séjour sur la référence de l'état récapitulatif
   d'administration (`mouvement.etat_administration`), jamais au-delà de la dotation pour un même état (`refus_renouvellement`).
@@ -254,5 +261,5 @@ référentiels officiels dans [README.md](README.md).
 
 Prescription, validation pharmaceutique, FMD, préparations magistrales, factures fournisseurs,
 authentification (le journal note « poste local »). Prévus plus tard : LDAP, exports Sage X3 / Sage 100,
-FICHCOMP, interfaces avec les centrales (Helpévia, CACIP, Exhausmed : pas de contact pour l'instant,
+FICHCOMP des DMI (type 02), interfaces avec les centrales (Helpévia, CACIP, Exhausmed : pas de contact pour l'instant,
 on prévoit API ou fichiers à plat).

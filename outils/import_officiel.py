@@ -16,7 +16,9 @@ Le DOSSIER contient les fichiers tels que téléchargés (noms d'origine, une ve
   data.gouv (CNAM)       arborescencecodelpp.xlsx (arborescence de la LPP)
   ATIH                   ref_ucd_*.xlsx, ref_cip_*.xlsx (référentiels de l'enquête médicaments),
                          Historique liste UCD en sus *.xls, Historique liste LPP en sus *.xls,
-                         REFERENTIEL_UCD_INDICATION_LES_COMPLET_RTU_*.csv (indications des médicaments en sus)
+                         REFERENTIEL_UCD_INDICATION_LES_COMPLET_RTU_*.csv (indications des médicaments en sus),
+                         lst_ref_fichcomp_aap_aac_medatu_*.csv (accès précoces et compassionnels),
+                         fichcomp_had_*.xlsx (médicaments coûteux de la HAD)
   Ministère de la santé  Referentiel_LES_SMR*.xlsx (indications en sus propres au SMR)
   Commission européenne  eudamed-udi-full.json.gz (EUDAMED : tous les dispositifs médicaux, refait chaque jour,
                          plus de 1,8 Go). --telecharger le télécharge dans DOSSIER, seulement s'il a changé (ETag) :
@@ -459,6 +461,42 @@ def ajouter_indication(lignes, champ, code, ucd7, libelle, inscription, debut, f
         l.update({k: neuve[k] for k in ("inscription", "debut", "fin")})
 
 
+def acces_derogatoires(d):
+    """Accès précoces (AAP), compassionnels (AAC) et cadre de prescription compassionnelle (CPC) : indications par UCD."""
+    f = un(d, "lst_ref_fichcomp_aap_aac_medatu_*.csv")
+    if not f:
+        return
+    with open(f, "rb") as x:
+        octets = x.read()
+    lignes = {}
+    for r in csv.DictReader(io.StringIO(octets.decode("utf-8-sig" if est_utf8(octets) else "cp1252")), delimiter=";"):
+        code, ucd7 = r["indication"].strip().upper(), r["code"].strip()
+        if re.fullmatch(r"[A-Z][A-Z0-9]{6}", code) and re.fullmatch(r"\d{7}", ucd7):
+            lignes[(ucd7, code)] = {"ucd7": ucd7, "code": code, "ucd13": r["ucd13"].strip() or None, "produit": r["libelle"].strip(),
+                                    "libelle": re.sub(r"\s+", " ", r["lib_indication"]).strip(), "debut": date_iso(r["date_deb"]), "fin": date_iso(r["date_fin"])}
+    if not lignes:
+        anomalie(f"{os.path.basename(f)} : aucune ligne lue")
+        return
+    envoyer("ref_acces_derogatoire", "Accès précoces et compassionnels (ATIH)", [f], list(lignes.values()))
+
+
+def couteux_had(d):
+    """Médicaments coûteux de la HAD, hors liste en sus et hors accès dérogatoires (FICHCOMP de type 11)."""
+    f = un(d, "fichcomp_had_*.xlsx")
+    if not f:
+        return
+    t, lignes = lire_xlsx(f), {}
+    if not t or t[0][:4] != ["Code UCD 13", "Code UCD 7", "Libellé UCD", "Dénomination commune"] or "Date de prise en charge" not in t[0]:
+        anomalie(f"{os.path.basename(f)} : colonnes inattendues, liste non lue")
+        return
+    idt = t[0].index("Date de prise en charge")
+    for r in t[1:]:
+        if len(r) > 3 and re.fullmatch(r"\d{7}", r[1].strip()):
+            lignes[r[1].strip()] = {"ucd7": r[1].strip(), "ucd13": r[0].strip() or None, "libelle": r[2].strip(), "dci": r[3].strip() or None,
+                                    "debut": date_iso(r[idt]) if len(r) > idt else None}
+    envoyer("ref_couteux_had", "Médicaments coûteux de la HAD (ATIH)", [f], list(lignes.values()))
+
+
 def cle_ucd13(ucd7):
     """UCD 13 = 34008 + UCD 7 + clé GS1."""
     p = "34008" + ucd7
@@ -732,6 +770,6 @@ if __name__ == "__main__":
         os.makedirs(dossier, exist_ok=True)
         telecharger_eudamed(dossier)
     print("Import des référentiels officiels depuis", dossier)
-    for etape in (atc, lpp, ucd, indications, cip, generiques, compositions, cpd, disponibilite, avis_has, mitm, eudamed):
+    for etape in (atc, lpp, ucd, indications, acces_derogatoires, couteux_had, cip, generiques, compositions, cpd, disponibilite, avis_has, mitm, eudamed):
         if not seulement or etape.__name__ in seulement:
             etape(dossier, forcer=True) if etape is eudamed and "--forcer" in options else etape(dossier)

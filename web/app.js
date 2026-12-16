@@ -471,6 +471,7 @@ const OUTILS = {
   registre: ["Registre des stupéfiants", "§", "Entrées, sorties et soldes par mois, imprimable."],
   rappel: ["Rappel de lot", "⚠", "Où est le lot, à qui il a été délivré."],
   en_sus: ["Produits en sus délivrés", "€", "Séjour, UCD et indication de chaque délivrance en sus ; ce qui manque avant la facturation."],
+  fichcomp: ["FICHCOMP et lignes de facture", "⇩", "Médicaments en sus, accès dérogatoires, coûteux de la HAD : les fichiers à transmettre, selon le secteur et l'activité."],
   codes: ["Vue unifiée des codes", "#", "CIP, UCD, LPP, GTIN : tout ce qui désigne un article."],
   cessions: ["Cessions entre établissements", "⇄", "Transferts à facturer, valorisés au PUMP du cédant."],
   admin_pui: ["Administration de la PUI", "℞", "Contrôle des stupéfiants, magasins sécurisés, écarts."],

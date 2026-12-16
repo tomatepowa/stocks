@@ -132,8 +132,9 @@ Activités couvertes : MCO, SMR, HAD et psychiatrie ; secteurs public, privé no
 - **Ce que les formats ATIH 2026 imposent selon le secteur** (vérifié dans les classeurs « formats_mco_2026 », « formats_smr_2026 » et « formats_had_2026 ») :
   - **cliniques privées (ex-OQN)** : en MCO et en SMR, les médicaments en sus et les DMI en sus sont **facturés** sur la facture du séjour, et non déclarés par FICHCOMP. Ils passent dans le RSF H (médicaments : code UCD sur 7, indication, coefficient de fractionnement, prix d'achat unitaire TTC, quantité, montants) et le RSF P (prothèses : code LPP, quantité, tarif LPP ou prix sur devis, prix d'achat unitaire). Ces enregistrements portent le n° d'immatriculation et le n° de facture : c'est le logiciel de facturation (HM) qui les produit. L'outil lui fournit les lignes de délivrance en sus (séjour, date, code, indication, quantité, prix d'achat) ;
   - **HAD ex-OQN** : l'outil produit lui-même les FICHCOMP « MED AP-AC » (type 09) et « MCHL » (médicaments coûteux hors liste, type 11), en enregistrements de 103 caractères, avec le n° d'entrée et le n° de facture ;
-  - **établissements ex-DG** (pour la commercialisation hors du privé lucratif) : FICHCOMP LES (type 06, 105 caractères), MED AP-AC (type 09, 105 caractères) et DMI (type 02, 92 caractères) ; en HAD, LES, MED AP-AC et MCHL ex-DGF.
-  - Règles communes : champs à position fixe, alphanumériques cadrés à gauche avec des espaces, numériques cadrés à droite avec des zéros. Les quantités et les prix sont en 7+3 (millièmes d'euro) dans les FICHCOMP et en 5+2 dans les RSF. Le code UCD est de préférence sur 13 caractères dans les FICHCOMP. L'indication est un code de la liste en sus (« I » + 6 chiffres) ou de la liste d'accès dérogatoire (« I », « N » ou « C » + 6 caractères).
+  - **établissements ex-DG** (pour la commercialisation hors du privé lucratif) : en MCO, FICHCOMP LES (type 06, 105 caractères), MED AP-AC (type 09, 105 caractères) et DMI (type 02, 92 caractères) ; en HAD, LES (06), MED AP-AC (09) et MCHL (11), 105 caractères ; en SMR, liste en sus commune (type 17), MED AP-AC (type 18) et liste propre au SMR (type 19), 104 caractères.
+  - Règles communes : champs à position fixe, alphanumériques cadrés à gauche avec des espaces, numériques cadrés à droite avec des zéros. Les quantités et les prix sont en 7+3 (millièmes d'euro) dans les FICHCOMP et en 5+2 dans les RSF. Le code UCD est de préférence sur 13 caractères dans les FICHCOMP. L'indication est un code de la liste en sus (« I » + 6 chiffres) ou de la liste d'accès dérogatoire (« I », « N », « C », « R » ou « D » + 6 caractères).
+  - RSF H, médicaments en sus : enregistrement de 139 caractères en MCO, 128 en SMR et en HAD.
 - **FICHCOMP** :
   - l'outil produit lui-même les fichiers complémentaires prévus pour le secteur de l'établissement (ci-dessus), à partir des délivrances nominatives ;
   - le format suit l'année PMSI en vigueur et reste paramétrable. L'ATIH publie chaque année les formats (classeurs Excel de la page « Formats PMSI ») et une notice technique (pour 2026 : notice ATIH-294-9-2025 du 21/11/2025) ;
@@ -142,15 +143,15 @@ Activités couvertes : MCO, SMR, HAD et psychiatrie ; secteurs public, privé no
   - le cadrage initial vise Hospital Manager (HM).
   - **[à vérifier : format du fichier d'échange attendu par HM pour les lignes en sus ; formats 2027 à leur parution]**
 
-### 8.1 À l'ordre du jour : sorties de facturation selon l'activité et le secteur
+### 8.1 Sorties de facturation selon l'activité et le secteur
 
-Demandé le 16/12/2026, à faire plus tard. Le cas se déduit de deux données déjà saisies : l'**activité de l'UF** (MCO, SMR, HAD, PSY) et le **secteur de financement de l'établissement** (ex-DG : public et ESPIC ; ex-OQN : privé lucratif).
+Médicaments : en place (page « FICHCOMP et lignes de facture », cas SUS03). Le cas se déduit de deux données déjà saisies : l'**activité de l'UF** (MCO, SMR, HAD, PSY) et le **secteur de financement de l'établissement** (ex-DG : public et ESPIC ; ex-OQN : privé lucratif).
 
 | Activité | Public, ESPIC (ex-DG) | Privé (ex-OQN) |
 |---|---|---|
 | MCO | FICHCOMP : liste en sus, accès dérogatoires, DMI | Lignes pour la facture du séjour (RSF H, RSF P ; bordereau S3404) |
 | SMR | Idem, plus la liste en sus propre au SMR | Lignes pour la facture du séjour (RSF H, S3404) |
-| HAD | FICHCOMP : liste en sus, accès dérogatoires, médicaments coûteux hors liste | FICHCOMP : accès dérogatoires et médicaments coûteux hors liste ; liste en sus **[à vérifier : RSF H ou autre]** |
+| HAD | FICHCOMP : liste en sus, accès dérogatoires, médicaments coûteux hors liste | FICHCOMP : accès dérogatoires et médicaments coûteux hors liste ; liste en sus sur la facture (RSF H) |
 | Psychiatrie | Rien à produire : suivi des coûts par UF | Pas de liste en sus ; médicaments d'une **maladie intercurrente** facturés par la clinique sur le S3404 |
 
 - **Accès dérogatoires en privé (MCO, SMR)** : sur la facture (RSF H, S3404), d'après le tableau de l'OMéDIT Grand Est de novembre 2026. En HAD privée, les formats ATIH 2026 prévoient un FICHCOMP.
@@ -159,18 +160,28 @@ Demandé le 16/12/2026, à faire plus tard. Le cas se déduit de deux données d
 - **Psychiatrie privée**, depuis le 01/01/2022 (fiche de l'Assurance maladie, V1.2 du 15/12/2021) : forfait PHJ supprimé ; médicaments intercurrents en PH1 (100 %), PH7 (65 %) et PH4 (30 %), prix unitaire × quantité. **[à vérifier : versions 1.3 et 1.4 de la fiche, qui ajouteraient le PH2]**
 - **Écart indemnisable** (EMI, entre prix d'achat et tarif) à prendre en compte en privé. **[à vérifier : calcul]**
 
-**Déjà en place** : activité de l'UF, secteur de l'établissement, indications I et S, séjour et indication sur la sortie, liste en sus propre au SMR (AmBisome, par exemple, n'est en sus que pour une UF de SMR ; cas SUS02), liste des délivrances en sus à compléter.
+**En place** :
+
+- la sortie signale la liste en sus, les accès dérogatoires (tous les codes de l'ATIH : I, N, C, R, D) et les médicaments coûteux de la HAD ; les référentiels sont suivis par le collecteur ;
+- pour un établissement et une période, les FICHCOMP de son secteur et de ses activités, à l'enregistrement près, et en privé les lignes à reprendre sur la facture du séjour (CSV, données du RSF H) ;
+- une ligne par jour de délivrance ou par séjour (réglage) ; la date d'administration est celle de la sortie ;
+- prix d'achat TTC du lot délivré, sinon du dernier lot reçu, ou PUMP (réglage) ; TVA de 2,1 % (réglage) ; retours de service déduits ;
+- n° de facture des séjours de la HAD privée, saisi dans la page ;
+- les délivrances auxquelles il manque une donnée obligatoire sont listées avec leur motif, hors des fichiers.
 
 **Ce qui manque** :
 
-1. Le secteur de financement est saisi mais ne sert encore à rien : aucun fichier ni export n'est produit.
-2. Accès dérogatoires : référentiel de l'ATIH non importé (`lst_ref_fichcomp_aap_aac_medatu_MMAAAA.csv`, mensuel ; l'ATIH l'arrête en mai 2027 au profit du référentiel RISAD de l'ANS). Rien ne les signale à la sortie. Les codes en « R » (cadre de prescription compassionnelle) cités par l'OMéDIT sont refusés à la saisie.
-3. Médicaments coûteux de la HAD : liste non importée, non signalés.
-4. DMI en sus : absents de « Produits en sus délivrés », limité aux médicaments.
-5. Prix : la page donne la valeur au PUMP ; la facturation demande un prix d'achat TTC par UCD. **[à vérifier : PUMP ou dernier prix payé]**
-6. Liste en sus du MCO : seul l'état du jour est gardé. Une délivrance d'avant une inscription ou une radiation est donc jugée sur la liste d'aujourd'hui (les indications et la liste du SMR, elles, se lisent à la date de la sortie).
-7. Découpage par établissement (FINESS) et par activité : la liste actuelle est par PUI, or une PUI centrale sert plusieurs établissements.
-8. Psychiatrie privée : marquer une sortie « maladie intercurrente ».
+1. DMI en sus (FICHCOMP type 02, RSF P) : absents des fichiers et de « Produits en sus délivrés », limités aux médicaments.
+2. Écart indemnisable en privé.
+3. Liste en sus du MCO : seul l'état du jour est gardé. Une délivrance d'avant une inscription ou une radiation est donc jugée sur la liste d'aujourd'hui (le reste se lit à la date de la sortie).
+4. Psychiatrie privée : marquer une sortie « maladie intercurrente ».
+5. Centre de référence ou de compétence (maladies rares) : le champ du FICHCOMP reste vide.
+6. Une UCD par unité de stock est supposée : un article géré en mg ou en mL est écarté, à convertir.
+7. N° de séjour et IPP partagent le même champ de la sortie : les distinguer, ou recevoir les séjours du dossier patient.
+8. Reprise automatique des lignes par le logiciel de facturation (HM) : format d'échange à obtenir.
+9. Accès dérogatoires : passer au référentiel RISAD de l'ANS quand l'ATIH arrêtera le sien (mai 2027).
+
+**Échanges avec le dossier patient** (identité, mouvements, prescriptions, administrations : HL7 v2, HPRIM, FHIR, CDA) : lot à part, non commencé. Il donnerait le séjour, l'UF et la date réelle d'administration au lieu de les saisir.
 
 Hors de ce lot : rétrocession (facture à l'Assurance maladie ; RSF-ACE H en public) et prestations entre établissements (facture à l'établissement qui héberge le patient).
 

@@ -9,6 +9,8 @@ const SOURCES_OFFICIELLES = [
   ["ref_cip", "CIP", "Présentations des médicaments (boîtes)"],
   ["ref_ucd", "UCD", "Unités communes de dispensation, liste en sus"],
   ["ref_indication", "Indications", "Indications des médicaments en sus (MCO, SMR)"],
+  ["ref_acces_derogatoire", "AAP, AAC, CPC", "Accès précoces, compassionnels, cadre de prescription compassionnelle"],
+  ["ref_couteux_had", "Coûteux HAD", "Médicaments coûteux de la HAD, hors liste en sus"],
   ["ref_generique", "Génériques", "Répertoire des génériques (équivalences)"],
   ["ref_composition", "Composition", "Substances et dosages (équivalences)"],
   ["ref_cpd", "Délivrance", "Conditions de prescription et de délivrance : listes, stupéfiants, réserve hospitalière"],

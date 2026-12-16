@@ -125,7 +125,7 @@ const ETAPES = {
   Recevoir: ["receptionner", "attendues", "reception", "retour_fournisseur"],
   Stocker: ["vue_stock", "stock", "lot", "mouvement", "transfert", "deplacement", "inventaire", "destruction", "article_magasin"],
   Distribuer: ["sortie", "retour_service", "armoires", "dotation", "distributions"],
-  "Contrôler": ["registre", "en_sus", "rappel", "admin_pui", "cessions", "valorisation"],
+  "Contrôler": ["registre", "en_sus", "fichcomp", "rappel", "admin_pui", "cessions", "valorisation"],
 };
 /** Référentiels : outils ajoutés à chaque rubrique, et fichiers changés de rubrique. */
 const OUTILS_REFERENTIELS = { Articles: ["carte_referentiels", "mises_a_jour", "creer", "codes", "import"],Fournisseurs: ["societes"], Structure: ["plan"] };

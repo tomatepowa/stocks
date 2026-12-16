@@ -60,6 +60,8 @@ ATC, LPP, UCD, CIP et dispositifs médicaux d'EUDAMED sont importés des sources
 | Présentations CIP 7 et 13 | ATIH (enquête médicaments), BDPM de l'ANSM | `ref_cip_AAAA.xlsx`, `CIS_bdpm.txt`, `CIS_CIP_bdpm.txt` |
 | UCD 7 et 13, liste en sus | ATIH, nomenclature UCD de l'Assurance Maladie | `ref_ucd_AAAA.xlsx`, `Historique liste UCD en sus MMAAAA.xls`, `ucd-dbf-*.zip` |
 | Indications des médicaments en sus (codes I et S) | ATIH (MCO, valable en SMR et en HAD), ministère de la santé (SMR) | `REFERENTIEL_UCD_INDICATION_LES_COMPLET_RTU_MMAAAA.csv`, `Referentiel LES SMR MMAAAA.xlsx` |
+| Accès précoces et compassionnels (AAP, AAC, CPC) | ATIH, chaque mois | `lst_ref_fichcomp_aap_aac_medatu_MMAAAA.csv` |
+| Médicaments coûteux de la HAD hors liste en sus | ATIH, chaque année | `fichcomp_had_AAAA_vdef_JJMM.xlsx` |
 | LPP, tarifs, liste en sus | Assurance Maladie (data.gouv.fr), ATIH | `lpp-dbf-*.zip`, `arborescencecodelpp.xlsx`, `Historique liste LPP en sus MMAAAA.xls` |
 | Classification ATC | Open Medic, Assurance Maladie | `NB_AAAA_atc1.CSV.gz` à `NB_AAAA_atc5.CSV.gz` |
 | Répertoire des génériques, composition des spécialités | BDPM de l'ANSM | `CIS_GENER_bdpm.txt`, `CIS_COMPO_bdpm.txt` |

@@ -37,6 +37,8 @@ ECRANS = {
     "rappel de lot": "/rappel?lot=CMD01-B",
     "registre des stupéfiants": "/registre?du=2020-01-01&au=2099-12-31&etablissement_id={e}",
     "cessions": "/cessions?du=2020-01-01&au=2099-12-31",
+    "produits en sus délivrés": "/en_sus?magasin_id={m}",
+    "FICHCOMP et lignes de facture": "/fichcomp?etablissement_id={e}&du=2020-01-01&au=2099-12-31",
     "évolution de la valeur": "/evolution/valeur?etablissement_id={e}",
     "schéma des fiches": "/schema",
     "paramètres": "/parametres",

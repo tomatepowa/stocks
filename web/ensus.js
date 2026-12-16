@@ -2,18 +2,21 @@
 // qui manque avant la facturation. Les codes viennent du référentiel national (ATIH, ministère de la santé).
 "use strict";
 
-/** Liste de choix des indications d'un produit (réponse de /api/indications) : en cours, puis plus prises en charge, puis
- *  codes valables pour tous (hors référentiel, recherche). */
+/** Liste de choix des indications d'un produit (réponse de /api/indications) : en cours, accès dérogatoires, codes valables
+ *  pour tous (hors référentiel, recherche), puis plus prises en charge. */
 function choixIndication(d, valeur = "") {
   const option = (i) => `<option value="${esc(i.code)}" title="${esc(i.libelle)}"${i.code === valeur ? " selected" : ""}>${esc(i.code)} – ${esc(i.libelle.length > 150 ? `${i.libelle.slice(0, 150)}…` : i.libelle)}${i.inscription === "*" && !i.tous ? " (inscription à vérifier)" : ""}</option>`;
   const groupe = (titre, ls) => (ls.length ? `<optgroup label="${esc(titre)}">${ls.map(option).join("")}</optgroup>` : "");
-  const propres = d.indications.filter((i) => !i.tous), connu = !valeur || d.indications.some((i) => i.code === valeur);
-  return `<select class="indication" aria-label="Indication du médicament en sus"><option value="">Indication…</option>${connu ? "" : `<option value="${esc(valeur)}" selected>${esc(valeur)}</option>`}
-    ${groupe("Prises en charge en sus", propres.filter((i) => i.en_cours))}${groupe("Autres cas", d.indications.filter((i) => i.tous))}${groupe("Non prises en charge en sus", propres.filter((i) => !i.en_cours))}</select>`;
+  const propres = d.indications.filter((i) => !i.tous), derogatoires = d.derogatoires || [], connu = !valeur || [...d.indications, ...derogatoires].some((i) => i.code === valeur);
+  return `<select class="indication" aria-label="Indication du médicament en sus"><option value="">${d.en_sus === false ? "Accès dérogatoire ? (facultatif)" : "Indication…"}</option>${connu ? "" : `<option value="${esc(valeur)}" selected>${esc(valeur)}</option>`}
+    ${groupe("Prises en charge en sus", propres.filter((i) => i.en_cours))}${groupe("Accès précoces et compassionnels (AAP, AAC, CPC)", derogatoires)}${d.en_sus === false ? "" : groupe("Autres cas", d.indications.filter((i) => i.tous))}${groupe("Non prises en charge en sus", propres.filter((i) => !i.en_cours))}</select>`;
 }
 
-/** Ce qui manque à une sortie de médicament en sus pour être facturée (vide : rien). */
-const manqueEnSus = (sejour, indication) => [!String(sejour || "").trim() && "séjour", !indication && "indication"].filter(Boolean).join(" et ");
+/** Ce qui manque à une sortie pour être facturée (vide : rien). `d` : réponse de /api/indications. Un coûteux de la HAD n'a pas
+ *  d'indication ; un produit qui n'a que des accès dérogatoires se délivre aussi dans son AMM, sans rien à déclarer. */
+const manqueEnSus = (sejour, indication, d) => [(d.en_sus || d.couteux || indication) && !String(sejour || "").trim() && "séjour", d.en_sus && !indication && "indication"].filter(Boolean).join(" et ");
+
+const RUBRIQUES_EN_SUS = { liste_smr: "liste SMR", derogatoire: "accès dérogatoire", couteux: "coûteux HAD" };
 
 const REGLAGES_EN_SUS = { du: "", au: "", manquantes: false };
 
@@ -25,6 +28,7 @@ async function pageEnSus() {
       <label class="filtre"><span>Du</span><input type="date" name="du" value="${esc(r.du)}"></label>
       <label class="filtre"><span>Au</span><input type="date" name="au" value="${esc(r.au)}"></label>
       <label class="case"><input type="checkbox" name="manquantes" ${r.manquantes ? "checked" : ""}> À compléter seulement</label>
+      <a class="bouton petit" href="#fichcomp">FICHCOMP et lignes de facture</a>
     </form><div id="es-liste"></div>`;
   if (!l) return;
   $("#es-form").addEventListener("submit", (ev) => ev.preventDefault());
@@ -48,9 +52,9 @@ async function dessinerEnSus() {
     <div class="tableau"><table><thead><tr><th>Date · bon</th><th>Séjour</th><th>UF</th><th>Médicament · UCD</th><th class="num">Quantité</th><th class="num">Valeur</th><th>Indication</th></tr></thead><tbody>
     ${d.lignes.map((l) => `<tr data-id="${l.id}"><td>${dateFr(l.le.slice(0, 10))}<br><a href="#bon/${esc(l.bon)}">${codeHtml(l.bon)}</a>${l.type === "retour_service" ? ` <span class="badge petit">Retour</span>` : ""}</td>
       <td>${esc(l.sejour || "") || (l.type === "sortie" ? `<span class="badge petit alerte">sans séjour</span>` : "")}</td><td>${avecCodes(l.uf)}<div class="discret">${esc(l.activite)}</div></td>
-      <td><a href="#article/${l.article_id}">${codeHtml(l.code)} ${esc(l.designation)}</a><div><span class="code-officiel">${esc(l.ucd13 || l.ucd7 || "")}</span></div></td>
+      <td><a href="#article/${l.article_id}">${codeHtml(l.code)} ${esc(l.designation)}</a><div><span class="code-officiel">${esc(l.ucd13 || l.ucd7 || "")}</span>${RUBRIQUES_EN_SUS[l.rubrique] ? ` <span class="badge petit">${RUBRIQUES_EN_SUS[l.rubrique]}</span>` : ""}</div></td>
       <td class="num">${signe(l) < 0 ? "−" : ""}${esc(enUnites(l.quantite, l.unite_stock))}</td><td class="num">${euros(signe(l) * Number(l.valeur || 0))}</td>
-      <td class="es-indication">${l.type !== "sortie" ? "" : `${l.indication ? `<span class="code-officiel">${esc(l.indication)}</span> <span class="es-libelle" title="${esc(l.libelle_indication || "")}">${esc(l.libelle_indication || "")}</span>` : `<span class="badge petit alerte">sans indication</span>`}
+      <td class="es-indication">${l.type !== "sortie" || (l.rubrique === "couteux" && !l.indication) ? "" : `${l.indication ? `<span class="code-officiel">${esc(l.indication)}</span> <span class="es-libelle" title="${esc(l.libelle_indication || "")}">${esc(l.libelle_indication || "")}</span>` : `<span class="badge petit alerte">sans indication</span>`}
         <button type="button" class="petit discret">${l.indication ? "Corriger" : "Choisir"}</button>`}</td></tr>`).join("")}</tbody></table></div>`;
   for (const b of $$(".es-indication button", zone)) {
     const tr = b.closest("tr"), l = d.lignes.find((x) => String(x.id) === tr.dataset.id);

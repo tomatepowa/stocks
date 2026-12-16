@@ -71,6 +71,19 @@ fn comparaison(table: &str) -> Option<Comparaison> {
             &[("Indications en sus", "resume")],
             &["ucd7"],
         ),
+        "ref_acces_derogatoire" => c(
+            false,
+            "select string_agg(x.code, ', ' order by x.code) as resume from {t} x
+              where x.ucd7 = coalesce(r.ucd7, substr(r.ucd13, 6, 7)) and (x.fin is null or x.fin >= current_date)",
+            &[("Accès dérogatoires", "resume")],
+            &["ucd7"],
+        ),
+        "ref_couteux_had" => c(
+            false,
+            "select case when count(*) > 0 then 'oui' else 'non' end as resume from {t} x where x.ucd7 = coalesce(r.ucd7, substr(r.ucd13, 6, 7))",
+            &[("Coûteux de la HAD", "resume")],
+            &["ucd7"],
+        ),
         "ref_lpp" => c(
             true,
             "select x.code as cle, replace(x.tarif::text, '.', ',') || ' €' as tarif, case when x.en_sus then 'oui' else 'non' end as en_sus,
