@@ -409,7 +409,9 @@ pub static ENTITES: &[Entite] = &[
             c("designation", "Désignation", Texte).req().l().s("Identité").x(),
             c("nature", "Nature", Choix(NATURES)).req().l().s("Identité").badge("*"),
             c("famille_id", "Famille", Ref("famille")).l().s("Identité").p(1),
-            c("actif", "Actif", Booleen).s("Identité"),
+            c("statut", "Statut", Choix(&[])).req().s("Identité").aide("Ce qu'on peut encore en faire : le commander, le réceptionner, le délivrer (« Réglages », Statuts des articles)."),
+            c("remplace_par_id", "Remplacé par", Ref("article")).s("Identité").aide("Article à commander et à délivrer à la place, rappelé quand celui-ci est refusé."),
+            c("actif", "Actif", Booleen).s("Identité").calc(),
 
             c("dci", "DCI", Texte).l().s("Produit › Médicament").quand("nature", MED).x(),
             c("dosage", "Dosage", Texte).s("Produit › Médicament").quand("nature", MED).x(),
@@ -871,6 +873,25 @@ pub static ENTITES: &[Entite] = &[
         ],
     },
     Entite {
+        nom: "statut_article",
+        table: "statut_article",
+        libelle: "Statut d'article",
+        pluriel: "Statuts des articles",
+        groupe: "Paramètres",
+        etiquette: "t.libelle",
+        champs: &[
+            c("code", "Code", Texte).l().aide("Clé technique ; attribuée à la création, ne change jamais."),
+            c("libelle", "Libellé", Texte).req().l(),
+            c("commandable", "Se commande", Booleen).l().badge("Se commande"),
+            c("receptionnable", "Se réceptionne", Booleen).l().badge("Se réceptionne").aide("À laisser pour recevoir ce qui était déjà commandé."),
+            c("delivrable", "Se délivre", Booleen).l().badge("Se délivre").aide("Sorties vers les services et transferts vers leurs armoires. Retours, inventaires, transferts entre pharmacies et destructions restent possibles."),
+            c("remplacement", "Demande un remplaçant", Booleen).l().badge("Remplaçant obligatoire").aide("L'article qui le remplace devient obligatoire."),
+            c("archive", "Archive l'article", Booleen).l().badge("Archive").aide("L'article n'est plus proposé nulle part. Refusé tant qu'il en reste en stock."),
+            c("ordre", "Ordre d'affichage", Entier).l(),
+            c("actif", "Actif", Booleen).l(),
+        ],
+    },
+    Entite {
         nom: "role_magasin",
         table: "role_magasin",
         libelle: "Rôle de magasin",
@@ -927,7 +948,7 @@ pub static ENTITES: &[Entite] = &[
                     || coalesce(' / ' || (select e.code from etablissement e where e.id = t.etablissement_id), '') \
                     || ' : ' || t.prefixe || lpad(t.prochain::text, t.longueur, '0')",
         champs: &[
-            c("entite", "Fichier", Choix(&[("article", "Articles"), ("fournisseur", "Fournisseurs"), ("commande", "Commandes"), ("reception", "Réceptions"), ("bon", "Bons"), ("mouvement", "Mouvements"), ("famille", "Familles"), ("etablissement", "Établissements"), ("entite_juridique", "Entités juridiques"), ("pui", "PUI"), ("referentiel", "Référentiels"), ("pole", "Pôles"), ("service", "Services"), ("uf", "UF"), ("magasin", "Magasins"), ("emplacement", "Emplacements"), ("source_externe", "Sources externes"), ("nature", "Types de produits"), ("role_magasin", "Rôles des magasins"), ("type_emplacement", "Types d'emplacement")])).req().l(),
+            c("entite", "Fichier", Choix(&[("article", "Articles"), ("fournisseur", "Fournisseurs"), ("commande", "Commandes"), ("reception", "Réceptions"), ("bon", "Bons"), ("mouvement", "Mouvements"), ("famille", "Familles"), ("etablissement", "Établissements"), ("entite_juridique", "Entités juridiques"), ("pui", "PUI"), ("referentiel", "Référentiels"), ("pole", "Pôles"), ("service", "Services"), ("uf", "UF"), ("magasin", "Magasins"), ("emplacement", "Emplacements"), ("source_externe", "Sources externes"), ("nature", "Types de produits"), ("role_magasin", "Rôles des magasins"), ("type_emplacement", "Types d'emplacement"), ("statut_article", "Statuts des articles")])).req().l(),
             c("variante", "Variante", Texte).l().aide("Nature (articles) ou type (magasins, fournisseurs…) concerné ; vide : toutes les fiches du fichier."),
             c("prefixe", "Préfixe", Texte).l(),
             c("longueur", "Nombre de chiffres", Entier).req().l(),

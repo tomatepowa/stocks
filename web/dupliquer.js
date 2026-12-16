@@ -8,7 +8,7 @@
 "use strict";
 
 /** Champs propres à la fiche d'origine, jamais recopiés : identifiants officiels d'une présentation précise. */
-const NON_COPIES = { reference: ["cip13", "cip7", "ucd13", "ucd7", "cis"] };
+const NON_COPIES = { article: ["statut", "remplace_par_id"], reference: ["cip13", "cip7", "ucd13", "ucd7", "cis"] };
 /** Fiches de lien : on les duplique pour changer une seule chose, qui reste à choisir (sinon : doublon). */
 const CHAMP_A_CHANGER = { article_fournisseur: ["fournisseur_id", "l'autre fournisseur"], article_site: ["etablissement_id", "l'autre établissement"],
   article_magasin: ["magasin_id", "l'autre magasin"], risque_service: ["service_id", "l'autre service"], dotation: ["uf_id", "l'autre UF"], magasin_partage: ["etablissement_id", "l'autre établissement"],

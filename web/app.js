@@ -421,6 +421,7 @@ async function demarrer() {
     etat.natures = schema.natures;
     etat.roles = schema.roles_magasin;
     etat.typesEmplacement = schema.types_emplacement;
+    etat.statuts = schema.statuts_article;
     etat.parametres = schema.parametres;
     document.title = parametre("nom_installation", "Stocks pharmacie et économat");
     await Promise.all([chargerLieux(), chargerCodes()]);
@@ -992,8 +993,9 @@ async function tableau(e, lignes, sauf, tri = null, principal = false) {
       if (e.nom === "valorisation" && c.col === "pump") contenu += ` ${minigraphe({ pump: { article_id: l.article_id, etablissement_id: l.etablissement_id } }, `PUMP · ${decouper(l._l_article_id)[1]} · ${decouper(l._l_etablissement_id)[1]}`, "€/unité")}`;
       if (e.nom === "stock" && c.col === "quantite") contenu += ` ${minigraphe({ article_id: l.article_id, magasin_id: l.magasin_id }, `${decouper(l._l_article_id)[1]} · ${decouper(l._l_magasin_id)[1]}, tous lots`)}`;
       if (c.col === titre) {
+        if (e.nom === "article") contenu += statutHtml(l);
         contenu += cases.filter((x) => x.col === "actif" ? l.actif === false : l[x.col] === true)
-          .map((x) => ` <span class="badge petit${x.col === "actif" ? "" : " alerte"}">${esc(x.col === "actif" ? "Inactif" : x.badge || x.libelle)}</span>`).join("");
+          .map((x) => ` <span class="badge petit${x.col === "actif" || e.nom === "statut_article" ? "" : " alerte"}">${esc(x.col === "actif" ? "Inactif" : x.badge || x.libelle)}</span>`).join("");
       }
       const per = c.col === "peremption" ? ` ${classePeremption(l.peremption)}` : "";
       html += `<td class="${c.col === titre || plus ? classe.replace("court", "") : classe}${per}">${contenu}${plus}</td>`;
@@ -1166,7 +1168,7 @@ async function blocHtml(champs, ligne, valeursInitiales, nouveau) {
   const dansMatrice = new Set(matrice.flatMap(([, p]) => [p.entree.col, p.sortie.col]));
   let grille = "", cases = "";
   for (const c of champs) {
-    if (dansMatrice.has(c.col)) continue;
+    if (dansMatrice.has(c.col) || (c.col === "actif" && c.calcule)) continue;  // « actif » calculé : dit par le statut
     const h = await champHtml(c, valeur(c), nouveau);
     if (c.genre === "booleen") cases += h; else grille += h;
   }
@@ -1290,9 +1292,12 @@ async function pageFiche(id, valeursInitiales = {}) {
     : e.nom === "article" ? ligne : await api(`/api/e/article/${ligne.article_id}`);
   // Chaque bouton porte la couleur du document qu'il crée : commande, réception, bon.
   const couleurDoc = (nom) => `style="--c:${IDENTITE[nom][0]}"`;
-  const gestes = article ? `<a class="bouton geste" ${couleurDoc("commande")} href="#achats?vue=catalogue&q=${encodeURIComponent(article.code)}" title="Commander cet article">Commander</a>
-    <a class="bouton geste" ${couleurDoc("reception")} href="#receptionner?article=${encodeURIComponent(article.code)}" title="Réceptionner cet article">Réceptionner</a>
-    <a class="bouton geste" ${couleurDoc("bon")} href="#preparer?type=sortie&article=${encodeURIComponent(article.code)}" title="Délivrer à un service (UF)">Délivrer</a>` : "";
+  // Seulement ce que le statut de l'article permet encore.
+  const statut = article ? statutArticle(article.statut) || {} : {};
+  const gestes = article ? [
+    statut.commandable !== false && `<a class="bouton geste" ${couleurDoc("commande")} href="#achats?vue=catalogue&q=${encodeURIComponent(article.code)}" title="Commander cet article">Commander</a>`,
+    statut.receptionnable !== false && `<a class="bouton geste" ${couleurDoc("reception")} href="#receptionner?article=${encodeURIComponent(article.code)}" title="Réceptionner cet article">Réceptionner</a>`,
+    statut.delivrable !== false && `<a class="bouton geste" ${couleurDoc("bon")} href="#preparer?type=sortie&article=${encodeURIComponent(article.code)}" title="Délivrer à un service (UF)">Délivrer</a>`].filter(Boolean).join("\n") : "";
   const mouvement = !nouveau && MOUVEMENT_RAPIDE.includes(e.nom) ? `${gestes}<details class="plus-actions mouvement-rapide geste" ${couleurDoc("bon")}>
       <summary title="Préparer un bon à partir de cette fiche">${article ? "Autre bon" : "Nouveau bon"} ▾</summary><div class="menu-actions">
       ${(article ? BONS_FICHE : ["sortie", ...BONS_FICHE]).map((t) => `<a class="bouton" href="${esc(lienBon(t, ligne, article))}">${esc((PREPARATIONS[t] || COMPTAGES[t]).titre)}</a>`).join("")}</div></details>` : "";
@@ -1896,11 +1901,21 @@ function appliquerConditions() {
   for (const theme of $$(".theme", form)) theme.hidden = $$(".carte", theme).every((d) => d.hidden);
 }
 
+const statutArticle = (code) => (etat.statuts || []).find((s) => s.code === code);
+
+/** Statut d'un article, quand il empêche quelque chose ; l'infobulle dit quoi. */
+function statutHtml(article, taille = "petit") {
+  const s = statutArticle(article.statut);
+  const non = s ? [["commandable", "se commander"], ["receptionnable", "se réceptionner"], ["delivrable", "se délivrer"]].filter(([k]) => !s[k]).map(([, l]) => l) : [];
+  return non.length ? ` <span class="badge ${taille} ${s.delivrable ? "gris" : "alerte"}" title="Ne peut plus ${esc(non.join(", "))}">${esc(s.libelle)}</span>` : "";
+}
+
 function dessinerBadges() {
   const form = $("#formulaire");
   let html = "";
   const actif = form.elements.actif;
-  if (actif && !actif.checked) html += `<span class="badge gris">Inactif</span>`;
+  if (etat.courant.nom === "article" && form.elements.statut) html += statutHtml({ statut: form.elements.statut.value }, "");
+  if (actif && !actif.checked && etat.courant.nom !== "article") html += `<span class="badge gris">Inactif</span>`;
   for (const c of etat.courant.champs) {
     if (!c.badge) continue;
     const el = form.elements[c.col];
@@ -2033,7 +2048,7 @@ async function supprimer() {
     supprimerConditionnement(etat.fiche, () => { etat.nav.cle = null; etat.modifie = false; location.hash = "#conditionnement"; });
     return;
   }
-  const actif = e.champs.some((c) => c.col === "actif");
+  const actif = e.champs.some((c) => c.col === "actif" && !c.calcule);
   if (!(await demander(`Supprimer définitivement « ${etat.fiche._etiquette} » ?\nSi d'autres fiches y sont liées, la suppression sera refusée${actif ? " : décochez plutôt « Actif »" : ""}.`, "Supprimer"))) return;
   try {
     await api(`/api/e/${e.nom}/${etat.fiche.id}`, { method: "DELETE" });
@@ -2191,6 +2206,7 @@ const IDENTITE = {
   magasin: ["#795548", "MAG", "Lieu de stock : réserve de pharmacie, dépôt, armoire de service, économat. Frigo et coffre en sont des emplacements."],
   emplacement: ["#a1887f", "EMP", "Adresse de rangement à l'intérieur d'un magasin ; frigo, coffre des stupéfiants ou réserve des DMI s'il est spécial."],
   role_magasin: ["#6d4c41", "RÔLE", "Rôle d'un magasin (réserve, dépôt, armoire de service, économat), qui dit son type."],
+  statut_article: ["#455a64", "STAT", "Où en est un article, et ce qu'on peut encore en faire : le commander, le réceptionner, le délivrer."],
   type_emplacement: ["#8d6e63", "TEMP", "Emplacement spécial (frigo, congélateur, coffre, réserve des DMI) : ses propriétés guident le rangement."],
   nature: ["#455a64", "TYPE", "Type de produit : circuit, champs, règles et valeurs proposées à ses articles."],
   magasin_partage: ["#8d6e63", "PART", "Magasin où un autre établissement garde son propre stock."],
@@ -2764,7 +2780,8 @@ function afficherImpacts() {
   const blocs = (etat.blocs || []).filter((b) => b.total > 0);
   if (!blocs.length) { zone.hidden = true; return; }
   const form = $("#formulaire");
-  const desactive = form.elements.actif && etat.fiche.actif && !form.elements.actif.checked;
+  const archive = etat.courant.nom === "article" && (statutArticle(form.elements.statut && form.elements.statut.value) || {}).archive && etat.fiche.actif;
+  const desactive = archive || form.elements.actif && !form.elements.actif.disabled && etat.fiche.actif && !form.elements.actif.checked;
   const total = blocs.reduce((n, b) => n + b.total, 0);
   const parBloc = blocs.map((b) => {
     if (b.total <= IMPACTS_DETAILLES) {

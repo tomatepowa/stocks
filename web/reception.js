@@ -379,7 +379,7 @@ async function ajouterLigneReception(form, init = {}) {
       form.dispatchEvent(new Event("input"));
     });
   } else if (!f) $(".rc-lier", tr).addEventListener("click", (ev) => { ev.currentTarget.disabled = true; rattacherLigne(form, tr); });
-  if (!l && !f) activerCombo($(".rc-article .combo", tr), () => (magasin() ? { actif: "true", _utilisable_magasin: magasin() } : { actif: "true" }),
+  if (!l && !f) activerCombo($(".rc-article .combo", tr), () => (magasin() ? { actif: "true", _permet: "receptionnable", _utilisable_magasin: magasin() } : { actif: "true", _permet: "receptionnable" }),
     () => { tr.dataset.gtin = ""; tr.dataset.iud = ""; preparerLigneReception(form, tr); });
   // Magasin de la ligne : seuls ceux qui peuvent recevoir l'article sont proposés, ceux où il a un seuil ou du stock d'abord.
   activerCombo($(".rc-magasin .combo", tr), () => (article() ? { actif: "true", _reception: article(), _d_abord_article: article() } : { actif: "true" }), async (id) => {

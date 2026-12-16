@@ -15,7 +15,7 @@ def _avec(valeur):
 
 def construire(S):
     a = S["art"]["MED-GRP:bevacizumab_zirabev"]["id"]
-    recevoir(S, "PIN:RES", a, 6, S["prix"]["MED-GRP:bevacizumab_zirabev:0"]["fournisseur_id"], 172, f"{CODE}-BL", lot=f"{CODE}-L", peremption=PEREMPTION)
+    recevoir(S, "PIN:RES", a, 60, S["prix"]["MED-GRP:bevacizumab_zirabev:0"]["fournisseur_id"], 172, f"{CODE}-BL", lot=f"{CODE}-L", peremption=PEREMPTION)
     code = next(i["code"] for i in ok(f"/indications?article_id={a}&uf_id={S['uf']['PIN:MED']['id']}")["indications"] if i["en_cours"])
     fait = sortir(S, "PIN:RES", "PIN:MED", a, 1, lot=f"{CODE}-L", sejour=f"{CODE}-A", indication=code)
     oubli = sortir(S, "PIN:RES", "PIN:MED", a, 1, lot=f"{CODE}-L", sejour=f"{CODE}-B")
@@ -42,13 +42,16 @@ def verifier(S, R):
         _avec("signaler")
 
     # Oubliée : signalée, puis complétée. Seul ce code change, et le journal le garde.
+    # Une nouvelle sortie à chaque passage : celle de la base d'essai reste à compléter, pour l'écran.
+    oubli = sortir(S, "PIN:RES", "PIN:MED", a, 1, lot=f"{CODE}-L", sejour=f"{CODE}-D")["id"]
+
     def manquantes():
         return {l["id"] for l in ok(f"/en_sus?magasin_id={mag}&manquantes=oui")["lignes"]}
-    assert R["oubli"] in manquantes() and R["fait"] not in manquantes()
-    avant = lire("mouvement", R["oubli"])
-    refuse("n'est pas celle de ce médicament", f"/mouvement/{R['oubli']}/indication", {"indication": "I000001"}, "PUT")
-    ok(f"/mouvement/{R['oubli']}/indication", {"indication": R["code"]}, "PUT")
-    apres = lire("mouvement", R["oubli"])
-    assert R["oubli"] not in manquantes()
+    assert {R["oubli"], oubli} <= manquantes() and R["fait"] not in manquantes()
+    avant = lire("mouvement", oubli)
+    refuse("n'est pas celle de ce médicament", f"/mouvement/{oubli}/indication", {"indication": "I000001"}, "PUT")
+    ok(f"/mouvement/{oubli}/indication", {"indication": R["code"]}, "PUT")
+    apres = lire("mouvement", oubli)
+    assert oubli not in manquantes()
     assert {k for k in apres if apres[k] != avant.get(k)} == {"indication"}, (avant, apres)
-    assert ok(f"/journal/mouvement/{R['oubli']}")[0]["operation"].startswith(("modif", "U", "u"))
+    assert ok(f"/journal/mouvement/{oubli}")[0]["operation"].startswith(("modif", "U", "u"))

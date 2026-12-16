@@ -17,7 +17,7 @@ const RACCOURCIS_RECHERCHE = {
   },
 };
 /** Clés montrées en exemple sous un champ vide. */
-const EXEMPLES_RECHERCHE = { article: ["nature:", "labo:", "fou:", "fam:", "atc:", "actif:"] };
+const EXEMPLES_RECHERCHE = { article: ["nature:", "labo:", "fou:", "fam:", "atc:", "statut:"] };
 
 /** Clés de recherche d'un fichier : clé → { param, champ, genre, libelle }. */
 function clesRecherche(e) {
@@ -153,6 +153,7 @@ function filtresRapides(e) {
   }
   if (e.champs.some((c) => c.col === "actif" && c.genre === "booleen")) r.push({ lib: "Actifs", col: "actif", val: "true", titre: "Seulement les fiches actives" });
   if (e.nom === "article") {
+    for (const s of (etat.statuts || []).slice(1)) if (s.actif) r.push({ lib: s.libelle.replace(/ \(.*/, ""), col: "statut", val: s.code, titre: `Statut : ${s.libelle}` });
     if (etat.lieu) r.push({ lib: "En stock ici", col: "_en_stock_lieu", val: String(etat.lieu.id), titre: `En stock : ${etat.lieu.nom}` });
     if (etat.lieu) r.push({ lib: "Au livret", col: "_livret_lieu", val: String(etat.lieu.id), titre: "Au livret de l'établissement du lieu de travail" });
     r.push({ lib: "Stupéfiants", col: "liste", val: "stupefiant" });

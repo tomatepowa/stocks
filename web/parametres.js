@@ -109,6 +109,7 @@ async function rechargerSchema() {
   etat.natures = s.natures;
   etat.roles = s.roles_magasin;
   etat.typesEmplacement = s.types_emplacement;
+  etat.statuts = s.statuts_article;
   etat.parametres = s.parametres;
   const nom = $(".barre .sous-titre");
   if (nom) nom.textContent = parametre("nom_installation", "pharmacie et économat");

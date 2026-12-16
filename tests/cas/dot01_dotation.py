@@ -1,5 +1,7 @@
 """DOT01 : dotation d'un service dont le stock n'est pas suivi, renouvelée par des sorties ; les stupéfiants le sont sur
 l'état récapitulatif d'administration (arrêté du 12 mars 2013, art. 3), jamais au-delà de la dotation."""
+import datetime
+
 from api import creer, lire, lister, ok, refuse
 from cas._aide import PEREMPTION, nouvel_article, page, recevoir, sortir
 from cas.bon13_imprimer import imprimer
@@ -50,14 +52,15 @@ def verifier(S, R):
     assert not next(m for m in ok(f"/e/mouvement?article_id={stup}&type=sortie"))["hors_regle"]
 
     # Au registre et sur le bon.
-    lignes = ok(f"/registre?magasin_id={S['mag']['PIN:RES']['id']}&article_id={stup}")["lignes"]
+    jour = datetime.date.today()
+    lignes = ok(f"/registre?pui_id={S['pui']['PIN']['id']}&article_id={stup}&du={jour - datetime.timedelta(1)}&au={jour}")["lignes"]
     assert any(f"Dotation, état {CODE}-ETAT-1" in (l["motif"] or "") for l in lignes), lignes
     assert f"{CODE}-ETAT-1" in imprimer(R["bon"])
 
     # À l'écran : rappel, puis dépassement, sauf sortie nominative.
     def dit(q, sejour=""):
         return scenario(f"""const form = {{ _type: "sortie", _dotation: new Map([[{stup}, 10]]), elements: {{ sejour: {{ value: "{sejour}" }} }} }};
-          return dotationLigne(form, await api("/api/e/article/{stup}"), {q});""", [("preparer.js", "dotationLigne")])
+          return dotationLigne(form, await api("/api/e/article/{stup}"), {q});""", [("app.js", "nf"), ("app.js", "enUnites"), ("preparer.js", "dotationLigne")])
     assert dit(10)[1] == "" and "Plus que la dotation" in dit(11)[1] and dit(11, "123")[1] == ""
 
     # Pas de dotation pour ce que l'armoire de l'UF suit déjà en stock.

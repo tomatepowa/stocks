@@ -85,6 +85,9 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ ART14 « À risque » réservé aux médicaments : refusé à l'économat et aux DM, sur la fiche comme par service ; un article à risque dans des services ne passe pas à un autre type.
 - ✅ ART15 Produit dangereux de l'économat : pictogrammes de danger (SGH01 à SGH09) et FDS ; refusé aux médicaments et aux DM.
 - ✅ ART16 Même unité, autre contenance : flacons AVASTIN de 4 ml et de 16 ml sous un même article se confirment ; deux boîtes d'une même seringue (0,4 ml) passent ; l'assistant ne coche qu'une contenance, reprise dans la désignation proposée.
+- ✅ ART17 Statut d'un article :
+  - en remplacement : ne se commande plus (le refus donne le remplaçant), se reçoit et s'épuise encore ;
+  - suspendu : ni vers une UF, ni vers l'armoire d'un service ; archivé : seulement sans stock.
 - ✅ ART90 Équivalence BDPM : « 500,00 mg » = « 500 mg », « 1000 mg/100 ml » = « 10 mg/1 ml ».
 
 ## Conditionnements : CND

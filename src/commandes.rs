@@ -101,7 +101,7 @@ pub async fn a_commander(
                   left join cde on cde.article_id = a.id
                   left join conso on conso.article_id = a.id
                   left join premiere p1 on p1.article_id = a.id
-                 where a.actif and article_utilisable(a.id, $2)
+                 where a.actif and refus_statut(a.id, 'commandable') is null and article_utilisable(a.id, $2)
                    and ($3::bigint is null or exists (select 1 from offre o where o.article_id = a.id and o.fournisseur_id = $3)
                         or (a.id = any($7) and $4::text is null))
                    and ($4::text is null or concat_ws(' ', a.code, a.designation, a.dci,
@@ -502,7 +502,7 @@ pub async fn ruptures(
                        union select article_id from conso where quantite > 0
                        union select article_id from cde),
             candidats as (
-                select a.*, d.statut, d.libelle, d.debut, d.remise_dispo, d.mise_a_jour, d.lien, d.touches, d.produits
+                select a.id, a.code, a.designation, a.unite_stock, a.dci, a.liste, a.nature, d.statut, d.libelle, d.debut, d.remise_dispo, d.mise_a_jour, d.lien, d.touches, d.produits
                   from article a
                   join nature n on n.code = a.nature
                   join magasin m on m.id = $1 and m.type = case when n.circuit = 'economat' then 'economat' else 'pui' end
@@ -561,7 +561,7 @@ pub async fn ruptures(
                                    (select json_build_object('statut', d2.statut, 'libelle', d2.libelle) from disponibilite_article(a2.id) d2) as disponibilite
                               from reference r1
                               join reference r2 on r2.actif and r2.article_id <> l.id and r2.cis is not null
-                              join article a2 on a2.id = r2.article_id and a2.actif and a2.nature = l.nature
+                              join article a2 on a2.id = r2.article_id and refus_statut(a2.id, 'delivrable') is null and a2.nature = l.nature
                               cross join lateral (select equivalence_cis(r1.cis, r2.cis) as niveau) eq
                               left join lateral disponibilite_bdpm(r2.cis, r2.cip13) d on true
                              where r1.article_id = l.id and r1.actif and r1.cis is not null and l.statut is not null

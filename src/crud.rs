@@ -120,6 +120,10 @@ pub async fn schema_json(State(etat): State<Arc<Etat>>) -> Result<Json<Value>, E
         .query_one("select coalesce(json_agg(r order by r.ordre, r.libelle), '[]')::text from type_emplacement r", &[])
         .await?
         .get(0));
+    let statuts = lire(c
+        .query_one("select coalesce(json_agg(r order by r.ordre, r.libelle), '[]')::text from statut_article r", &[])
+        .await?
+        .get(0));
     let parametres = lire(c
         .query_one("select coalesce(json_object_agg(cle, valeur), '{}')::text from parametre", &[])
         .await?
@@ -137,15 +141,23 @@ pub async fn schema_json(State(etat): State<Arc<Etat>>) -> Result<Json<Value>, E
         .as_array()
         .map(|v| v.iter().map(|r| json!([r["code"], r["libelle"]])).collect())
         .unwrap_or_default();
+    let choix_statuts: Vec<Value> = statuts
+        .as_array()
+        .map(|v| v.iter().map(|r| json!([r["code"], r["libelle"]])).collect())
+        .unwrap_or_default();
     let mut d = schema::description();
     for e in d["entites"].as_array_mut().into_iter().flatten() {
         let (magasin, emplacement) = (e["nom"] == "magasin", e["nom"] == "emplacement");
+        let article = e["nom"] == "article";
         for champ in e["champs"].as_array_mut().into_iter().flatten() {
             if champ["col"] == "nature" && champ["genre"] == "choix" {
                 champ["extra"] = json!(choix);
             }
             if magasin && champ["col"] == "role" {
                 champ["extra"] = json!(choix_roles);
+            }
+            if article && champ["col"] == "statut" {
+                champ["extra"] = json!(choix_statuts);
             }
             if emplacement && champ["col"] == "type" {
                 champ["extra"] = json!(choix_types);
@@ -155,6 +167,7 @@ pub async fn schema_json(State(etat): State<Arc<Etat>>) -> Result<Json<Value>, E
     d["natures"] = natures;
     d["roles_magasin"] = roles;
     d["types_emplacement"] = types_emplacement;
+    d["statuts_article"] = statuts;
     d["parametres"] = parametres;
     Ok(Json(d))
 }
@@ -362,7 +375,8 @@ pub async fn lister(
             ),
             // Articles suivis par un seuil dans ce lieu et dont il ne reste rien d'utilisable.
             ("_rupture", "article") => Some(
-                "(t.actif and exists (select 1 from article_magasin am where am.article_id = t.id and am.actif
+                "(t.actif and refus_statut(t.id, 'commandable') is null
+                  and exists (select 1 from article_magasin am where am.article_id = t.id and am.actif
                           and coalesce(am.point_commande, am.stock_mini) > 0
                           and am.magasin_id in (select magasins_commandes_ensemble($::text::bigint)))
                   and not exists (select 1 from stock s where s.article_id = t.id and s.quantite > 0
@@ -382,6 +396,8 @@ pub async fn lister(
                   and coalesce((select sum(s.quantite) from stock s where s.article_id = t.article_id and s.magasin_id = t.magasin_id
                           and (s.peremption is null or s.peremption >= current_date)), 0) <= coalesce(t.point_commande, t.stock_mini))",
             ),
+            // Articles que leur statut laisse commander, réceptionner ou délivrer (« commandable », « receptionnable », « delivrable »).
+            ("_permet", "article") => Some("refus_statut(t.id, $::text) is null"),
             ("_depuis", "mouvement") => Some("t.le >= $::text::date"),
             // Articles dont une référence porte ce code (CIP, UCD, GTIN, code-barres) ou ce code LPP ; ou ce laboratoire.
             ("_code", "article") => Some(

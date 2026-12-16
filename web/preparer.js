@@ -319,8 +319,8 @@ async function ajouterLigneBon(form, init = {}) {
     <td class="pb-dispo"></td><td class="rc-qte"><input type="text" inputmode="decimal" class="pb-qte" placeholder="Qté" aria-label="Quantité"><select class="pb-unite" title="Unité de la quantité"></select><div class="soit"></div></td>
     <td class="pb-lots"></td><td><button type="button" class="discret icone" title="Retirer cette ligne">✕</button></td>`;
   $("tbody", form).append(tr);
-  const combo = $(".combo", tr);
-  if (combo) activerCombo(combo, () => (form.elements.depuis.value ? { actif: "true", _en_stock: form.elements.depuis.value } : { actif: "true", _en_stock_lieu: etat.lieu.id }),
+  const combo = $(".combo", tr), permis = form._type === "sortie" ? { _permet: "delivrable" } : {};
+  if (combo) activerCombo(combo, () => (form.elements.depuis.value ? { actif: "true", _en_stock: form.elements.depuis.value, ...permis } : { actif: "true", _en_stock_lieu: etat.lieu.id, ...permis }),
     async (id) => { if (id) { await poserArticleBon(form, tr, { article: await api(`/api/e/article/${id}`) }); $(".pb-qte", tr).focus(); } });
   // Quantité changée : les lots se répartissent de nouveau d'office.
   const repartir = () => { if (tr._p) Object.assign(tr._p, { lots: null, ouvert: false }); majBon(form); };
@@ -342,7 +342,7 @@ async function poserArticleBon(form, tr, { article, quantite = "", lots = null, 
   const recues = form._origine ? form._origine.lignes.filter((m) => m.article_id === article.id) : [];
   tr._p = { article, lots, note, stock: [], recues: recues.length ? recues : null };
   $(".rc-article", tr).innerHTML = `<a href="#article/${article.id}" data-tunnel="1">${codeHtml(article.code)} ${esc(article.designation)}</a>${
-    ["stupefiant", "assimile_stupefiant"].includes(article.liste) ? ` <span class="badge petit alerte">stup.</span>` : ""}<div class="pb-risque"></div><div class="pb-indication"></div>`;
+    ["stupefiant", "assimile_stupefiant"].includes(article.liste) ? ` <span class="badge petit alerte">stup.</span>` : ""}${statutHtml(article)}<div class="pb-risque"></div><div class="pb-indication"></div>`;
   $(".pb-unite", tr).innerHTML = `<option value="" data-q="1">${esc(article.unite_stock)}</option>${conds.filter((k) => Number(k.quantite) > 1).map((k) => `<option value="${k.id}" data-q="${k.quantite}">${esc(k.libelle)}</option>`).join("")}`;
   $(".pb-qte", tr).value = String(quantite).replace(".", ",");
   await chargerStockBon(form, tr);
