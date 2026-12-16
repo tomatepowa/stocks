@@ -12,6 +12,8 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      TZ: Europe/Paris # comme la base : « aujourd'hui » est le même jour pour les tests et pour le serveur
     steps:
       - uses: actions/checkout@v4
 
