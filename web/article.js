@@ -168,7 +168,7 @@ async function completerAtc(a) {
       `<span class="badge petit alerte" title="Classement déduit des conditions de délivrance de la BDPM">BDPM : ${esc(LISTES_BDPM[l] || l)}, à vérifier</span>`),
     d.mitm ? `<span class="badge petit" title="Médicament d'intérêt thérapeutique majeur (ANSM)">MITM</span>` : "",
   ].filter(Boolean);
-  if (morceaux.length) carte.insertAdjacentHTML("afterbegin", `<div class="entier" id="ca-bdpm"><label>BDPM</label><span>${morceaux.join(" ")}</span></div>`);
+  if (morceaux.length) carte.insertAdjacentHTML("afterbegin", `<div id="ca-bdpm"><label>BDPM</label><span>${morceaux.join(" ")}</span></div>`);
 }
 
 /** Lecture : la carte ; saisie : le formulaire complet. */

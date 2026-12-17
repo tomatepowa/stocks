@@ -47,7 +47,8 @@ référentiels officiels dans [README.md](README.md).
   = un cas (ou `ANOMALIE` dans le cas). Éviter curl depuis Git Bash : les accents s'y abîment.
 - Les heredocs contenant `$$(` ou `.remove()` sont bloqués par la vérification de sécurité du shell :
   écrire le script avec Write dans le scratchpad, puis l'exécuter.
-- Écran de l'utilisateur petit (~1366×577 dans Chrome) : tester à cette taille.
+- Écran de l'utilisateur petit (~1366×577 dans Chrome), mais les clients ont des écrans courants : tester une page à 1366×577, 1536×730,
+  1920×945 et 2560×1305 (zone utile du navigateur). Minimum : 1280. Pas de version mobile.
 
 ## Architecture
 
@@ -83,6 +84,7 @@ référentiels officiels dans [README.md](README.md).
 | `src/gs1.rs` | Lecture d'un code scanné : GS1 (parenthèses ou brut), HIBC, simple ; clé de contrôle |
 | `src/en_ligne.rs` | Identification d'un code (BDPM, EUDAMED, puis GUDID et Open Facts en ligne), répertoire des entreprises ; réponses gardées dans `ref_en_ligne` |
 | `web/app.js` | Cœur du front : menu, listes, fiches, combos, mouvements, onglets, impacts |
+| `web/ecran.js` | Largeur de l'écran : les infos cumulées des tableaux de fichiers redeviennent des colonnes quand la place le permet (paliers de mise en page : fin de `style.css`, « Écrans ») |
 | `web/bons.js` | Fiches des réceptions et des bons numérotés, détail de leurs lignes |
 | `web/adresses.js` | Adresses lisibles, pages outils, liens internes |
 | `web/filtres.js` | Recherche des listes : mots cumulés, raccourcis `clé:valeur` (`labo:`, `nature:`, `-clé:` pour exclure), filtres d'un clic, pastilles (un clic inverse « est » / « sauf »), menu « Ajouter un filtre » des listes (critères tirés du schéma, `criteresFiltre`) |
@@ -262,7 +264,9 @@ référentiels officiels dans [README.md](README.md).
 
 - **Thème clair uniquement**, contraste net entre les données et la structure de la page (sans
   noir et blanc pur). Pas de look « logiciel daté plein de champs ».
-- **Pas de défilement horizontal** : écran ~1366×577. Regrouper plusieurs infos sur une ligne, listes
+- **Toutes les largeurs d'ordinateur**, de 1280 à 2560 : compact sur un portable, et la place utilisée sur un grand écran (infos en colonnes,
+  fiche et tableaux liés côte à côte, champs qui ne s'étirent pas en bandes vides). La place d'un contenu se règle par `@container page`.
+- **Pas de défilement horizontal**, dès 1280 px. Regrouper plusieurs infos sur une ligne, listes
   compactes.
 - La **fiche est au centre** de l'écran, en page entière ; en-tête fixe avec le rattachement de l'objet ;
   liste latérale pour passer d'un élément à l'autre (‹ ›, Alt+↑/↓). Lecture par défaut, « Modifier » / F2 /

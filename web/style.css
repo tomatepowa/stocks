@@ -24,8 +24,8 @@
   --police: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
   --barre-h: 44px;
-  --menu-l: 208px;
-  --nav-l: 288px;
+  --nav-l: 260px;
+  --marge: 24px;
 }
 
 html { color-scheme: light; }
@@ -79,7 +79,7 @@ body:not(.mode-fiche) #navigation { display: none; }
 
 /* ------------------------------------------------------------------ Page */
 
-#page { padding: 16px 24px 40px; min-width: 0; }
+#page { padding: 16px var(--marge) 40px; min-width: 0; container: page / inline-size; }
 h1 { font-size: 20px; margin: 0; line-height: 1.25; }
 .vide { color: var(--fg-doux); }
 
@@ -101,7 +101,7 @@ button.icone { width: 32px; padding: 0; justify-content: center; }
 button.danger { color: var(--alerte); }
 button.petit, a.bouton.petit { height: 26px; padding: 0 8px; font-size: 12px; }
 
-input[type=text], input[type=search], input[type=number], input[type=date], select, textarea {
+input[type=text], input[type=search], input[type=number], input[type=date], input[type=month], select, textarea {
   width: 100%; padding: 6px 9px; min-height: 32px;
   border: 1px solid var(--trait); border-radius: var(--rayon-petit); background: var(--fond);
 }
@@ -195,7 +195,7 @@ th.triable:hover { color: var(--fg); }
 
 .tete {
   position: sticky; top: var(--barre-h); z-index: 5; background: var(--fond-page);
-  margin: -16px -24px 16px; padding: 10px 24px 0; border-bottom: 1px solid var(--trait);
+  margin: -16px calc(-1 * var(--marge)) 16px; padding: 10px var(--marge) 0; border-bottom: 1px solid var(--trait);
 }
 .fil { font-size: 12px; color: var(--fg-doux); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fil a { text-decoration: none; }
@@ -334,7 +334,7 @@ button.prendre:hover { background: #d4e3f0; }
   position: fixed; inset: 0; z-index: 40; background: rgba(31, 30, 28, .35);
   display: flex; align-items: flex-start; justify-content: center; padding: 48px 16px; overflow-y: auto;
 }
-.fenetre { background: var(--fond); border-radius: 10px; box-shadow: var(--ombre); width: min(1100px, 100%); padding: 16px 20px 18px; }
+.fenetre { background: var(--fond); border-radius: 10px; box-shadow: var(--ombre); width: min(clamp(1100px, 70vw, 1440px), 100%); padding: 16px 20px 18px; }
 .fenetre.petite { width: min(520px, 100%); }
 .fenetre.moyenne { width: min(780px, 100%); }
 dialog.question { width: min(460px, calc(100% - 32px)); padding: 18px 20px; border: 0; border-radius: 10px; background: var(--fond); color: var(--fg); box-shadow: var(--ombre); }
@@ -492,7 +492,8 @@ option.per-perime { color: var(--alerte); }
 .date-ref.autre-jour input { background: var(--attention-fond); border-color: #e0a040; color: #8a5300; font-weight: 600; }
 /* Paramètres généraux */
 .bo-message { min-height: 24px; margin: 6px 0; }
-.bo-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.bo-params { columns: 320px; column-gap: 12px; }
+.bo-params .panneau-admin { break-inside: avoid; margin-bottom: 12px; }
 .bo-params .aide-champ { font-size: 12px; color: var(--fg-pale); margin-top: 2px; }
 .bo-fixe { margin: 16px 0; font-size: 13px; color: var(--fg-doux); }
 .bo-fixe summary { cursor: pointer; font-weight: 600; color: var(--fg); }
@@ -579,19 +580,6 @@ tr.a-retrouver td { background: #fff8e6; }
 .ligne-champs .filtre { min-width: 220px; }
 td.exemples { color: var(--fg-doux); white-space: normal; font-size: 12px; }
 
-/* ------------------------------------------------------------------ Écrans étroits */
-
-@media (max-width: 1100px) {
-  :root { --nav-l: 240px; --menu-l: 190px; }
-}
-@media (max-width: 900px) {
-  .cadre, body.mode-fiche .cadre, body.nav-repliee.mode-fiche .cadre { grid-template-columns: minmax(0, 1fr); }
-  #navigation { display: none; }
-  #page { padding: 12px 16px 32px; }
-  .tete { margin: -12px -16px 12px; padding: 8px 16px 0; }
-  .tete-liste input[type=search] { width: 100%; }
-}
-
 /* ================================================================== Fiche en lecture, en-tête compact,
    structure, administration (petit écran : la densité d'abord). */
 
@@ -647,7 +635,6 @@ td.exemples { color: var(--fg-doux); white-space: normal; font-size: 12px; }
   .puces { margin-top: 3px; }
   .resume-stock { margin-top: 3px; }
 }
-@media (max-width: 1400px) { :root { --nav-l: 240px; --menu-l: 190px; } }
 .tete-liste select { width: auto; max-width: 100%; }
 
 /* ================================================================== Registre des stupéfiants */
@@ -669,7 +656,7 @@ table.registre td.ecart { color: var(--alerte); font-weight: 700; }
   body { background: #fff; font-size: 10pt; }
   .barre, #panneau-menu, #navigation, .sommaire, .lies, .sans-impression, .sous-titre-page + .tableau .ecart:empty { display: none !important; }
   .cadre, body.mode-fiche .cadre { display: block; }
-  #page { padding: 0; }
+  #page { padding: 0; container-type: normal; }
   .tableau { border: 0; overflow: visible; }
   table.registre { border-collapse: collapse; }
   table.registre th, table.registre td { border: 1px solid #999; font-size: 9pt; }
@@ -688,10 +675,6 @@ table.registre td.ecart { color: var(--alerte); font-weight: 700; }
 .type-fiche { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--teinte); line-height: 1.2; }
 .sous-titre-fiche { font-size: 13px; color: var(--fg-doux); margin-top: 1px; }
 
-.bandeau-type { display: flex; align-items: center; gap: 12px; margin: -6px 0 10px; padding: 8px 12px;
-  background: #fff; border: 1px solid #e6e1d8; border-left: 5px solid var(--teinte); border-radius: 10px; }
-.bandeau-type strong { display: block; font-size: 18px; }
-.bandeau-type span { font-size: 13px; color: var(--fg-doux); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
 .nav-tete { border-top: 4px solid transparent; }
@@ -908,7 +891,6 @@ select.indication { width: 100%; max-width: 420px; min-width: 0; }
 kbd { font: 600 10.5px var(--mono); color: var(--fg-doux); background: #fff; border: 1px solid var(--trait); border-bottom-width: 2px; border-radius: 5px; padding: 1px 5px; }
 #etat-serveur { display: inline-flex; align-items: center; gap: 5px; }
 #etat-serveur::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
-@media (max-width: 1400px) { #etat-serveur { display: none; } .aller { min-width: 170px; } }
 @media (max-width: 1060px) { .espaces button[data-groupe]:not(.espace-tout) { display: none; } .espaces .espace-tout { display: inline-flex; } }
 
 /* Panneau d'un espace : des tuiles, avec ce que contient chaque fichier. */
@@ -951,7 +933,7 @@ kbd { font: 600 10.5px var(--mono); color: var(--fg-doux); background: #fff; bor
 .pal-pied { display: flex; gap: 16px; padding: 6px 16px; border-top: 1px solid var(--trait); font-size: 11.5px; color: var(--fg-pale); background: #faf9f6; }
 
 /* Accueil : le parcours du produit, et ce qui attend à chaque étape */
-.accueil { max-width: 1400px; margin: 0 auto; }
+.accueil { max-width: 1760px; margin: 0 auto; }
 .accueil-titre { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
 .accueil-titre h1 { font-size: 22px; }
 .accueil-titre span { color: var(--fg-doux); font-size: 15px; }
@@ -979,7 +961,7 @@ kbd { font: 600 10.5px var(--mono); color: var(--fg-doux); background: #fff; bor
 .recents .pal-ligne:hover { border-color: var(--accent); }
 
 /* ================================================================== Fiche : en-tête, sommaire, feuille par thèmes */
-.tete { padding: 8px 24px 0; box-shadow: 0 6px 12px -10px rgba(31, 30, 28, .25); border-bottom: 0;
+.tete { padding: 8px var(--marge) 0; box-shadow: 0 6px 12px -10px rgba(31, 30, 28, .25); border-bottom: 0;
   background: linear-gradient(var(--fond-page), var(--fond-page)) padding-box; }
 .tete::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--teinte); }
 .titre-texte { min-width: 0; }
@@ -1095,7 +1077,7 @@ a.maillon:hover { background: color-mix(in srgb, var(--teinte) 12%, #fff); }
 
 /* Fiches liées : sous la feuille, une section par fichier, à la couleur du fichier. */
 .lies { margin-top: 18px; display: grid; gap: 14px; }
-.lies:empty { display: none; }
+.lies:empty { margin-top: 0; }  /* affichée même vide : ecran.js y mesure la largeur des colonnes */
 .lie { min-width: 0; }
 .lie-tete { display: flex; align-items: center; gap: 8px; padding: 0 2px 6px; }
 .lie-tete h2 { margin: 0; font-size: 15px; font-weight: 700; }
@@ -1121,9 +1103,7 @@ body.defile .sommaire { padding: 5px 0 6px; }
 .sommaire a { height: 22px; padding: 0 8px; font-size: 12px; gap: 4px; }
 .theme { grid-template-columns: 132px minmax(0, 1fr); }
 .theme-titre { padding-left: 16px; }
-@media (max-width: 1400px) { :root { --nav-l: 218px; } .sommaire a { padding: 0 7px; font-size: 11.5px; } }
 .palette-voile { background: rgba(31, 30, 28, .38) !important; }
-.bandeau-type .pastille-fichier { color: #fff; font-size: 11px; }
 
 /* Article-site : réglage local ou valeur de l'article qui s'applique. */
 .valeur-heritee { color: var(--fg-doux); font-weight: 450; }
@@ -1132,7 +1112,7 @@ body.defile .sommaire { padding: 5px 0 6px; }
 .origine.local { color: #0b6b5c; background: #dcf1ec; }
 .sections:not(.lecture) .champ.redefini > label { color: #0b6b5c; font-weight: 600; }
 .sections:not(.lecture) .champ.redefini select, .sections:not(.lecture) .champ.redefini input:not([type=hidden]) { border-color: #6fbfae; }
-.vs-filtres .filtre { max-width: 165px; }
+.vs-filtres .filtre { max-width: clamp(165px, 10.5vw, 260px); }
 
 /* Frise d'avancement : étapes faites, en cours, à venir */
 .frise { display: flex; list-style: none; margin: 0; padding: 2px 0 10px; }
@@ -1198,17 +1178,16 @@ body.defile .sommaire { padding: 5px 0 6px; }
 .sa-groupe td { background: #eef3f7; border-bottom: 2px solid #d5dee6; }
 .sa-magasin { padding-left: 26px !important; }
 .lie-tete .espace { flex: 1; }
-/* Carte « Article » (lecture) : dense, 4 colonnes */
+/* Carte « Article » (lecture) : dense, autant de colonnes que la place en permet */
 .fa-bloc[hidden] { display: none; }
 #carte-article { background: #fff; border: 1px solid var(--trait); border-radius: 10px; padding: 8px 14px 10px; margin-bottom: 14px; }
 #carte-article .lie-tete { padding: 0 0 6px; border: 0; background: none; }
-.fa-carte { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 18px; }
+.fa-carte { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 6px 18px; }
 .fa-carte > div { display: grid; gap: 0; min-width: 0; }
 .fa-carte label { font-size: 11.5px; color: var(--fg-doux); }
 .fa-carte span { font-size: 13.5px; overflow-wrap: anywhere; }
 .fa-carte .large { grid-column: span 2; }
 .fa-carte .entier { grid-column: 1 / -1; }
-@media (max-width: 800px) { .fa-carte { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* Produits → boîtes → prix */
 .fa-arbre td { padding-top: 4px; padding-bottom: 4px; }
 .fa-arbre .fa-produit td { background: #eef5f7; border-top: 1px solid #cfe0e5; }
@@ -1288,7 +1267,7 @@ button.ev-mini:hover, button.ev-mini:focus-visible { border-color: var(--trait-f
 select.ev-duree { width: auto; height: 26px; padding: 0 6px; font-size: 12px; }
 .vs-duree select.ev-duree { height: 32px; }
 .ac-lignes th select.ev-duree { width: 80px; }
-dialog.question.ev-fenetre { width: min(880px, calc(100% - 32px)); padding: 14px 18px; }
+dialog.question.ev-fenetre { width: min(clamp(880px, 60vw, 1280px), calc(100% - 32px)); padding: 14px 18px; }
 .ev-barre { display: flex; align-items: center; gap: 10px; margin: 4px 0 8px; }
 .ev-barre .espace { flex: 1; }
 .ev-bilan { display: flex; flex-wrap: wrap; gap: 4px 26px; min-height: 58px; }
@@ -1324,7 +1303,7 @@ dialog.question.ev-fenetre { width: min(880px, calc(100% - 32px)); padding: 14px
 .ligne-visee td { background: var(--accent-fond); }
 
 /* Récapitulatif avant d'enregistrer une réception ou un bon : le stock ne change qu'après confirmation. */
-dialog.question.recap { width: min(940px, calc(100% - 32px)); max-height: calc(100vh - 24px); padding: 14px 18px; }
+dialog.question.recap { width: min(clamp(940px, 62vw, 1280px), calc(100% - 32px)); max-height: calc(100vh - 24px); padding: 14px 18px; }
 dialog.recap form { display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 52px); }
 .recap-entete { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; }
 .recap-alerte { margin: 0 !important; padding: 4px 8px; border-radius: var(--rayon-petit); background: var(--attention-fond); color: #8a5300; font-weight: 600; }
@@ -1548,7 +1527,7 @@ a.mg-tuile:hover { border-color: var(--trait-fort); }
 
 .voile-tunnel { padding: calc(8px + var(--rang, 0) * 10px) calc(10px + var(--rang, 0) * 10px) 8px; overflow: hidden; z-index: 45; }
 .fenetre-tunnel {
-  width: 100%; height: 100%; max-width: 1340px; padding: 0; display: flex; flex-direction: column; overflow: hidden;
+  width: 100%; height: 100%; max-width: 1760px; padding: 0; display: flex; flex-direction: column; overflow: hidden;
   border: 1px solid var(--trait-fort); box-shadow: 0 12px 40px rgba(31, 30, 28, .32);
 }
 .tunnel-tete {
@@ -1610,7 +1589,7 @@ body.en-tunnel.mode-fiche .cadre { grid-template-columns: minmax(0, 1fr); }
 .mj-sources .mj-tete td { background: var(--fond-doux); border-top: 1px solid var(--trait-fort); }
 .mj-ref { padding-left: 20px !important; }
 /* Fenêtre des modifications d'une version, avant de l'appliquer. */
-dialog.question.mj-fenetre { width: min(1180px, calc(100% - 32px)); max-width: none; max-height: calc(100vh - 16px); padding: 14px 18px; }
+dialog.question.mj-fenetre { width: min(clamp(1180px, 76vw, 1600px), calc(100% - 32px)); max-width: none; max-height: calc(100vh - 16px); padding: 14px 18px; }
 .mj-cadre { display: flex; flex-direction: column; gap: 8px; height: calc(100vh - 60px); }
 .mj-outils { display: flex; align-items: center; gap: 12px; }
 .mj-outils .onglets-circuit { margin: 0; }
@@ -1657,8 +1636,8 @@ dialog.question.mj-fenetre { width: min(1180px, calc(100% - 32px)); max-width: n
 .jt-jeton { font-weight: 600; user-select: all; overflow-wrap: anywhere; }
 
 /* Sélection : documents à gauche, lignes du document ouvert à droite. */
-dialog.question.sel-fenetre { width: min(1080px, calc(100% - 32px)); max-width: none; max-height: calc(100vh - 16px); padding: 14px 18px; }
-.sel-cadre { display: flex; flex-direction: column; gap: 8px; height: calc(100vh - 60px); max-height: 640px; }
+dialog.question.sel-fenetre { width: min(clamp(1080px, 72vw, 1480px), calc(100% - 32px)); max-width: none; max-height: calc(100vh - 16px); padding: 14px 18px; }
+.sel-cadre { display: flex; flex-direction: column; gap: 8px; height: calc(100vh - 60px); max-height: 860px; }
 .sel-outils { display: flex; align-items: center; gap: 12px; }
 .sel-outils .onglets-circuit { margin: 0; }
 .sel-outils input { margin-left: auto; width: 260px; }
@@ -1675,3 +1654,111 @@ dialog.question.sel-fenetre { width: min(1080px, calc(100% - 32px)); max-width: 
 .sel-ferme { opacity: .6; }
 .sel-cadre .actions { margin: 0; align-items: center; }
 .ac-tete #pb-selection, .rc-tete #rc-selection { flex: 0 0 auto; }
+
+/* ================================================================== Écrans
+   Ordinateurs seulement (pas de version mobile), de 1280 à 2560 px de large :
+   - compact    moins de 1400 px : portables 1366 × 768, 1280 × 720 ;
+   - courant    de 1400 à 1799 px : 1440, 1536 (1920 à 125 %), 1600, 1680 ;
+   - large      dès 1800 px : 1920 × 1080, 1920 × 1200 ;
+   - très large dès 2300 px : 2560 × 1440, 3840 à 150 %.
+   Les paliers de la fenêtre (@media) règlent la liste latérale, les marges et la barre ; ceux de la page (@container page)
+   règlent ce qu'elle contient, selon la place laissée par la liste latérale. Les colonnes des tableaux : ecran.js. */
+
+@media (max-width: 1399px) {
+  :root { --nav-l: 218px; --marge: 16px; }
+  .sommaire a { padding: 0 7px; font-size: 11.5px; }
+  #etat-serveur { display: none; }
+  .aller { min-width: 170px; }
+}
+@media (min-width: 1800px) {
+  :root { --nav-l: 340px; --marge: 28px; }
+  .barre { gap: 8px; padding: 0 16px; }
+  .lieu { width: 270px; }
+  .espaces button { padding: 0 15px; }
+  .aller { min-width: 380px; margin-left: 14px; }
+}
+@media (min-width: 2300px) {
+  :root { --nav-l: 380px; --marge: 36px; }
+  .aller { min-width: 520px; }
+}
+
+/* Liste latérale : code et libellé sur une ligne dès qu'elle est assez large, l'un sous l'autre sinon. */
+.nav-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.nav-lib { flex: 1 1 170px; min-width: 0; }
+.nav-lib.nav-sous { flex-basis: 100%; }
+
+/* Liste d'un fichier : nom, recherche et boutons sur une ligne ; à quoi sert le fichier, s'il reste de la place. */
+.tete-fichier { flex-wrap: wrap; }
+.tf-nom { display: flex; align-items: center; gap: 10px; margin-right: 6px; }
+.tf-nom > div { display: grid; }
+.tf-nom h1 { font-size: 18px; line-height: 1.15; margin: 0; white-space: nowrap; }
+.tf-nom .compte { line-height: 1.2; white-space: nowrap; }
+.tf-nom .compte:empty::before { content: "…"; }
+.tf-aide { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--fg-pale); }
+.tableau.principal td { padding-left: 12px; padding-right: 12px; }
+.tableau.principal th { padding-left: 12px; padding-right: 12px; }
+th.num { text-align: right; }
+.tableau td.code { width: 1%; }
+
+/* Champs des pages outils : ils s'étirent, sans devenir des bandes vides. */
+.ac-tete .filtre, .rc-tete .filtre, .ligne-champs .filtre { max-width: 440px; }
+.vs-filtres .filtre { max-width: clamp(165px, 10.5vw, 260px); }
+
+/* Fiches liées : autant de colonnes que la page en contient ; un tableau trop large (ecran.js) ou une synthèse prend tout. */
+.lies { grid-template-columns: repeat(auto-fill, minmax(min(100%, 680px), 1fr)); gap: 16px; grid-auto-flow: dense; align-items: start; }
+.lies > .fa-bloc, .lies > .mg-synthese, .lies > #s-structure, .lies > .lie-vides, .lies > .fa-reste,
+.lies > .lie:has(> .lie-corps > .tableau.large) { grid-column: 1 / -1; }
+
+@container page (min-width: 1300px) {
+  /* Document (commande, réception, bon) : ses lignes, et à côté son identité et ses modifications. */
+  .fiche-corps.document { display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 24%, 440px); gap: 16px; align-items: start; }
+  .fiche-corps.document .prix-connus:last-child { margin-bottom: 0; }
+  .cell-ref { max-width: 64ch; }
+  /* Thèmes d'une fiche : deux par rangée. */
+  .feuille { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 600px), 1fr)); }
+}
+@container page (min-width: 1400px) {
+  /* Article : ses produits et ses magasins, et à côté ce qu'on gère. La saisie reprend toute la largeur. */
+  .fiche-corps.article:has(> #carte-article:not([hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) clamp(290px, 21%, 400px); gap: 16px; align-items: start; }
+  .fiche-corps.article > .fc-principal { display: none; }
+  .fiche-corps.article > .fc-cote { grid-column: 1; grid-row: 1; min-width: 0; }
+  .fiche-corps.article > #carte-article { grid-column: 2; grid-row: 1; margin: 0; position: sticky; top: calc(var(--barre-h) + var(--tete-h, 120px) + 10px); }
+  .fiche-corps.article:has(> #carte-article:not([hidden])) .lies { margin-top: 0; }
+  .fiche-corps.article > #carte-article .fa-carte { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; }
+}
+@container page (min-width: 1500px) {
+  .accueil-titre h1 { font-size: 26px; }
+  .etape { padding: 16px 18px; }
+  .etape h2 { font-size: 17px; margin-bottom: 12px; }
+  .etape-no { width: 26px; height: 26px; font-size: 14px; }
+  .compteur { grid-template-columns: 48px minmax(0, 1fr); padding: 7px 6px; }
+  .compteur b { font-size: 25px; }
+  .compteur span { font-size: 14.5px; }
+  .etape-actions a.bouton { height: 38px; font-size: 14.5px; }
+}
+/* Écran de 1280 px : les cellules des produits et des prix passent à la ligne plutôt que de déborder. */
+@container page (max-width: 1060px) {
+  .fa-arbre td.num, .fa-arbre thead th { white-space: normal; }
+}
+/* Feuille étroite (à côté d'un document) : le titre du thème passe au-dessus de ses champs. */
+@container (max-width: 640px) {
+  .theme { grid-template-columns: minmax(0, 1fr); }
+  .theme-titre { padding: 10px 16px 0; }
+  .theme-titre h2 { margin: 0; }
+  .theme-num { font-size: 16px; }
+  .champs { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .champs .champ[data-col] { grid-column: auto; }
+}
+/* Réception : quantité et unité, magasin et emplacement sur la même ligne. */
+@container (min-width: 1450px) {
+  .rc-lignes .rc-qte { white-space: nowrap; }
+  .rc-lignes .rc-qte input { margin-bottom: 0; }
+  .rc-lignes .rc-qte select { width: auto; max-width: 190px; }
+  .rc-lignes td.rc-emplacement > .rc-magasin, .rc-lignes td.rc-emplacement > .combo { display: inline-block; width: calc(50% - 4px); margin: 0; vertical-align: middle; }
+  .rc-lignes td.rc-emplacement { width: 24%; }
+}
+/* Fenêtre du navigateur rétrécie : la liste latérale s'efface. */
+@media (max-width: 900px) {
+  .cadre, body.mode-fiche .cadre, body.nav-repliee.mode-fiche .cadre { grid-template-columns: minmax(0, 1fr); }
+  #navigation { display: none; }
+}

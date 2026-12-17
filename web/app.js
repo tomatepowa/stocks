@@ -441,6 +441,7 @@ async function demarrer() {
   activerAdresses();
   activerTunnels();
   activerEvolutions();
+  activerEcran();
   window.addEventListener("beforeunload", (ev) => { if (etat.modifie) { ev.preventDefault(); ev.returnValue = ""; } });
   window.addEventListener("scroll", () => requestAnimationFrame(suivreSommaire), { passive: true });
   for (const ev of ["wheel", "touchmove", "mousedown", "keydown"]) window.addEventListener(ev, () => { etat.sectionDemandee = null; }, { passive: true });
@@ -658,6 +659,7 @@ function router(demandee = lireAdresse()) {
     return;
   }
   fermerPanneau();
+  tableauxAffiches.clear();
   const ancien = etat.hash;
   poserAdresse(demandee);
   document.title = parametre("nom_installation", "Stocks pharmacie et économat");
@@ -732,13 +734,10 @@ async function pageListe() {
   etat.fiche = null;
   const action = actionListe(e.nom, m.filtres);
   $("#page").innerHTML = `
-    <div class="bandeau-type" style="--teinte: ${teinte(e)}">${pastille(e)}<div><strong>${esc(e.pluriel)}</strong>
-      <span>${esc(description(e))}</span></div></div>
-    <div class="tete-liste">
-      <h1 class="sr">${esc(e.pluriel)}</h1>
+    <div class="tete-liste tete-fichier" style="--teinte: ${teinte(e)}">
+      <div class="tf-nom" title="${esc(description(e))}">${pastille(e)}<div><h1>${esc(e.pluriel)}</h1><span class="compte" id="compte"></span></div></div>
       <input type="search" id="recherche" placeholder="Rechercher : code, libellé… ou clé:valeur" value="${esc(m.q)}">
-      <span class="compte" id="compte"></span>
-      <span class="espace"></span>
+      <span class="tf-aide">${esc(description(e))}</span>
       ${["stock", "lot"].includes(e.nom) ? champDateReference() : ""}
       ${e.nom === "stock" ? choixDuree() : ""}
       ${action ? `<a class="bouton principal" href="${action[1]}">${action[0]}</a>` : ""}
@@ -809,12 +808,12 @@ async function chargerListe() {
     ? await tableau(e, lignes, null, m.tri, true) + `<div class="liste-suite"><button type="button" hidden></button></div>`
     : `<p class="vide">Aucune fiche${filtre ? " pour ces critères" : ""}.</p>`;
   lierLignes($("#liste"), e.nom);
-  for (const th of $$("#liste th[data-col]")) {
-    th.addEventListener("click", () => {
-      m.tri = m.tri && m.tri.col === th.dataset.col ? { col: th.dataset.col, sens: -m.tri.sens } : { col: th.dataset.col, sens: 1 };
-      chargerListe();
-    });
-  }
+  $("#liste thead")?.addEventListener("click", (ev) => {
+    const th = ev.target.closest("th[data-col]");
+    if (!th) return;
+    m.tri = m.tri && m.tri.col === th.dataset.col ? { col: th.dataset.col, sens: -m.tri.sens } : { col: th.dataset.col, sens: 1 };
+    chargerListe();
+  });
   // Pages suivantes : quand le bas de la liste approche, ou au clic sur le bouton.
   const bouton = $("#liste .liste-suite button");
   if (!bouton) return;
@@ -824,6 +823,7 @@ async function chargerListe() {
     bouton.hidden = reste <= 0;
     bouton.textContent = `Afficher ${nf.format(Math.min(reste, PAGE_LISTE))} de plus (${nf.format(reste)} restantes)`;
   };
+  const affiche = tableauxAffiches.get($("#liste .tableau").dataset.tableau);
   const suite = async () => {
     if (enCours || charges >= total || etat.jetonListe !== jeton) return;
     enCours = true;
@@ -832,7 +832,9 @@ async function chargerListe() {
       const r = await apiListe(`/api/e/${e.nom}?${p}`);
       if (etat.jetonListe !== jeton) return;
       const t = document.createElement("template");
-      t.innerHTML = await tableau(e, r.lignes, null, m.tri, true);
+      // Mêmes colonnes que les lignes déjà là : réparties d'après elles, pas d'après la suite.
+      t.innerHTML = await tableau(e, r.lignes, null, m.tri, true, affiche.lignes);
+      affiche.lignes = [...affiche.lignes, ...r.lignes];
       const nouvelles = $$("tbody tr", t.content);
       $("#liste tbody").append(...nouvelles);
       for (const tr of nouvelles) tr.addEventListener("click", () => { location.hash = `#${e.nom}/${tr.dataset.id}`; });
@@ -919,7 +921,7 @@ function suiviLigneCommande(l) {
   }
 }
 
-async function tableau(e, lignes, sauf, tri = null, principal = false) {
+async function tableau(e, lignes, sauf, tri = null, principal = false, repere = lignes) {
   const visibles = e.champs.filter((c) => c.liste && c.col !== sauf);
   // Cases à cocher : pastilles (et « Inactif » se lit déjà sur la ligne grisée).
   const cases = visibles.filter((c) => c.genre === "booleen");
@@ -930,11 +932,14 @@ async function tableau(e, lignes, sauf, tri = null, principal = false) {
     dessous.set(col, autres.map((a) => visibles.find((c) => c.col === a)).filter(Boolean));
   }
   const absorbees = new Set([...dessous.values()].flat().map((c) => c.col));
-  const cols = visibles.filter((c) => c.genre !== "booleen" && !absorbees.has(c.col));
+  let cols = visibles.filter((c) => c.genre !== "booleen" && !absorbees.has(c.col));
   const titre = (cols.find((c) => CELLULE_TITRE.includes(c.col)) || cols[0] || {}).col;
   // Le code, puis le nom : toujours les premières colonnes d'un fichier qui a des codes.
   const place = (c) => (c.col === "code" ? 0 : c.col === titre ? 1 : 2);
   if (cols.some((c) => c.col === "code")) cols.sort((a, b) => place(a) - place(b));
+  // Écran large : les informations cumulées redeviennent des colonnes (ecran.js).
+  const repartition = repartirColonnes(cols, dessous, repere, titre, principal);
+  cols = repartition.cols;
   // Étiquette d'un lien : calculée par le serveur (_l_<col>).
   const lien = (l, c) => l[`_l_${c.col}`];
   // Liste de page : déjà triée par le serveur (elle arrive par pages).
@@ -955,18 +960,22 @@ async function tableau(e, lignes, sauf, tri = null, principal = false) {
   }
   const entete = cols.map((c) => {
     const fleche = tri && tri.col === c.col ? (tri.sens > 0 ? " ▲" : " ▼") : "";
-    const sous = (dessous.get(c.col) || []).map((x) => x.libelle).join(" · ");
-    return `<th${principal ? ` data-col="${c.col}" class="triable"` : ""}>${esc(c.libelle)}${fleche}${sous ? `<span class="th-sous">${esc(sous)}</span>` : ""}</th>`;
+    const sous = (repartition.dessous.get(c.col) || []).map((x) => x.libelle).join(" · ");
+    const classes = [principal && "triable", ["decimal", "entier"].includes(c.genre) && "num"].filter(Boolean).join(" ");
+    return `<th${principal ? ` data-col="${c.col}"` : ""}${classes ? ` class="${classes}"` : ""}>${esc(c.libelle)}${fleche}${sous ? `<span class="th-sous">${esc(sous)}</span>` : ""}</th>`;
   }).join("");
-  let html = `<div class="tableau${principal ? " principal" : ""}"><table><thead><tr>${entete}</tr></thead><tbody>`;
+  const numero = String(++numeroTableau);
+  tableauxAffiches.set(numero, { e, lignes, sauf, tri, principal, signature: repartition.signature });
+  let html = `<div class="tableau${principal ? " principal" : ""}${repartition.large ? " large" : ""}" data-tableau="${numero}"><table><thead><tr>${entete}</tr></thead><tbody>`;
   for (const l of lignes) {
     html += `<tr data-id="${l.id}" class="${l.actif === false ? "inactif" : ""}">`;
     for (const c of cols) {
       const classe = c.genre === "decimal" || c.genre === "entier" ? "num" : c.col === "code" ? "code"
         : ["date", "horodatage", "choix"].includes(c.genre) ? "court" : "";
       let contenu = celluleHtml(c, l);
-      const plus = (dessous.get(c.col) || []).map((x) => {
-        const v = afficher(x, l[x.col], lien(l, x));
+      const plus = (repartition.dessous.get(c.col) || []).map((x) => {
+        // « Aucun » ne dit rien de plus en petit sous une cellule : la ligne reste sur une seule hauteur.
+        const v = x.genre === "choix" && /^aucune?$/.test(l[x.col]) ? "" : afficher(x, l[x.col], lien(l, x));
         const per = x.col === "peremption" ? ` ${classePeremption(l.peremption)}` : "";
         return v ? `<span class="cell-sous${per}" title="${esc(x.libelle)}">${avecCodes(v)}</span>` : "";
       }).join("");
@@ -1316,12 +1325,14 @@ async function pageFiche(id, valeursInitiales = {}) {
       <div id="message"></div>
     </div>
     <div id="impacts" class="impacts" hidden></div>
-    ${e.nom === "article" && !nouveau ? `<div id="parcours-article" class="parcours-article" hidden></div>${carteArticleHtml(ligne)}` : ""}
-    ${["commande", "reception", "bon", "sejour", "connexion"].includes(e.nom) && !nouveau ? `<div id="bloc-${e.nom}" class="prix-connus"></div>` : ""}
+    ${e.nom === "article" && !nouveau ? `<div id="parcours-article" class="parcours-article" hidden></div>` : ""}
+    <div class="fiche-corps${nouveau ? "" : e.nom === "article" ? " article" : ["commande", "reception", "bon"].includes(e.nom) ? " document" : ""}">
+    ${e.nom === "article" && !nouveau ? carteArticleHtml(ligne) : ""}
+    <div class="fc-principal">${["commande", "reception", "bon", "sejour", "connexion"].includes(e.nom) && !nouveau ? `<div id="bloc-${e.nom}" class="prix-connus"></div>` : ""}
     ${e.nom === "article_fournisseur" ? `<div id="prix-connus" class="prix-connus" hidden></div>` : ""}
-    <form id="formulaire" class="sections feuille" novalidate style="--teinte: ${teinte(e)}">${themes}</form>
-    ${e.nom === "commande" ? `<div id="historique-commande" class="prix-connus"></div>` : ""}
-    <div id="lies" class="lies"></div>`;
+    ${e.nom === "commande" ? `<div id="historique-commande" class="prix-connus"></div>` : ""}</div>
+    <div class="fc-cote"><form id="formulaire" class="sections feuille" novalidate style="--teinte: ${teinte(e)}">${themes}</form>
+    <div id="lies" class="lies"></div></div></div>`;
   suivreHauteurTete();
 
   const form = $("#formulaire");
@@ -1470,8 +1481,14 @@ function suivreSommaire() {
   const limite = (tete ? tete.getBoundingClientRect().bottom : 0) + 40;
   const sections = $$("#page [data-sommaire]").filter((s) => s.offsetParent);
   let courante = sections[0];
-  for (const s of sections) if (s.getBoundingClientRect().top <= limite) courante = s;
-  if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4 && sections.length) courante = sections[sections.length - 1];
+  // Sections côte à côte (écran large) : la première de la rangée.
+  let haut = -Infinity;
+  for (const s of sections) {
+    // La carte « Article », à côté sur grand écran, suit le défilement : elle ne compte plus dès qu'on descend.
+    const t = scrollY > 10 && getComputedStyle(s).position === "sticky" ? -1e6 : s.getBoundingClientRect().top;
+    if (t <= limite && t > haut + 2) { courante = s; haut = t; }
+  }
+  if (scrollY > 10 && innerHeight + scrollY >= document.documentElement.scrollHeight - 4 && sections.length) courante = sections[sections.length - 1];
   // Section demandée (sommaire, adresse) : elle reste la courante, même trop basse pour monter sous l'en-tête,
   // jusqu'à ce qu'on fasse défiler la page soi-même.
   courante = sections.find((s) => s.id === etat.sectionDemandee) || courante;
