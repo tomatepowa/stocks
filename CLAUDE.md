@@ -98,6 +98,7 @@ référentiels officiels dans [README.md](README.md).
 | `web/article.js` | Fiche article rassemblée : parcours, fournisseurs et prix, conditionnements, établissements et magasins |
 | `web/tarifs.js` | Tarifs par fournisseur, relecture avant application, confirmation des prix inhabituels |
 | `web/preparer.js` | Préparation d'un bon de plusieurs articles, lots pris au premier périmé |
+| `web/selection.js` | Volet « Sélection… » (bons et réception) : documents (réceptions, commandes, dotations) cochés en entier ou ligne par ligne pour remplir la saisie ; une source = `chercher`, `lignes`, `refus` |
 | `web/compter.js` | Retours de service et inventaires : lots attendus, quantité rendue ou comptée |
 | `web/ensus.js` | Choix de l'indication d'une sortie en sus, page « Produits en sus délivrés » (`#en_sus`) |
 | `web/fichcomp.js` | FICHCOMP et lignes de facture (`#fichcomp`) : fichiers d'un établissement et d'une période, délivrances hors des fichiers |
@@ -170,6 +171,8 @@ référentiels officiels dans [README.md](README.md).
 - **Réceptions** : chaque colis a un numéro (`reception`, REC…) attribué par la base, même saisi comme simple mouvement. Les autres mouvements
   ont un **bon** (`bon` : SOR, RSV, TRF, DEP, RTF, DES, INV), qui regroupe les lignes d'un même jour et d'un même destinataire.
   Réceptions et bons ne se modifient pas.
+- **Transferts vers un autre site** : l'établissement choisi propose son magasin par défaut (`magasin.par_defaut`, un par site pour la pharmacie, un pour
+  l'économat ; sinon `magasin_defaut` prend la tête de chaîne). Sans « Pour le compte de », le propriétaire ne change que si l'arrivée ne peut pas garder son stock.
   À l'écran, seul le numéro du document existe : un mouvement est une ligne de sa réception ou de son bon (pas de fiche, pas de numéro MVT
   affiché), et toute saisie passe par « Réceptionner un colis » ou la préparation d'un bon.
 - **Références** : l'article est ce qu'on gère (stock, seuils, PUMP, livret : « Paracétamol 500 mg gélule ») ; une

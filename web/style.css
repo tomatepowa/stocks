@@ -1624,3 +1624,23 @@ dialog.question.mj-fenetre { width: min(1180px, calc(100% - 32px)); max-width: n
 .sj-autre { font-weight: 600; margin-left: 8px; }
 .ec-contenu pre { margin: 0; padding: 8px 10px; background: var(--fond-doux); border-radius: var(--rayon-petit); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .jt-jeton { font-weight: 600; user-select: all; overflow-wrap: anywhere; }
+
+/* Sélection : documents à gauche, lignes du document ouvert à droite. */
+dialog.question.sel-fenetre { width: min(1080px, calc(100% - 32px)); max-width: none; max-height: calc(100vh - 16px); padding: 14px 18px; }
+.sel-cadre { display: flex; flex-direction: column; gap: 8px; height: calc(100vh - 60px); max-height: 640px; }
+.sel-outils { display: flex; align-items: center; gap: 12px; }
+.sel-outils .onglets-circuit { margin: 0; }
+.sel-outils input { margin-left: auto; width: 260px; }
+.sel-corps { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 2fr 3fr; gap: 10px; }
+.sel-docs, .sel-lignes { overflow: auto; border: 1px solid var(--trait); border-radius: var(--rayon-petit); }
+.sel-doc { display: flex; align-items: center; gap: 8px; padding: 0 8px; border-bottom: 1px solid var(--trait); }
+.sel-doc.ici { background: var(--accent-fond); }
+.sel-doc button { display: block; flex: 1; height: auto; line-height: 1.35; font-size: 13px; min-width: 0; padding: 5px 0; border: 0; background: none; text-align: left; white-space: normal; }
+.sel-doc small { display: block; color: var(--fg-doux); }
+.sel-lignes table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.sel-lignes th { position: sticky; top: 0; background: var(--fond-doux); text-align: left; padding: 4px 8px; }
+.sel-lignes td { padding: 4px 8px; border-top: 1px solid var(--trait); vertical-align: top; white-space: normal; }
+.sel-lignes .num { text-align: right; white-space: nowrap; }
+.sel-ferme { opacity: .6; }
+.sel-cadre .actions { margin: 0; align-items: center; }
+.ac-tete #pb-selection, .rc-tete #rc-selection { flex: 0 0 auto; }

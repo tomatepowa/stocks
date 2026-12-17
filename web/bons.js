@@ -126,7 +126,8 @@ async function dessinerReception(r) {
   zone.innerHTML = `${frises}<div class="prix-connus-tete cd-tete"><strong>${pluriel(lignes.length, "ligne")} · ${euros(r.montant)} HT</strong>
       ${fil ? "" : r.commandes ? `<span>Commande${r.commandes.includes(",") ? "s" : ""} : ${r.commandes.split(", ").map((c) => `<a href="#commande/${c}">${codeHtml(c)}</a>`).join(", ")}</span>` : `<span class="discret">Réception directe, sans commande</span>`}<span class="espace"></span>
       <a class="bouton" href="#receptionner?copie=${r.code}" title="Nouveau colis avec le même fournisseur, les mêmes articles et quantités, à modifier avant d'enregistrer">Réceptionner la même chose</a>
-      ${!toutRenvoye ? `<a class="bouton" href="#preparer?type=retour_fournisseur&amp;reception=${r.code}" title="Reprend tout ce qui a été reçu et se trouve encore en stock">Renvoyer au fournisseur</a>` : `<span class="badge petit gris">Entièrement renvoyée</span>`}</div>
+      ${!toutRenvoye ? `<a class="bouton" href="#preparer?type=retour_fournisseur&amp;reception=${r.code}" title="Reprend tout ce qui a été reçu et se trouve encore en stock">Renvoyer au fournisseur</a>
+        <a class="bouton" href="#preparer?type=transfert&amp;reception=${r.code}" title="Envoyer tout ce colis vers un autre magasin ou un autre site">Transférer</a>` : `<span class="badge petit gris">Entièrement renvoyée</span>`}</div>
     ${fil}${restent.map((c) => `<div class="rc-commande" data-commande="${c.id}"><span>${codeHtml(c.code)} : il reste ${pluriel(resteALivrer(c), "article")} à livrer</span><span class="espace"></span>
       <a class="bouton petit" href="#receptionner/${c.code}">Réceptionner le reste</a><button type="button" class="petit">Le reste n'arrivera pas</button></div>`).join("")}
     ${lignesDocument(lignes, "Rangé à", (m) => m._l_magasin_destination_id, (m) => m.prix_unitaire, prix)}`;

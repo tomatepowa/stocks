@@ -311,6 +311,7 @@ pub static ENTITES: &[Entite] = &[
             c("magasin_source_id", "Magasin amont", Ref("magasin")).l().quand("approvisionnement", &["magasin", "les_deux"]).aide("Magasin qui le réapprovisionne : de la même PUI (même d'un autre site), ou l'économat de l'établissement."),
             c("speciaux", "Emplacements spéciaux", Texte).l().derive("(select string_agg(distinct te.libelle, ', ') from emplacement e join type_emplacement te on te.code = e.type where e.magasin_id = t.id and e.actif)").aide("Frigo, coffre des stupéfiants, réserve des DMI… : emplacements du magasin dont le type guide le rangement."),
             c("pui_id", "PUI responsable", Ref("pui")).l().quand("type", &["pui", "service"]).aide("Vide : PUI de l'établissement."),
+            c("par_defaut", "Magasin par défaut du site", Booleen).quand("type", &["pui", "economat"]).aide("Proposé d'office quand on transfère vers cet établissement. Un seul par site pour la pharmacie, un seul pour l'économat : en désigner un retire l'ancien. Aucun : le magasin livré par les fournisseurs."),
             c("actif", "Actif", Booleen),
         ],
     },

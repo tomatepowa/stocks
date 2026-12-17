@@ -181,6 +181,9 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ BON12 Un bon ne se modifie pas et ne s'efface pas.
 - ✅ BON13 Bon imprimé (tous les types) : destinataire, séjour, lots et péremptions ; stupéfiants à part, quantité en lettres ; signatures.
 - ✅ BON14 Médicament à risque signalé à la sortie et sur le bon : liste de la PUI pour tous, liste du service pour lui seul.
+- ✅ BON15 Transfert vers un autre site :
+  - magasin par défaut de l'établissement proposé, désigné sur la fiche du magasin ou déduit, jamais une armoire ;
+  - « Sélection… » : réception reprise pour ce qui en reste en stock, dotation d'une UF, arrivée complétée à son maximum.
 
 ## Produits en sus : SUS
 

@@ -4,6 +4,8 @@
 // est enregistré d'un coup sous un seul numéro (POST /api/bon).
 // Retour fournisseur : une réception ou une commande entière (#preparer?type=retour_fournisseur&reception=REC000012, ou
 // &commande=CDE000022) remplit le bon avec ce qui en reste en stock ; chaque ligne désigne alors celle qu'elle renvoie.
+// « Sélection… » (selection.js) remplit le bon d'après des réceptions, des commandes reçues ou des dotations, entières ou en
+// partie. Transfert : choisir l'établissement propose son magasin par défaut ; une armoire ou un dépôt se complète à son maximum.
 "use strict";
 
 /** Demandé seulement si le magasin d'arrivée garde le stock de plusieurs établissements. */
@@ -12,7 +14,7 @@ const PROPRIETAIRE = ["proprietaire_destination_id", "etablissement", "Pour le c
 /** Ce que demande chaque type de bon : titre, bouton, en-tête (* : obligatoire). */
 const PREPARATIONS = {
   sortie: { titre: "Sortie vers un service", verbe: "Délivrer", champs: [["uf_id", "uf", "Service (UF) *"], ["sejour", "", "Séjour ou IPP"], ["prescripteur", "", "Prescripteur"], ["motif", "", "Motif"], ["etat_administration", "", "État d'administration (dotation)"]] },
-  transfert: { titre: "Transfert entre magasins", verbe: "Transférer", champs: [["magasin_destination_id", "magasin", "Vers *"], PROPRIETAIRE, ["motif", "", "Motif"]] },
+  transfert: { titre: "Transfert entre magasins", verbe: "Transférer", champs: [["site", "etablissement", "Établissement"], ["magasin_destination_id", "magasin", "Vers *"], PROPRIETAIRE, ["motif", "", "Motif"]] },
   deplacement: { titre: "Changement d'emplacement", verbe: "Déplacer", champs: [["emplacement_destination_id", "emplacement", "Vers l'emplacement *"], ["motif", "", "Motif"]] },
   retour_fournisseur: { titre: "Retour au fournisseur", verbe: "Renvoyer", champs: [["fournisseur_id", "fournisseur", "Fournisseur *"], ["motif", "", "Motif"]] },
   destruction: { titre: "Destruction", verbe: "Détruire", champs: [["motif", "", "Motif *"]] },
@@ -47,10 +49,29 @@ async function champsBon(t, valeurs) {
 /** Bon à compléter : son destinataire ne change pas. */
 function figerDestinataire(form) {
   if (!form._bon) return;
-  for (const col of ["uf_id", "sejour", "fournisseur_id", ...(form._type === "transfert" ? ["magasin_destination_id"] : [])]) {
+  for (const col of ["uf_id", "sejour", "fournisseur_id", ...(form._type === "transfert" ? ["site", "magasin_destination_id"] : [])]) {
     const el = form.elements[col];
     if (el) (el.type === "hidden" ? $(".combo-texte", el.parentElement) : el).disabled = true;
   }
+}
+
+/** Transfert : établissement choisi → son magasin par défaut (pharmacie ou économat, comme le lieu de travail). Dans son
+ *  propre site, l'arrivée (armoire, dépôt…) reste à choisir. */
+async function choisirSite(form, id) {
+  const actuel = form.elements.magasin_destination_id.value;
+  if (!id || (actuel && String((await api(`/api/e/magasin/${actuel}`)).etablissement_id) === String(id))) return;
+  const [m] = await api(`/api/e/magasin?${new URLSearchParams({ etablissement_id: id, actif: "true", _defaut_site: etat.lieu.type })}`);
+  if (m && !etat.lieu.magasins.has(m.id)) remplirCombo("magasin_destination_id", m.id, m._etiquette, form);
+  else {
+    remplirCombo("magasin_destination_id", "", "", form);
+    $('.combo[data-col="magasin_destination_id"] .combo-texte', form).focus();
+  }
+}
+
+/** Le site affiché est toujours celui du magasin d'arrivée. */
+async function suivreSite(form, magasin) {
+  const site = form.elements.site;
+  if (site && magasin && String(magasin.etablissement_id) !== site.value) remplirCombo("site", magasin.etablissement_id, await etiquette("etablissement", magasin.etablissement_id), form);
 }
 
 async function suivreProprietaire(form) {
@@ -85,17 +106,13 @@ async function pagePreparer() {
   const copie = await documentACopier(p, "bon");
   const bon = await bonACompleter(p), valeurs = { depuis: type === "deplacement" ? l.id : "", ...Object.fromEntries(p),
     ...(await valeursSejour(p)), ...(copie ? valeursBonCopie(copie.doc, copie.lignes) : {}), ...(bon ? bon.valeurs : {}) };
-  let champs = await champsBon(t, valeurs);
-  if (type === "retour_fournisseur" && !bon) {
-    for (const [cible, lib] of [["reception", "Toute une réception"], ["commande", "ou toute une commande"]]) {
-      champs += `<label class="filtre"><span>${lib}</span>${await comboHtml(`origine_${cible}`, cible, "", { placeholder: "N° ou fournisseur…" })}</label>`;
-    }
-  }
+  const champs = await champsBon(t, valeurs);
   $("#page").innerHTML = `
     <div class="tete-liste"><h1>${t.titre}</h1><span class="compte">${bon ? `À ajouter au bon ${codeHtml(bon.code)}` : copie ? `Comme ${codeHtml(copie.doc.code)} : relisez les quantités, les lots sont repris au premier périmé`
       : `${esc(l.nom)} · plusieurs articles, un seul bon`}</span></div>
     <form id="pb-form" class="pb" novalidate autocomplete="off">
-      <div class="ligne-champs ac-tete"><label class="filtre"><span title="Vide : tous les magasins de ce lieu (réserve, frigo, coffre…)">Depuis</span>${await comboHtml("depuis", "magasin", valeurs.depuis || "", { placeholder: "Tous les magasins du lieu" })}</label>${champs}</div>
+      <div class="ligne-champs ac-tete"><label class="filtre"><span title="Vide : tous les magasins de ce lieu (réserve, frigo, coffre…)">Depuis</span>${await comboHtml("depuis", "magasin", valeurs.depuis || "", { placeholder: "Tous les magasins du lieu" })}</label>${champs}${SELECTIONS[type] ? `
+        <button type="button" id="pb-selection" title="Remplir d'après des réceptions, des commandes ou des dotations, entières ou en partie">Sélection…</button>` : ""}</div>
       <div id="pb-propositions" class="rc-commandes" hidden></div>
       <div class="scan-barre"><label for="pb-scan">Scanner</label><input type="text" id="pb-scan" placeholder="Code-barres ou DataMatrix — Entrée ; le lot scanné est celui qui sort" autocomplete="off"><span class="scan-message"></span></div>
       <div class="tableau"><table class="rc-lignes pb-lignes"><thead><tr><th>Article</th><th>Disponible</th><th>Quantité</th><th>Lots pris</th><th></th></tr></thead><tbody></tbody>
@@ -112,13 +129,15 @@ async function pagePreparer() {
     majBon(form);
     dessinerPropositions(form);
   };
-  const deChez = () => ({ _lieu: l.id, ...(form.elements.fournisseur_id.value ? { fournisseur_id: form.elements.fournisseur_id.value } : {}) });
-  const contexte = { reception: deChez, commande: () => ({ ...deChez(), _recue: "oui" }), uf: () => ({ actif: "true", _admis_magasin: l.id }), magasin: () => ({ actif: "true" }), fournisseur: () => ({ actif: "true" }),
+  const contexte = { uf: () => ({ actif: "true", _admis_magasin: l.id }),
+    magasin: () => ({ actif: "true", ...(form.elements.site && form.elements.site.value ? { etablissement_id: form.elements.site.value } : {}) }), fournisseur: () => ({ actif: "true" }),
     etablissement: () => ({ actif: "true", _admis_magasin: form.elements.magasin_destination_id.value }),
     emplacement: () => ({ actif: "true", ...(form.elements.depuis.value ? { magasin_id: form.elements.depuis.value } : {}) }) };
+  // Cas où la liste ne suit pas la règle de son fichier.
+  const parChamp = { depuis: () => ({ actif: "true" }), site: () => ({ actif: "true" }) };
   for (const div of $$(".ac-tete .combo", form)) {
-    activerCombo(div, contexte[div.dataset.cible], async (id) => {
-      if (div.dataset.col.startsWith("origine_")) { if (id) await chargerOrigine(form, div.dataset.cible, id); else retirerOrigine(form); return; }
+    activerCombo(div, parChamp[div.dataset.col] || contexte[div.dataset.cible], async (id) => {
+      if (div.dataset.col === "site") await choisirSite(form, id);
       // Autre fournisseur : on ne lui renvoie pas ce qu'un autre a livré.
       if (div.dataset.col === "fournisseur_id" && form._origine && String(form._origine.fournisseur_id) !== id) await retirerOrigine(form);
       // Un emplacement n'a de sens que dans son magasin.
@@ -130,14 +149,16 @@ async function pagePreparer() {
       await relireDestinataire();
     }, { creer: true });
   }
+  if (SELECTIONS[type]) $("#pb-selection").addEventListener("click", () => selectionnerBon(form));
   $("#pb-ajouter").addEventListener("click", () => ajouterLigneBon(form).then((tr) => $(".combo-texte", tr).focus()));
   form.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && ev.target.matches("input")) ev.preventDefault(); });
   form.addEventListener("submit", (ev) => { ev.preventDefault(); enregistrerBon(form); });
   activerScanBon(form);
   figerDestinataire(form);
+  if (valeurs.site && !valeurs.magasin_destination_id) await choisirSite(form, valeurs.site);
   await suivreDestinataire(form);
   await activerSejour(form, () => l.id, relireDestinataire);
-  for (const cible of ["reception", "commande"]) if (type === "retour_fournisseur" && p.get(cible)) { await chargerOrigine(form, cible, p.get(cible)); return; }
+  for (const cible of ["reception", "commande"]) if (SELECTIONS[type] && p.get(cible)) { await chargerDocument(form, cible, p.get(cible)); return; }
   if (copie) {
     for (const x of articlesDuBon(copie.lignes)) {
       const n = await ajouterLigneBon(form, { article: await api(`/api/e/article/${x.article_id}`), quantite: x.quantite });
@@ -168,6 +189,7 @@ async function suivreDestinataire(form) {
   await suivreProprietaire(form);
   const dest = el ? await api(`/api/e/${el.name === "uf_id" ? "uf" : "magasin"}/${el.value}`) : null;
   form._etab = dest ? dest.etablissement_id : null;
+  if (form._type === "transfert") await suivreSite(form, dest);
   // Médicaments à risque du service servi (l'armoire d'un service l'est par son UF).
   const uf = !dest || el.name === "uf_id" ? dest : dest.type === "service" && dest.uf_id ? await api(`/api/e/uf/${dest.uf_id}`) : null;
   form._risques = await risquesDuService(uf && uf.service_id);
@@ -181,34 +203,81 @@ async function suivreDestinataire(form) {
   if (!lignes.length) etatAdm.value = "";
 }
 
-// ------------------------------------------------------------------ Retour d'une réception ou d'une commande entière
+// ------------------------------------------------------------------ Sélection : réceptions, commandes, dotations
 
-/** Remplit le bon avec ce qui a été reçu, n'a pas déjà été renvoyé et se trouve encore en stock. */
-async function chargerOrigine(form, cible, id) {
-  const annuler = () => remplirCombo(`origine_${cible}`, "", "", form);
-  if (lignesSaisies(form).length && !(await demander("Remplacer les lignes déjà saisies ?", "Remplacer"))) return annuler();
+/** D'après quoi se remplit chaque type de bon. Un retour ne mélange pas les fournisseurs, ni une sortie les services. */
+const SELECTIONS = {
+  transfert: (form) => [sourceRecue("reception"), sourceDotation(() => valeursNonVides({ etablissement_id: form.elements.site.value })), sourceRecue("commande")],
+  retour_fournisseur: (form) => ["reception", "commande"].map((cible) =>
+    sourceRecue(cible, () => valeursNonVides({ fournisseur_id: form.elements.fournisseur_id.value }), memeFournisseur)),
+  sortie: (form) => [...(form._bon ? [] : [sourceDotation(() => ({ _admis_magasin: etat.lieu.id }), (docs) => (docs.length > 1 ? "Un bon sert un seul service" : ""))]), sourceRecue("reception")],
+};
+const valeursNonVides = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v));
+
+async function selectionnerBon(form) {
+  const choix = await ouvrirSelection(SELECTIONS[form._type](form), `${PREPARATIONS[form._type].titre} : sélection`);
+  if (!choix) return;
+  if (lignesSaisies(form).length && !(await demander("Remplacer les lignes déjà saisies ?", "Remplacer"))) return;
+  if (choix.source === "dotation") await chargerDotations(form, choix.documents);
+  else await chargerRecues(form, choix.source, choix.documents.map((x) => x.document), choix.documents.flatMap((x) => x.lignes.map((l) => l.mouvement)));
+}
+
+/** Réception ou commande entière, demandée par un lien. */
+async function chargerDocument(form, cible, id) {
   const o = await api(`/api/e/${cible}/${encodeURIComponent(id)}`);
   const lignes = (await api(`/api/e/mouvement?type=reception&${cible}_id=${o.id}&limit=1000`)).sort((a, b) => a.id - b.id);
-  remplirCombo("fournisseur_id", o.fournisseur_id, await etiquette("fournisseur", o.fournisseur_id), form);
-  remplirCombo("origine_reception", "", "", form);
-  remplirCombo("origine_commande", "", "", form);
-  remplirCombo(`origine_${cible}`, o.id, await etiquette(cible, o.id), form);
-  form._origine = { cible, code: o.code, fournisseur_id: o.fournisseur_id, lignes, absents: [] };
+  await chargerRecues(form, cible, [{ id: o.id, code: o.code, fournisseur_id: o.fournisseur_id }], lignes);
+}
+
+/** Remplit le bon avec ces lignes reçues (mouvements) : ce qui n'en a pas été renvoyé et se trouve encore en stock.
+ *  Un lot périmé se renvoie au fournisseur, mais ne se transfère ni ne se délivre d'office. */
+async function chargerRecues(form, cible, docs, lignes) {
+  const renvoi = form._type === "retour_fournisseur", f = docs[0].fournisseur_id;
+  if (renvoi) remplirCombo("fournisseur_id", f, await etiquette("fournisseur", f), form);
+  form._origine = { cible, docs, fournisseur_id: f, lignes, absents: [] };
+  motifAuto(form, "");
   viderBon(form);
   for (const a of new Set(lignes.map((m) => m.article_id))) {
     const tr = await ajouterLigneBon(form, { article: await api(`/api/e/article/${a}`) });
-    if (tr._p.stock.length) tr._p.lots = new Map(tr._p.stock.map((l) => [l.id, Number(l.quantite)]));
+    const prendre = tr._p.stock.filter((l) => renvoi || !perime(l));
+    if (prendre.length) tr._p.lots = new Map(prendre.map((l) => [l.id, Number(l.quantite)]));
     else { form._origine.absents.push(tr._p.article.designation); tr.remove(); }
   }
   if (!$("tbody tr", form)) await ajouterLigneBon(form);
   majBon(form);
   dessinerOrigine(form);
-  return undefined;
+}
+
+/** Dotations cochées : une ligne par article, quantités cumulées si plusieurs UF l'ont. Un transfert sans arrivée choisie
+ *  part vers le magasin par défaut de leur établissement ; une sortie va à l'UF. */
+async function chargerDotations(form, documents) {
+  const sites = new Set(documents.map((x) => x.document.etablissement_id)), [premiere] = documents, parArticle = new Map();
+  for (const l of documents.flatMap((x) => x.lignes)) parArticle.set(l.article_id, (parArticle.get(l.article_id) || 0) + l.nombre);
+  form._origine = null;
+  if (form._type === "sortie") {
+    remplirCombo("uf_id", premiere.document.id, await etiquette("uf", premiere.document.id), form);
+    await suivreDestinataire(form);
+  } else if (!form.elements.magasin_destination_id.value && sites.size === 1) {
+    const [site] = sites;
+    await choisirSite(form, site);
+    remplirCombo("site", site, await etiquette("etablissement", site), form);
+    await suivreDestinataire(form);
+  }
+  motifAuto(form, `Dotation ${documents.map((x) => x.document.code).join(", ")}`);
+  viderBon(form);
+  for (const [id, quantite] of parArticle) await ajouterLigneBon(form, { article: await api(`/api/e/article/${id}`), quantite });
+  majBon(form);
+  await dessinerPropositions(form);
+}
+
+/** Motif proposé par une sélection : il suit la suivante, mais un motif tapé reste. */
+function motifAuto(form, texte) {
+  const el = form.elements.motif;
+  if (!el.value || el.value === form._motifAuto) el.value = form._motifAuto = texte;
 }
 
 async function retirerOrigine(form) {
   form._origine = null;
-  for (const cible of ["reception", "commande"]) remplirCombo(`origine_${cible}`, "", "", form);
   viderBon(form);
   await ajouterLigneBon(form);
   majBon(form);
@@ -216,13 +285,16 @@ async function retirerOrigine(form) {
 }
 
 function dessinerOrigine(form) {
-  const zone = $("#pb-propositions"), o = form._origine, lie = o.lignes.some((m) => m.commande_ligne_id);
+  const zone = $("#pb-propositions"), o = form._origine, renvoi = form._type === "retour_fournisseur", lie = renvoi && o.lignes.some((m) => m.commande_ligne_id);
   const lieu = lieuDuMagasin(o.lignes.length && o.lignes[0].magasin_destination_id);
   if (lieu) $(".tete-liste .compte").textContent = `${lieu.nom} · plusieurs articles, un seul bon`;
   zone.hidden = false;
-  zone.innerHTML = `<span>Renvoi de <a href="#${o.cible}/${o.code}" data-tunnel="1">${codeHtml(o.code)}</a> : retirez ou réduisez ce que vous gardez.</span>
+  const verbe = { retour_fournisseur: "renvoyer", transfert: "transférer" }[form._type] || "délivrer";
+  zone.innerHTML = `<span>D'après ${o.docs.map((x) => `<a href="#${o.cible}/${x.code}" data-tunnel="1">${codeHtml(x.code)}</a>`).join(", ")} : retirez ou réduisez ce que vous gardez.</span>
+    <button type="button" class="petit discret" data-retirer>Tout retirer</button>
     ${lie ? `<label class="pb-remplacement"><input type="checkbox" name="remplacement"> Le fournisseur doit remplacer ces produits : la commande les attend de nouveau</label>` : ""}
-    ${o.absents.length ? `<span class="pb-manque">Plus rien à renvoyer ici (déjà sorti ou renvoyé) : ${esc(o.absents.join(", "))}</span>` : ""}`;
+    ${o.absents.length ? `<span class="pb-manque">Plus rien à ${verbe} ici (déjà sorti${renvoi ? " ou renvoyé" : ", renvoyé ou périmé"}) : ${esc(o.absents.join(", "))}</span>` : ""}`;
+  $("[data-retirer]", zone).addEventListener("click", () => retirerOrigine(form));
 }
 
 /** Même produit que la ligne reçue : même lot (ou même péremption, sans lot), même n° de série, même propriétaire. */
@@ -260,12 +332,17 @@ function partagerRecu(recues, prises) {
 
 async function dessinerPropositions(form) {
   const zone = $("#pb-propositions");
+  if (form._origine) { dessinerOrigine(form); return; }
   let boutons = [];
   if (form._type === "transfert") {
     const lignes = await api(`/api/e/article_magasin?${new URLSearchParams({ _a_remplir: etat.lieu.id })}`);
     const armoires = new Map();
     for (const l of lignes) armoires.set(l.magasin_id, [...(armoires.get(l.magasin_id) || []), l]);
     boutons = [...armoires].map(([id, ls]) => ({ actif: form.elements.magasin_destination_id.value === String(id), titre: `<b>${avecCodes(ls[0]._l_magasin_id)}</b> · ${pluriel(ls.length, "article")}`, faire: () => remplirArmoire(form, id, ls) }));
+    // Arrivée choisie : tout ce qu'elle suit, pas seulement ce qui est passé sous son seuil.
+    const vers = form.elements.magasin_destination_id.value;
+    const suivis = vers ? (await api(`/api/e/article_magasin?magasin_id=${vers}&actif=true`)).filter((l) => l.stock_maxi !== null) : [];
+    if (suivis.length) boutons.unshift({ titre: `Compléter <b>${avecCodes(suivis[0]._l_magasin_id)}</b> au maximum`, aide: `Dotation entière : ${pluriel(suivis.length, "article suivi", "articles suivis")}, chacun ramené à son stock maxi`, faire: () => remplirArmoire(form, vers, suivis) });
   } else if (form._type === "sortie" && form._dotation.size && !form._bon) {
     boutons = [{ titre: `<b>Plein-vide</b> · ${pluriel(form._dotation.size, "article")}`, aide: "Une ligne par article de la dotation : saisissez les vides rendus ou les quantités du relevé", faire: () => chargerDotation(form, false) },
       { titre: "Dotation complète", aide: "Première mise en place : toute la dotation", faire: () => chargerDotation(form, true) }];
@@ -283,17 +360,27 @@ async function dessinerPropositions(form) {
 const lignesSaisies = (form) => $$("tbody tr", form).filter((tr) => tr._p && nombreSaisi($(".pb-qte", tr).value) > 0);
 const viderBon = (form) => { $("tbody", form).innerHTML = ""; };
 
-/** Articles d'une armoire sous leur seuil : de quoi la ramener à son maximum. */
+/** Ce qui manque à chaque article suivi pour revenir à son maximum ; un périmé ne compte pas, un article complet est omis. */
+function aCompleter(lignes, stock) {
+  const jour = aujourdhuiIso();
+  return lignes.map((l) => {
+    const reste = stock.filter((s) => s.article_id === l.article_id && (!s.peremption || s.peremption >= jour)).reduce((n, s) => n + Number(s.quantite), 0);
+    return { article_id: l.article_id, reste, quantite: +(Number(l.stock_maxi ?? l.point_commande ?? l.stock_mini) - reste).toFixed(4) };
+  }).filter((x) => x.quantite > 0);
+}
+
+/** Articles d'un magasin (sous leur seuil, ou tous) : de quoi les ramener à leur maximum. */
 async function remplirArmoire(form, magasin, lignes) {
   if (lignesSaisies(form).length && !(await demander("Remplacer les lignes déjà saisies ?", "Remplacer"))) return;
   remplirCombo("magasin_destination_id", magasin, await etiquette("magasin", magasin), form);
   await suivreDestinataire(form);
-  const stock = await api(`/api/e/stock?magasin_id=${magasin}`), jour = aujourdhuiIso();
+  const manquants = aCompleter(lignes, await api(`/api/e/stock?magasin_id=${magasin}`));
+  form._origine = null;
   viderBon(form);
-  for (const l of lignes) {
-    const reste = stock.filter((s) => s.article_id === l.article_id && (!s.peremption || s.peremption >= jour)).reduce((n, s) => n + Number(s.quantite), 0);
-    await ajouterLigneBon(form, { article: await api(`/api/e/article/${l.article_id}`), quantite: Math.max(0, Number(l.stock_maxi ?? l.point_commande ?? l.stock_mini) - reste) || "", note: `${nf.format(reste)} dans l'armoire` });
-  }
+  for (const x of manquants) await ajouterLigneBon(form, { article: await api(`/api/e/article/${x.article_id}`), quantite: x.quantite, note: `${nf.format(x.reste)} à l'arrivée` });
+  if (!manquants.length) await ajouterLigneBon(form);
+  $("#pb-message").innerHTML = manquants.length ? "" : `<span class="message">Tout y est déjà au maximum.</span>`;
+  majBon(form);
   dessinerPropositions(form);
 }
 
@@ -370,6 +457,9 @@ async function chargerStockBon(form, tr) {
   const autre = (l) => (form._etab && l.proprietaire_id !== form._etab ? 1 : 0);
   const rayon = form.elements.emplacement_destination_id && form.elements.emplacement_destination_id.value;
   tr._p.froid = ["transfert", "deplacement"].includes(form._type) ? await alerteConservation(tr._p.article, vers || depuis, rayon) : "";
+  // Article que le site d'arrivée n'utilise pas (référentiel) : la base le refuserait, autant le voir tout de suite.
+  tr._p.refus = form._type === "transfert" && vers && !(await api(`/api/e/article?${new URLSearchParams({ code: tr._p.article.code, _utilisable_magasin: vers })}`)).length
+    ? "Le site d'arrivée n'utilise pas cet article : retirez la ligne" : "";
   await chargerIndications(form, tr);
   tr._p.stock = lignes.filter((l) => Number(l.quantite) > 0 && (form._type !== "transfert" || String(l.magasin_id) !== vers) && (!rayon || String(l.emplacement_id) !== rayon))
     .sort((a, b) => autre(a) - autre(b) || (a.peremption || "9999").localeCompare(b.peremption || "9999") || a.id - b.id);
@@ -400,7 +490,7 @@ function repartirBon(form, tr) {
   const prises = [];
   for (const l of stock) {
     if (reste < 1e-9) break;
-    if (l.numero_serie || (perime(l) && form._type !== "destruction" && !recues)) continue;
+    if (l.numero_serie || (perime(l) && form._type !== "destruction" && !(recues && form._type === "retour_fournisseur"))) continue;
     const q = Math.min(reste, Number(l.quantite));
     prises.push({ l, q });
     reste = +(reste - q).toFixed(4);
@@ -414,7 +504,7 @@ function majBon(form) {
   let n = 0;
   for (const tr of $$("tbody tr", form)) {
     if (!tr._p) continue;
-    const { stock, article, lots, note, recues } = tr._p, utiles = stock.filter((l) => form._type === "destruction" || recues || !perime(l));
+    const { stock, article, lots, note, recues } = tr._p, utiles = stock.filter((l) => form._type === "destruction" || (recues && form._type === "retour_fournisseur") || !perime(l));
     const total = utiles.reduce((s, l) => s + Number(l.quantite), 0);
     $(".pb-dispo", tr).innerHTML = `<b class="${total ? "" : "ac-bas"}">${nf.format(total)}</b> ${esc(article.unite_stock)}${note ? `<div class="discret">${esc(note)}</div>` : recues ? `<div class="discret">sur ${nf.format(recues.reduce((s, m) => s + Number(m.quantite), 0))} reçus</div>` : ""}`;
     if (lots) { $(".pb-unite", tr).value = ""; $(".pb-qte", tr).value = String(+[...lots.values()].reduce((s, q) => s + q, 0).toFixed(4) || "").replace(".", ","); }
@@ -439,6 +529,7 @@ function majBon(form) {
     } else {
       const serie = stock.some((l) => l.numero_serie);
       $(".pb-lots", tr).innerHTML = prises.map((x) => `<div>${prises.length > 1 ? `<b>${nf.format(x.q)}</b> × ` : ""}${nomLot(x.l)}</div>`).join("")
+        + (tr._p.refus ? `<div class="pb-manque">${esc(tr._p.refus)}</div>` : "")
         + (tr._p.froid ? `<div class="pb-manque">${esc(tr._p.froid)}</div>` : "")
         + (manque > 0 ? `<div class="pb-manque">${serie ? "Choisissez les n° de série" : `Il manque ${enUnites(manque, esc(article.unite_stock))}`}</div>` : "")
         + (stock.length > 1 || serie || (stock.length && manque > 0) ? `<button type="button" class="petit discret">Choisir les lots</button>` : "");
@@ -497,8 +588,9 @@ async function enregistrerBon(form) {
       tr.scrollIntoView({ block: "center" });
       return dire(`${tr._p.article.designation} : produit en sus, ${manqueEnSus(form.elements.sejour.value, indicationLigne(tr), tr._p.enSus)} à indiquer`);
     }
+    if (prises.length && tr._p.refus) { tr.scrollIntoView({ block: "center" }); return dire(`${tr._p.article.designation} : ${tr._p.refus.toLowerCase()}`); }
     if (manque > 0) { tr.scrollIntoView({ block: "center" }); return dire(`${tr._p.article.designation} : quantité non couverte par le stock`); }
-    for (const { l, q, recue } of tr._p.recues ? partagerRecu(tr._p.recues, prises) : prises) {
+    for (const { l, q, recue } of tr._p.recues && form._type === "retour_fournisseur" ? partagerRecu(tr._p.recues, prises) : prises) {
       lignes.push({ article_id: l.article_id, indication: indicationLigne(tr), magasin_source_id: l.magasin_id, emplacement_source_id: l.emplacement_id, proprietaire_id: l.proprietaire_id,
         lot: l.lot, numero_serie: l.numero_serie, peremption: l.peremption, iud: tr._p.iud && tr._p.iud.get(l.id),
         ...(form._type === "deplacement" ? { magasin_destination_id: l.magasin_id } : {}),
@@ -516,7 +608,7 @@ async function enregistrerBon(form) {
   return envoyerBon(form, t, lignes, de, recap, async () => {
     if (form._origine) {
       form._origine = null;
-      for (const c of ["fournisseur_id", "origine_reception", "origine_commande"]) remplirCombo(c, "", "", form);
+      remplirCombo("fournisseur_id", "", "", form);
     }
     viderBon(form);
     await ajouterLigneBon(form);

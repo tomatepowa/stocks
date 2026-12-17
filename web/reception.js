@@ -24,7 +24,7 @@ async function pageReception() {
       <div class="ligne-champs rc-tete">
         <label class="filtre"><span title="Magasin proposé pour chaque ligne ; une ligne peut arriver ailleurs (frigo…)">Magasin par défaut *</span>${await comboHtml("magasin_destination_id", "magasin", r.magasin, { placeholder: "PUI, économat…" })}</label>
         <label class="filtre"><span>Fournisseur</span>${await comboHtml("fournisseur_id", "fournisseur", "", { placeholder: "Proposé par le premier article" })}</label>
-        <label class="filtre"><span>Commande</span>${await comboHtml("commande_id", "commande", "", { placeholder: "N° ou fournisseur…" })}</label>
+        <button type="button" id="rc-selection" title="Commandes attendues, entières ou seulement certaines lignes">Sélection…</button>
         <button type="button" id="rc-catalogue" title="Ses commandes attendues, puis ses autres articles avec une quantité proposée d'après les seuils de stock" hidden>Charger tous ses articles</button>
         <label class="filtre"><span>Bon de livraison</span><input type="text" name="document" placeholder="N° du BL"></label>
       </div>
@@ -42,18 +42,14 @@ async function pageReception() {
   const form = $("#rc-form");
   const corps = $("tbody", form);
   form._solder = new Set();  // lignes de commande dont le reste n'arrivera pas
-  activerCombo($(".combo[data-col=commande_id]", form), () => {
-    const f = form.elements.fournisseur_id.value, lieu = lieuDuMagasin(form.elements.magasin_destination_id.value);
-    return { _attendue: "oui", ...(f ? { fournisseur_id: f } : {}), ...(lieu ? { _lieu: lieu.id } : {}) };
-  }, async (id) => {
-    const c = id && form._attendues.find((x) => String(x.id) === id);
-    remplirCombo("commande_id", "", "", form);
-    if (!c || commandesChargees(form).has(c.id)) return;
-    if (!commandesPossibles(form).includes(c)) { $("#rc-message").innerHTML = `<span class="message erreur">${esc(c.code)} est pour un autre établissement : elle se reçoit à part.</span>`; return; }
-    await chargerCommande(form, c);
+  $("#rc-selection").addEventListener("click", async () => {
+    const choix = await ouvrirSelection([sourceAttendue(() => commandesPossibles(form))], "Réception : sélection");
+    if (!choix) return;
+    for (const { document: doc, lignes } of choix.documents) await chargerCommande(form, doc.commande, new Set(lignes.map((l) => l.id)));
     dessinerAttendues(form);
+    $(".scan-barre input").focus();
   });
-  for (const div of $$(".rc-tete .combo:not([data-col=commande_id])", form)) {
+  for (const div of $$(".rc-tete .combo", form)) {
     // Magasin du colis : ceux du lieu de travail en tête.
     const tete = () => (div.dataset.col === "magasin_destination_id" && etat.lieu ? { _d_abord: [...etat.lieu.magasins].join(",") } : {});
     activerCombo(div, () => ({ actif: "true", ...tete() }), (id) => {
@@ -139,7 +135,7 @@ function dessinerAttendues(form) {
       <button type="button" class="petit discret" data-faire="retirer">Retirer du colis</button></div>`).join("")
     + (autres.length ? `<span>${ici.length ? "Ajouter au colis" : "Commandes attendues"}</span>${autres.slice(0, 12).map((c) => `<button type="button" class="petit" data-ajouter="${c.id}" title="Ajouter au colis · ${esc(c.magasin)}">
       ${codeHtml(c.code)} ${form.elements.fournisseur_id.value ? "" : esc(c.fournisseur.raison_sociale)} · ${n(c)}${c.livraison_prevue ? ` · ${dateFr(c.livraison_prevue)}` : ""}</button>`).join("")}${
-      autres.length > 12 ? `<span class="discret">et ${autres.length - 12} autres : cherchez la commande ci-dessus</span>` : ""}` : "");
+      autres.length > 12 ? `<span class="discret">et ${autres.length - 12} autres dans « Sélection… »</span>` : ""}` : "");
   for (const b of $$("[data-ajouter]", zone)) {
     b.addEventListener("click", async () => { b.disabled = true; await chargerCommande(form, autres.find((c) => String(c.id) === b.dataset.ajouter)); dessinerAttendues(form); });
   }
@@ -211,8 +207,8 @@ async function rattacherLigne(form, tr) {
   dessinerAttendues(form);
 }
 
-/** Met dans le colis ce qui reste à livrer d'une commande. */
-async function chargerCommande(form, c) {
+/** Met dans le colis ce qui reste à livrer d'une commande ; `voulues` : seulement ces lignes (identifiants). */
+async function chargerCommande(form, c, voulues = null) {
   const premiere = !commandesChargees(form).size;
   if (String(form.elements.fournisseur_id.value) !== String(c.fournisseur_id)) {
     poserFournisseur(form, c.fournisseur_id, await etiquette("fournisseur", c.fournisseur_id));
@@ -222,7 +218,8 @@ async function chargerCommande(form, c) {
     etat.reception.magasin = c.magasin_id;
   }
   for (const tr of $$("tbody tr", form)) if (ligneLibre(tr) || (ligneProposee(tr) && c.lignes.some((l) => l.article_id === tr._charge.id))) tr.remove();
-  for (const l of c.lignes.filter((x) => Number(x.reste) > 0)) await ajouterLigneReception(form, { cde: c, ligne: l });
+  const deja = new Set($$("tbody tr", form).filter((tr) => tr._ligne).map((tr) => tr._ligne.id));
+  for (const l of c.lignes.filter((x) => Number(x.reste) > 0 && !deja.has(x.id) && (!voulues || voulues.has(x.id)))) await ajouterLigneReception(form, { cde: c, ligne: l });
   totalReception(form);
 }
 
@@ -792,10 +789,10 @@ function activerScanReception(form) {
 
 /** Articles qu'il reste à recevoir : lignes de commande du colis pas encore complètes, et commandes qui peuvent le rejoindre. */
 function articlesAttendus(form) {
-  const chargees = commandesChargees(form);
+  const chargees = new Set($$("tbody tr", form).filter((tr) => tr._ligne).map((tr) => tr._ligne.id));
   return new Set([
     ...$$("tbody tr", form).filter((tr) => tr._ligne && Number(tr._ligne.reste) - compteLigne(form, tr._ligne.id) > 1e-6).map((tr) => tr._ligne),
-    ...commandesPossibles(form).filter((c) => !chargees.has(c.id)).flatMap((c) => c.lignes.filter((l) => Number(l.reste) > 0)),
+    ...commandesPossibles(form).flatMap((c) => c.lignes.filter((l) => Number(l.reste) > 0 && !chargees.has(l.id))),
   ].map((l) => l.article_id));
 }
 
@@ -805,13 +802,15 @@ async function scannerCommande(form, a, lu, dire) {
   const lignes = () => $$("tbody tr", form).filter((tr) => tr._ligne && tr._ligne.article_id === a.id);
   if (!lignes().length) {
     const chargees = commandesChargees(form);
-    const candidates = commandesPossibles(form).filter((c) => !chargees.has(c.id) && c.lignes.some((l) => l.article_id === a.id && Number(l.reste) > 0));
+    const attendent = commandesPossibles(form).filter((c) => c.lignes.some((l) => l.article_id === a.id && Number(l.reste) > 0));
+    // Commande déjà dans le colis, mais en partie (« Sélection… ») : seule la ligne de l'article la rejoint.
+    const partielle = attendent.find((c) => chargees.has(c.id)), candidates = partielle ? [partielle] : attendent;
     if (!candidates.length) return null;
     if (new Set(candidates.map((c) => `${c.fournisseur_id}/${c.etablissement_id}`)).size > 1) {
       dire(`${a.code} est attendu sur plusieurs commandes (${candidates.map((c) => `${c.code} ${c.fournisseur.raison_sociale}`).join(", ")}) : choisissez la bonne, puis scannez.`, "erreur");
       return {};
     }
-    await chargerCommande(form, candidates[0]);
+    await chargerCommande(form, candidates[0], partielle ? new Set(partielle.lignes.filter((l) => l.article_id === a.id).map((l) => l.id)) : null);
     dessinerAttendues(form);
   }
   const manque = (tr) => Number(tr._ligne.reste) - compteLigne(form, tr._ligne.id);

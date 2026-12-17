@@ -332,6 +332,14 @@ pub async fn lister(
             // Établissements dont ce magasin peut garder le stock ; UF qu'il peut servir.
             ("_admis_magasin", "etablissement") => Some("proprietaire_admis($::text::bigint, t.id)"),
             ("_admis_magasin", "uf") => Some("proprietaire_admis($::text::bigint, t.etablissement_id)"),
+            // Magasin par défaut de son établissement, pour la pharmacie (« pui ») ou l'économat (arrivée d'un transfert).
+            ("_defaut_site", "magasin") => Some("t.id = magasin_defaut(t.etablissement_id, $::text)"),
+            // UF dont ce lieu sert la dotation (au moins un article de son circuit).
+            ("_en_dotation", "uf") => Some(
+                "exists (select 1 from dotation d join article a on a.id = d.article_id join nature n on n.code = a.nature, magasin m
+                          where d.uf_id = t.id and d.actif and a.actif and m.id = $::text::bigint
+                            and (n.circuit = 'economat') = (m.type = 'economat'))",
+            ),
             ("_en_stock", "article") => Some(
                 "exists (select 1 from stock s where s.article_id = t.id and s.magasin_id = $::text::bigint and s.quantite > 0)",
             ),
