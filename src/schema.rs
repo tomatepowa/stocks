@@ -124,6 +124,9 @@ const IDENTITES: &[(&str, &str)] = &[("VALI", "Validée"), ("PROV", "Provisoire"
 const OUI_NON: &[(&str, &str)] = &[("true", "Oui"), ("false", "Non")];
 const ACTIVITES: &[(&str, &str)] =
     &[("MCO", "MCO"), ("SMR", "SMR"), ("HAD", "HAD"), ("PSY", "Psychiatrie"), ("autre", "Autre")];
+/// Régime du stock : à qui il appartient.
+const REGIMES: &[(&str, &str)] = &[("propre", "Achat (stock propre)"), ("depot", "Dépôt du fournisseur"), ("pret", "Prêt du fournisseur")];
+const REGIME_AIDE: &str = "Achat : stock de l'établissement, valorisé au PUMP. Dépôt (dépôt-vente) : appartient au fournisseur, non valorisé, acheté à la pose au tarif du fournisseur. Prêt : appartient au fournisseur, à lui rendre à la date prévue.";
 const PROP_AIDE: &str = "Établissement à qui appartient la marchandise : celui du magasin, ou un établissement desservi par la même PUI (PUI centrale), ou partagé.";
 // Groupes de natures résolus par la page d'après le réglage de chaque type de produit.
 const MED: &[&str] = &["@medicament"];
@@ -649,6 +652,8 @@ pub static ENTITES: &[Entite] = &[
             c("code", "Numéro", Texte).l().aide(CODE_AUTO).s("Réception"),
             c("fournisseur_id", "Fournisseur", Ref("fournisseur")).req().l().p(1).s("Réception"),
             c("document", "Bon de livraison", Texte).l().s("Réception"),
+            c("regime", "Régime", Choix(REGIMES)).l().s("Réception").badge("*").aide(REGIME_AIDE),
+            c("retour_prevu", "À rendre le", Date).l().s("Réception").quand("regime", &["pret"]),
             c("commandes", "Commandes", Texte).l().calc().s("Réception").derive("(select string_agg(distinct k.code, ', ' order by k.code) from mouvement v join commande_ligne l on l.id = v.commande_ligne_id join commande k on k.id = l.commande_id where v.reception_id = t.id)"),
             c("magasin_id", "Reçue à", Ref("magasin")).req().l().s("Réception"),
             c("etablissement_id", "Établissement", Ref("etablissement")).req().l().s("Réception"),
@@ -829,6 +834,9 @@ pub static ENTITES: &[Entite] = &[
             c("magasin_id", "Magasin", Ref("magasin")).req().l().p(1),
             c("etablissement_id", "Établissement", Ref("etablissement")).l().derive("(select m.etablissement_id from magasin m where m.id = t.magasin_id)"),
             c("proprietaire_id", "Propriétaire", Ref("etablissement")).l().aide(PROP_AIDE),
+            c("regime", "Régime", Choix(REGIMES)).l().badge("*").aide(REGIME_AIDE),
+            c("deposant_id", "Déposant", Ref("fournisseur")).l().aide("Fournisseur à qui appartient le stock en dépôt ou en prêt."),
+            c("retour_prevu", "À rendre le", Date).l(),
             c("emplacement_id", "Emplacement", Ref("emplacement")).l(),
             c("article_id", "Article", Ref("article")).req().l(),
             c("lot", "Lot", Texte).l(),
@@ -900,6 +908,8 @@ pub static ENTITES: &[Entite] = &[
             c("contenance", "Contenu du conditionnement", Decimal).calc().s("Mouvement").aide("Unités de stock par conditionnement, recopiées sur le mouvement."),
             c("unite_stock", "Unité de stock", Texte).calc().s("Mouvement").derive("(select a.unite_stock from article a where a.id = t.article_id)"),
             c("saisi_en", "Saisi en", Texte).l().calc().s("Mouvement").derive("(select nombre_fr(t.nombre) || ' × ' || k.libelle from conditionnement k where k.id = t.conditionnement_id and t.nombre is not null)"),
+            c("regime", "Régime", Choix(REGIMES)).l().calc().badge("*").s("Mouvement").aide(REGIME_AIDE),
+            c("deposant_id", "Déposant", Ref("fournisseur")).calc().s("Mouvement").aide("Fournisseur à qui appartient le stock en dépôt ou en prêt."),
             c("cession", "Cession", Booleen).l().calc().badge("Cession").s("Mouvement").aide("La marchandise change d'établissement propriétaire : à facturer entre établissements."),
             c("etablissement_id", "Établissement", Ref("etablissement")).l().s("Mouvement").derive("(select m.etablissement_id from magasin m where m.id = coalesce(t.magasin_source_id, t.magasin_destination_id))"),
             c("le", "Le", Horodatage).l().calc().s("Mouvement"),
@@ -926,7 +936,7 @@ pub static ENTITES: &[Entite] = &[
             c("commande_id", "Commande", Ref("commande")).calc().s("Fournisseur et prix").quand("type", &["reception", "retour_fournisseur"]).derive("(select l.commande_id from commande_ligne l where l.id = coalesce(t.commande_ligne_id, (select o.commande_ligne_id from mouvement o where o.id = t.retour_de_id)))"),
             c("retour_de_id", "Renvoie la ligne reçue", Ref("mouvement")).calc().s("Fournisseur et prix").quand("type", &["retour_fournisseur"]),
             c("renvoye", "Déjà renvoyé (unité de stock)", Decimal).calc().s("Fournisseur et prix").quand("type", &["reception"]).derive("reception_renvoye(t.id)"),
-            c("valeur_unitaire", "Valeur unitaire (PUMP)", Decimal).calc().s("Fournisseur et prix"),
+            c("valeur_unitaire", "Valeur unitaire", Decimal).calc().s("Fournisseur et prix").aide("Réception : prix payé. Pose d'un produit en dépôt ou en prêt : tarif du fournisseur. Autres : PUMP du propriétaire au départ (dépôt et prêt : 0)."),
             c("uf_id", "UF", Ref("uf")).l().s("Destinataire").quand("type", &["sortie", "retour_service"]),
             c("sejour", "N° de séjour ou IPP", Texte).s("Destinataire").quand("type", &["sortie", "retour_service"]).aide("Sortie nominative ; obligatoire pour un stupéfiant."),
             c("prescripteur", "Prescripteur", Texte).s("Destinataire").quand("type", &["sortie"]).aide("Obligatoire pour un stupéfiant."),
@@ -976,6 +986,7 @@ pub static ENTITES: &[Entite] = &[
             c("conservation", "Conservation", Choix(&[("ambiante", "Température ambiante"), ("refrigere", "Réfrigéré (2 à 8 °C)"), ("congele", "Congelé")])).req().s("Valeurs proposées aux nouveaux articles"),
             c("unite_stock", "Unité de stock", Texte).req().s("Valeurs proposées aux nouveaux articles"),
             c("references_multiples", "Plusieurs produits par article", Booleen).l().s("Champs et règles").badge("Multi-réf.").aide("Plusieurs produits interchangeables (laboratoires, fabricants) peuvent partager le stock d'un article. Non : un seul produit par article (DMI). Chaque article peut changer ce réglage."),
+            c("depot_pret", "Se reçoit en dépôt ou en prêt", Booleen).l().s("Champs et règles").badge("Dépôt").aide("Matériel déposé par un fournisseur (dépôt-vente) ou prêté : hors bilan, non valorisé, acheté à la pose au tarif du fournisseur."),
             c("compte_comptable", "Compte comptable", Texte).s("Valeurs proposées aux nouveaux articles"),
             c("ordre", "Ordre d'affichage", Entier).l(),
             c("actif", "Actif", Booleen).l(),

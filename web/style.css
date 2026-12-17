@@ -685,7 +685,11 @@ table.registre td.ecart { color: var(--alerte); font-weight: 700; }
 /* Réception d'un colis : une ligne par référence. */
 .rc-tete { align-items: flex-end; }
 .rc-tete .filtre { flex: 1 1 240px; }
+.rc-tete .filtre:has(> select[name=regime]), .rc-tete .filtre:has(> input[name=retour_prevu]) { flex: 0 1 170px; }
 .rc-lignes { width: 100%; }
+/* Colis en dépôt ou en prêt : rien n'est payé, ni prix ni montant. */
+.rc-sans-prix .rc-prix > *, .rc-sans-prix #rc-total > * { visibility: hidden; }
+.rc-sans-prix .rc-montant { color: transparent; }
 .rc-lignes td { vertical-align: middle; padding: 4px 6px; }
 .rc-lignes input:not([type=hidden]), .rc-lignes select { width: 100%; min-width: 0; }
 .rc-lignes .rc-article { min-width: 200px; width: 28%; }

@@ -16,7 +16,7 @@ use crate::crud::{json_brut, Erreur};
 use crate::Etat;
 
 /// Champs communs à tout le colis (en-tête), repris sur chaque ligne sauf si la ligne les précise.
-const EN_TETE: &[&str] = &["magasin_destination_id", "fournisseur_id", "document", "proprietaire_destination_id", "motif"];
+const EN_TETE: &[&str] = &["magasin_destination_id", "fournisseur_id", "document", "proprietaire_destination_id", "motif", "regime", "retour_prevu"];
 
 /// Champs propres à une ligne du colis.
 const LIGNE: &[&str] = &[
@@ -93,11 +93,20 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
         .or_else(|| nombre(lignes[0].get("magasin_destination_id")))
         .ok_or_else(|| Erreur(StatusCode::BAD_REQUEST, "Choisissez le magasin d'arrivée".into()))?;
     let document = commun.get("document").and_then(Value::as_str);
+    // Régime du colis : achat (par défaut), dépôt ou prêt du fournisseur (avec sa date de retour).
+    let regime = commun.get("regime").and_then(Value::as_str).unwrap_or("propre").to_string();
+    if !["propre", "depot", "pret"].contains(&regime.as_str()) {
+        return Err(Erreur(StatusCode::BAD_REQUEST, "Régime inconnu : achat, dépôt ou prêt".into()));
+    }
+    let retour = commun.get("retour_prevu").and_then(Value::as_str).filter(|_| regime == "pret");
+    if regime == "pret" && retour.is_none() {
+        return Err(Erreur(StatusCode::BAD_REQUEST, "Un prêt indique la date à laquelle le rendre".into()));
+    }
     let reception: i64 = tx
         .query_one(
-            "insert into reception (fournisseur_id, magasin_id, etablissement_id, document)
-             values ($1, $2, (select etablissement_id from magasin where id = $2), $3) returning id",
-            &[&fournisseur, &magasin, &document],
+            "insert into reception (fournisseur_id, magasin_id, etablissement_id, document, regime, retour_prevu)
+             values ($1, $2, (select etablissement_id from magasin where id = $2), $3, $4, $5::text::date) returning id",
+            &[&fournisseur, &magasin, &document, &regime, &retour],
         )
         .await?
         .get(0);
@@ -144,6 +153,7 @@ const LIGNE_BON: &[&str] = &[
     "article_id", "quantite", "conditionnement_id", "nombre", "magasin_source_id", "emplacement_source_id", "proprietaire_id",
     "magasin_destination_id", "emplacement_destination_id", "proprietaire_destination_id",
     "lot", "gtin", "reference_id", "numero_serie", "peremption", "iud", "retour_de_id", "commande_ligne_id", "indication",
+    "regime", "deposant_id", "prix_unitaire",
 ];
 const TYPES_BON: &[&str] =
     &["sortie", "retour_service", "transfert", "deplacement", "retour_fournisseur", "destruction", "inventaire"];

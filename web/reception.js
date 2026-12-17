@@ -29,6 +29,9 @@ async function pageReception() {
         <button type="button" id="rc-selection" title="Commandes attendues, entières ou seulement certaines lignes">Sélection…</button>
         <button type="button" id="rc-catalogue" title="Ses commandes attendues, puis ses autres articles avec une quantité proposée d'après les seuils de stock" hidden>Charger tous ses articles</button>
         <label class="filtre"><span>Bon de livraison</span><input type="text" name="document" placeholder="N° du BL"></label>
+        ${(etat.natures || []).some((n) => n.depot_pret) ? `<label class="filtre" title="Achat : stock de l'établissement, au prix payé. Dépôt (dépôt-vente) ou prêt : le matériel reste au fournisseur, sans prix ni valeur ; il est acheté à la pose, au tarif du fournisseur."><span>Régime</span>
+          <select name="regime"><option value="propre">Achat</option><option value="depot">Dépôt du fournisseur</option><option value="pret">Prêt du fournisseur</option></select></label>
+        <label class="filtre" hidden><span>À rendre le *</span><input type="date" name="retour_prevu"></label>` : ""}
       </div>
       <div id="rc-commandes" class="rc-commandes" hidden></div>
       <div class="tableau"><table class="rc-lignes"><thead><tr><th>Article</th><th>Quantité</th><th>Lot</th><th>Péremption</th>
@@ -43,6 +46,13 @@ async function pageReception() {
     <div id="rc-resultat"></div>`;
   const form = $("#rc-form");
   const corps = $("tbody", form);
+  // Dépôt ou prêt : ni prix ni montant (rien n'est payé à la réception) ; un prêt dit quand le rendre.
+  if (form.elements.regime) form.elements.regime.addEventListener("change", () => {
+    const r = form.elements.regime.value;
+    form.classList.toggle("rc-sans-prix", r !== "propre");
+    form.elements.retour_prevu.closest("label").hidden = r !== "pret";
+    if (r === "pret") form.elements.retour_prevu.focus();
+  });
   form._solder = new Set();  // lignes de commande dont le reste n'arrivera pas
   $("#rc-selection").addEventListener("click", async () => {
     const choix = await ouvrirSelection([sourceAttendue(() => commandesPossibles(form))], "Réception : sélection");
@@ -165,6 +175,12 @@ async function nouveauColis(form) {
   $("tbody", form).innerHTML = "";
   form.elements.document.value = "";
   remplirCombo("fournisseur_id", "", "", form);
+  // Le régime ne se garde pas d'un colis à l'autre : un dépôt ou un prêt se choisit à chaque fois.
+  if (form.elements.regime) {
+    form.elements.regime.value = "propre";
+    form.elements.retour_prevu.value = "";
+    form.elements.regime.dispatchEvent(new Event("change"));
+  }
   form._solder.clear();
   etat.modifie = false;
   await ajouterLigneReception(form);
@@ -746,12 +762,13 @@ function totalReception(form) {
 /** Récapitulatif du colis avant enregistrement ; les prix qui s'écartent du connu y sont signalés sur leur ligne. */
 function recapReception(form, solder) {
   let total = 0;
+  const regime = regimeReception(form), paye = regime === "propre";
   const lignes = lignesReception(form).map((tr) => {
     const v = (n) => { const el = $(`[name=${n}]`, tr); return el ? el.value.trim() : ""; };
     const code = tr._ligne ? tr._ligne.code : tr._charge ? tr._charge.code : "", nom = tr._ligne ? tr._ligne.designation : tr._charge ? tr._charge.designation : "";
     const article = code ? `${codeHtml(code)} ${esc(nom)}` : avecCodes(texteCombo("article_id", tr));
     const produit = (tr._produits || []).find((x) => String(x.id) === tr.dataset.produit), nomP = produit && nomProduit(produit, tr._produits);
-    const unite = $("[name=unite]", tr), q = Number(v("quantite") || 0), p = v("prix") === "" ? null : Number(v("prix"));
+    const unite = $("[name=unite]", tr), q = Number(v("quantite") || 0), p = !paye || v("prix") === "" ? null : Number(v("prix"));
     const soit = $(".soit", tr).textContent.replace(/^= /, "");
     const libUnite = unite.value === "stock" ? "" : unite.selectedOptions[0].textContent;
     total += q * (p || 0);
@@ -762,20 +779,24 @@ function recapReception(form, solder) {
       lot: [v("numero_serie") && `n° ${esc(v("numero_serie"))}`, v("lot") ? esc(v("lot")) : "", v("peremption") && `<span class="${classePeremption(v("peremption"))}">${dateFr(v("peremption"))}</span>`].filter(Boolean).join(" · "),
       lieu: avecCodes(texteCombo("ligne_magasin_id", tr) || texteCombo("magasin_destination_id", form)) + (texteCombo("emplacement_destination_id", tr) ? ` <span class="discret">· ${esc(texteCombo("emplacement_destination_id", tr))}</span>` : ""),
       quantite: libUnite ? `${nf.format(q)} × ${esc(libUnite)}${soit ? `<div class="discret">${esc(soit)}</div>` : ""}` : esc(soit || nf.format(q)),
-      montant: q && p !== null ? `${nf.format(+(q * p).toFixed(2))} €` : p === null ? `<span class="recap-motif">sans prix</span>` : "",
+      montant: !paye ? "" : q && p !== null ? `${nf.format(+(q * p).toFixed(2))} €` : p === null ? `<span class="recap-motif">sans prix</span>` : "",
       alerte: [esc(tr._ecartFournisseur || ""), alertePrix].filter(Boolean).join("<br>"),
     };
   });
   const cdes = [...commandesChargees(form)].map((id) => (form._attendues.find((c) => c.id === id) || {}).code).filter(Boolean);
   return recapituler({
     titre: "Réceptionner ce colis ?",
-    entete: [["Fournisseur", avecCodes(texteCombo("fournisseur_id", form))], ["BL", esc(form.elements.document.value.trim())], ["Commande", cdes.map(codeHtml).join(" ")]],
-    lignes, total: `${nf.format(+total.toFixed(2))} € HT`,
+    entete: [["Fournisseur", avecCodes(texteCombo("fournisseur_id", form))], ["BL", esc(form.elements.document.value.trim())], ["Commande", cdes.map(codeHtml).join(" ")],
+      ["Régime", paye ? "" : regime === "depot" ? "Dépôt du fournisseur" : `Prêt du fournisseur, à rendre le ${dateFr(form.elements.retour_prevu.value)}`]],
+    lignes, total: paye ? `${nf.format(+total.toFixed(2))} € HT` : "",
     notes: [solder.length ? `${pluriel(solder.length, "article")} ne ser${solder.length > 1 ? "ont" : "a"} plus attendu${solder.length > 1 ? "s" : ""}` : "",
-      "Le stock et le PUMP changent à l'enregistrement ; la réception ne se modifie plus."].filter(Boolean),
+      paye ? "Le stock et le PUMP changent à l'enregistrement ; la réception ne se modifie plus."
+        : "Le stock du fournisseur entre, sans valeur ni PUMP ; chaque pose sera achetée à son tarif. La réception ne se modifie plus."].filter(Boolean),
     oui: lignes.length > 1 ? `Réceptionner les ${lignes.length} lignes` : "Réceptionner",
   });
 }
+
+const regimeReception = (form) => (form.elements.regime ? form.elements.regime.value : "propre");
 
 async function enregistrerReception(form) {
   const zone = $("#rc-message");
@@ -788,7 +809,7 @@ async function enregistrerReception(form) {
       reference_id: Number(tr.dataset.produit) || null,
       conditionnement_id: cond,
       [cond ? "nombre" : "quantite"]: v("quantite") || null,
-      [cond ? "prix_achat" : "prix_unitaire"]: v("prix") || null,
+      [cond ? "prix_achat" : "prix_unitaire"]: regimeReception(form) === "propre" ? v("prix") || null : null,
       lot: v("lot"), peremption: v("peremption"), numero_serie: v("numero_serie"),
       gtin: tr.dataset.gtin, iud: tr.dataset.iud,
       magasin_destination_id: Number(v("ligne_magasin_id")) || null,
@@ -815,6 +836,7 @@ async function enregistrerReception(form) {
     magasin_destination_id: Number(form.elements.magasin_destination_id.value) || null,
     fournisseur_id: Number(form.elements.fournisseur_id.value) || null,
     document: form.elements.document.value,
+    regime: regimeReception(form), retour_prevu: form.elements.retour_prevu ? form.elements.retour_prevu.value || null : null,
     lignes, solder,
   };
   // Relecture avant d'entrer en stock : une réception ne se modifie plus, et le prix reçu entre dans le PUMP.
@@ -830,7 +852,8 @@ async function enregistrerReception(form) {
     }).join("");
     const total = faits.reduce((s, m) => s + Number(m.quantite) * Number(m.prix_unitaire || 0), 0);
     $("#rc-resultat").innerHTML = `<div class="prix-connus"><div class="prix-connus-tete"><strong>Réception <a href="#reception/${faits[0]._reception}">${esc(faits[0]._reception)}</a> enregistrée${corps.document ? ` : BL ${esc(corps.document)}` : ""}</strong>
-      <span class="compte">${pluriel(faits.length, "ligne")}, ${nf.format(+total.toFixed(2))} € HT</span>${suites}<span class="espace"></span>
+      <span class="compte">${pluriel(faits.length, "ligne")}, ${corps.regime === "depot" ? "en dépôt du fournisseur, sans valeur"
+        : corps.regime === "pret" ? `en prêt du fournisseur, à rendre le ${dateFr(corps.retour_prevu)}` : `${nf.format(+total.toFixed(2))} € HT`}</span>${suites}<span class="espace"></span>
       <a class="bouton petit" href="#receptionner?copie=${esc(faits[0]._reception)}" title="Nouveau colis avec les mêmes articles et quantités">Réceptionner la même chose</a></div>
       <table><thead><tr><th>Article</th><th>Magasin</th><th>Lot</th><th>Péremption</th><th class="num">Quantité</th><th class="num">Prix unitaire HT</th></tr></thead><tbody>
       ${faits.map((m) => `<tr><td>${avecCodes(m._article)}</td><td>${avecCodes(m._magasin || "")}</td><td>${esc(m.lot || "")}</td>

@@ -121,7 +121,7 @@ pub async fn valeur(
             flux as materialized (
                 select article_id, magasin_source_id, proprietaire_id, magasin_destination_id, proprietaire_destination_id,
                        (current_date - le::date) / $2::int as tranche, sum(quantite) as q
-                  from mouvement where le >= current_date - $1::int group by 1, 2, 3, 4, 5, 6
+                  from mouvement where le >= current_date - $1::int and regime = 'propre' group by 1, 2, 3, 4, 5, 6
             ),
             -- Entrées moins sorties de chaque magasin, article et propriétaire, par tranche.
             net as materialized (
@@ -154,7 +154,7 @@ pub async fn valeur(
             ),
             cles as (
                 select k.magasin_id, k.article_id, k.prop, sum(k.q0) as q0
-                  from (select magasin_id, article_id, proprietaire_id as prop, quantite as q0 from stock
+                  from (select magasin_id, article_id, proprietaire_id as prop, quantite as q0 from stock where regime = 'propre'
                         union all select magasin_id, article_id, prop, 0 from net) k
                   join prix p on p.article_id = k.article_id and p.etablissement_id = k.prop
                  group by 1, 2, 3
@@ -187,7 +187,8 @@ pub async fn valeur(
             ),
             actuel as (
                 select s.magasin_id, sum(s.quantite * p.pump) as montant from stock s
-                  join prix p on p.article_id = s.article_id and p.etablissement_id = s.proprietaire_id group by 1
+                  join prix p on p.article_id = s.article_id and p.etablissement_id = s.proprietaire_id
+                 where s.regime = 'propre' group by 1
             )
             select json_build_object('au', current_date, 'pas', $2::int, 'magasins', coalesce(json_agg(json_build_object(
                 'magasin_id', m.id, 'etablissement_id', m.etablissement_id, 'pui_id', m.pui_id, 'type', m.type,

@@ -119,6 +119,13 @@ function typeProduitHtml(code) {
   return `<span class="type-produit${n.couleur ? ` type-${n.couleur}` : ""}">${esc(n.libelle)}</span>`;
 }
 
+/** Régime d'un stock : rien de marqué pour un achat, une pastille pour ce qui appartient au fournisseur. */
+function regimeHtml(v) {
+  if (v === "depot") return `<span class="badge petit attention" title="Dépôt du fournisseur : non valorisé, acheté à la pose">Dépôt</span>`;
+  if (v === "pret") return `<span class="badge petit attention" title="Prêt du fournisseur : à lui rendre">Prêt</span>`;
+  return v ? `<span class="discret">Achat</span>` : "";
+}
+
 /** Reconnaît les codes dans un texte, d'après les préfixes des compteurs (relus à chaque création). */
 async function chargerCodes() {
   const propre = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
@@ -505,6 +512,8 @@ const OUTILS = {
   retour_service: ["Retour d'un service", "←", "Reprendre ce qu'une UF renvoie.", "#preparer?type=retour_service"],
   armoires: ["Armoires à remplir", "⇥", "Articles sous leur seuil dans les services.", "#article_magasin?etape=Distribuer&_lieu=&_a_remplir=lieu"],
   distributions: ["Sorties et retours", "≡", "Tout ce qui a été délivré ou repris, avec son bon.", "#mouvement?etape=Distribuer&circuit=distribution"],
+  depots: ["Stock en dépôt et en prêt", "⊡", "Matériel des fournisseurs détenu ici : hors bilan, prêts à rendre.", "#stock?etape=Stocker&!regime=propre&tri=retour_prevu&_voir=article_id,article_id.designation,magasin_id,emplacement_id,lot,numero_serie,peremption,quantite,article_id.unite_stock,regime,deposant_id,retour_prevu,proprietaire_id"],
+  poses: ["Poses à régulariser", "⊕", "Produits en dépôt ou en prêt posés ce mois-ci : achetés au tarif du fournisseur, à lui commander.", "#mouvement?etape=Contrôler&type=sortie&!regime=propre&_depuis=mois&_voir=le,numero,article_id,article_id.designation,lot,numero_serie,quantite,uf_id,sejour,regime,deposant_id,valeur_unitaire"],
 };
 /** Un outil prend la couleur de ce qu'il ouvre ou prépare (fichier d'IDENTITE) : un bon, une commande, un article… */
 const TEINTES_OUTILS = {
@@ -512,6 +521,7 @@ const TEINTES_OUTILS = {
   receptionner: "reception", retour_fournisseur: "bon",
   vue_stock: "stock", inventaire: "bon", deplacement: "bon", destruction: "bon",
   sortie: "bon", retour_service: "bon", transfert: "bon", armoires: "article_magasin", distributions: "mouvement",
+  depots: "stock", poses: "mouvement",
   registre: "risque_service", admin_pui: "pui", rappel: "lot", en_sus: "sejour", fichcomp: "sejour", cessions: "valorisation",
   creer: "article", codes: "code_barre", import: "source_externe", carte_referentiels: "referentiel", mises_a_jour: "referentiel",
   societes: "fournisseur", plan: "etablissement", parametres: "compteur", echanges: "connexion",
@@ -1764,7 +1774,7 @@ function dessinerBadges() {
     const el = form.elements[c.col];
     if (!el || $(`.champ[data-col="${c.col}"]`, form).hidden) continue;
     if (c.genre === "booleen" && el.checked) html += `<span class="badge alerte">${esc(c.badge)}</span>`;
-    if (c.genre === "choix" && el.value && !["aucune", "saisie"].includes(el.value)) {
+    if (c.genre === "choix" && el.value && !["aucune", "saisie", "propre"].includes(el.value)) {
       const o = c.extra.find(([k]) => k === el.value);
       const fort = ["stupefiant", "assimile_stupefiant", "reserve_hospitaliere"].includes(el.value);
       html += `<span class="badge ${fort ? "alerte" : ""}">${esc(o ? o[1] : el.value)}</span>`;

@@ -28,10 +28,10 @@ const COLONNES = {
   reception: ["code", "le", "fournisseur_id", "document", "commandes", "magasin_id", "etablissement_id", "utilisateur?1", "montant"],
   bon: ["code", "type", "le", "magasin_id", "uf_id", "sejour?1", "magasin_destination_id", "fournisseur_id", "etablissement_id", "utilisateur"],
   stock: ["article_id", "article_id.designation", "article_id.nature?4", "article_id.famille_id?5", "magasin_id", "emplacement_id", "lot", "numero_serie?1", "peremption", "quantite",
-    "article_id.unite_stock", "proprietaire_id?2", "etablissement_id?3", "maj_le?6"],
+    "article_id.unite_stock", "regime?7", "deposant_id?8", "retour_prevu?9", "proprietaire_id?2", "etablissement_id?3", "maj_le?6"],
   lot: ["lot", "peremption", "article_id", "article_id.designation", "article_id.nature?1", "reference_id", "gtin", "cree_le"],
   mouvement: ["le", "numero", "type", "article_id", "article_id.designation", "lot", "peremption?2", "quantite", "unite_stock", "magasin_source_id", "magasin_destination_id", "uf_id",
-    "sejour?4", "cession?1", "hors_regle", "motif?6", "etablissement_id?7", "utilisateur?5"],
+    "sejour?4", "regime?8", "deposant_id?9", "valeur_unitaire?10", "cession?1", "hors_regle", "motif?6", "etablissement_id?7", "utilisateur?5"],
   dotation: ["uf_id", "article_id", "article_id.designation", "quantite", "article_id.unite_stock", "etablissement_id", "observations?1", "actif"],
   valorisation: ["article_id", "article_id.designation", "article_id.nature?1", "article_id.famille_id?2", "etablissement_id", "pump", "article_id.unite_stock", "maj_le"],
   magasin: ["code", "libelle", "role", "etablissement_id", "pui_id", "approvisionnement", "magasin_source_id", "uf_id", "speciaux", "par_defaut?1"],
@@ -64,10 +64,11 @@ function colonnesOrigine(e) {
     .flatMap(([, , c]) => (c.col === "article_id" ? ["article_id", "article_id.designation"] : [c.col]));
 }
 
-/** Colonnes d'un fichier : celles choisies sur ce poste (toutes montrées), sinon celles d'origine, où `place` donne l'ordre
- *  d'arrivée de celles qui attendent la place. `sauf` : le rattachement déjà connu. */
-function colonnesDe(e, sauf = null) {
-  const choisies = prefs.lire(`colonnes.${e.nom}`, null);
+/** Colonnes d'un fichier : celles choisies sur ce poste (toutes montrées), sinon celles du lien qui a ouvert la liste
+ *  (`voir`, « _voir= » de l'adresse : une vue précise, comme les poses à régulariser), sinon celles d'origine, où `place`
+ *  donne l'ordre d'arrivée de celles qui attendent la place. `sauf` : le rattachement déjà connu. */
+function colonnesDe(e, sauf = null, voir = "") {
+  const choisies = prefs.lire(`colonnes.${e.nom}`, null) || (voir ? voir.split(",") : null);
   const place = new Map(choisies ? [] : (COLONNES[e.nom] || []).filter((n) => n.includes("?")).map((n) => { const [col, rang] = n.split("?"); return [col, Number(rang)]; }));
   return (choisies || colonnesOrigine(e)).filter((n) => n !== sauf && n.split(".")[0] !== sauf)
     .map((n) => champDe(e, n)).filter(Boolean).map((c) => (place.has(c.col) ? { ...c, place: place.get(c.col) } : c));
@@ -76,7 +77,8 @@ function colonnesDe(e, sauf = null) {
 /** Colonnes que la largeur offerte permet de montrer sans trop resserrer les textes ; une colonne triée ou filtrée reste. */
 function colonnesVisibles(g, offerte) {
   const besoin = (c) => { const b = largeurColonne(g.e, c, g.lignes, g.toutes); return b.mini * 0.4 + b.ideal * 0.6; };
-  const tenue = (c) => !c.place || (g.m.tri && g.m.tri.col === c.col) || g.m.filtres[cleColonne(c)] !== undefined;
+  const filtree = (c) => Object.keys(g.m.filtres).some((k) => k.replace(/^[%^!:]/, "") === c.col);
+  const tenue = (c) => !c.place || (g.m.tri && g.m.tri.col === c.col) || filtree(c);
   const gardees = new Set(g.toutes.filter(tenue));
   let reste = offerte - [...gardees].reduce((t, c) => t + besoin(c), 0);
   for (const c of g.toutes.filter((x) => !gardees.has(x)).sort((a, b) => a.place - b.place)) {
@@ -116,6 +118,7 @@ function celluleHtml(e, c, l, cols) {
   if (e.nom === "commande" && nom === "statut") return avancementCommande(l);
   if (e.nom === "article" && nom === "statut") return statutHtml(l).trim() || esc(afficher(c, v));
   if (nom === "suivi") return `<span class="${SUIVI_LIGNE[v] || "discret"}">${v === "attendue" && Number(l.recu) > 0 ? "Reste à livrer" : esc(afficher(c, v))}</span>`;
+  if (nom === "regime") return regimeHtml(v);
   if (nom === "montant") return euros(v);
   if (["prix_unitaire_ht", "prix_unitaire", "pump", "valeur_unitaire"].includes(nom)) {
     const courbe = e.nom === "valorisation" ? ` ${minigraphe({ pump: { article_id: l.article_id, etablissement_id: l.etablissement_id } }, `PUMP · ${decouper(l._l_article_id)[1]} · ${decouper(l._l_etablissement_id)[1]}`, "€/unité")}` : "";
@@ -295,7 +298,7 @@ const PAGE_LISTE = 200, PAGE_LIEE = 50;
  *  total } déjà lus), `surFiltres` (un filtre a changé), `surCompte(total, montrées)`, `surOuverture`. */
 async function creerGrille(zone, e, m, o = {}) {
   const g = { zone, e, m, o, lignes: [], total: 0, visibles: o.visibles || Infinity };
-  const choisir = () => { g.toutes = colonnesDe(e, o.sauf); g.cols = g.toutes.filter((c) => !c.place); g.largeurVue = null; };
+  const choisir = () => { g.toutes = colonnesDe(e, o.sauf, m.voir); g.cols = g.toutes.filter((c) => !c.place); g.largeurVue = null; };
   g.recharger = () => chargerGrille(g);
   g.redessiner = async () => { choisir(); dessinerEntete(g); await chargerGrille(g); };
   choisir();

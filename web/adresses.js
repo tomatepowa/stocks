@@ -81,6 +81,7 @@ function requeteListe(nom) {
   const change = cles.some((k) => String(defauts[k] ?? "") !== String(m.filtres[k] ?? ""));
   if (!change && !m.q.trim() && !m.tri && !m.etape) return "";
   if (m.etape) p.set("etape", m.etape);
+  if (m.voir) p.set("_voir", m.voir);
   for (const k of cles) p.set(k, m.filtres[k] ?? "");
   if (m.q.trim()) p.set("q", m.q.trim());
   if (m.tri) p.set("tri", (m.tri.sens < 0 ? "-" : "") + m.tri.col);

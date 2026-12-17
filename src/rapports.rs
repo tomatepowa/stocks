@@ -167,7 +167,9 @@ pub async fn vue_stock(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur
                     'emplacement_special', (select te.libelle from type_emplacement te where te.code = em.type),
                     'proprietaire_id', pe.id, 'proprietaire', pe.code, 'proprietaire_nom', coalesce(pe.nom_usuel, pe.raison_sociale),
                     'article_id', a.id, 'article', a.code, 'designation', a.designation, 'nature', a.nature, 'liste', a.liste,
-                    'unite', a.unite_stock, 'pump', v.pump)
+                    'unite', a.unite_stock, 'pump', case when s.regime = 'propre' then v.pump end,
+                    'regime', s.regime, 'retour_prevu', s.retour_prevu, 'deposant_id', s.deposant_id,
+                    'deposant', (select f.code || ' – ' || f.raison_sociale from fournisseur f where f.id = s.deposant_id))
                     order by p.code nulls last, e.code, m.code, em.code nulls first, a.code, s.peremption nulls last), '[]')::text
                from stock s
                join magasin m on m.id = s.magasin_id
@@ -204,7 +206,8 @@ pub async fn synthese_magasin(
              select json_build_object(
                  'articles', (select count(distinct article_id) from s),
                  'valeur', (select coalesce(round(sum(s.quantite * coalesce(v.pump, 0)), 2), 0) from s
-                              left join valorisation v on v.etablissement_id = s.proprietaire_id and v.article_id = s.article_id),
+                              left join valorisation v on v.etablissement_id = s.proprietaire_id and v.article_id = s.article_id
+                             where s.regime = 'propre'),
                  'perimes', (select count(*) from s, p where s.peremption < p.au),
                  'a_perimer', (select count(*) from s, p where s.peremption >= p.au and s.peremption < p.jusqua),
                  'seuils', (select count(*) from article_magasin am, p where am.magasin_id = p.m and am.actif),

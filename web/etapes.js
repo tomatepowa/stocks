@@ -124,6 +124,7 @@ const FILTRES_SPECIAUX = {
   _a_remplir: (v) => `À réapprovisionner par : ${(lieuDuMagasin(v) || {}).nom || v}`,
   _depuis: () => "Ce mois-ci",
   _natures: (v) => `Métier : ${v.split(",").map((c) => (etat.natures.find((n) => n.code === c) || {}).libelle || c).join(", ")}`,
+  _a_rendre: () => "Prêts à rendre : date dépassée",
 };
 
 /** Filtres d'une liste ouverte par une adresse. Le lieu de travail s'ajoute, sauf « _lieu= » vide. */
@@ -131,7 +132,7 @@ function filtresAdresse(nom, requete = "") {
   const f = LISTES_DU_LIEU.has(nom) && etat.lieu ? { _lieu: String(etat.lieu.id) } : {};
   if (LISTES_DU_METIER.has(nom) && naturesMetier().length) f._natures = naturesMetier().join(",");
   Object.assign(f, Object.fromEntries(new URLSearchParams(requete)));
-  delete f.etape; delete f.q; delete f.tri;
+  delete f.etape; delete f.q; delete f.tri; delete f._voir;
   for (const k of Object.keys(f)) if (f[k] === "lieu") f[k] = etat.lieu ? String(etat.lieu.id) : "";
   for (const k of Object.keys(f)) if (f[k] === "") delete f[k];
   return f;
@@ -142,6 +143,7 @@ function parametresListe(filtres) {
   const p = { ...filtres };
   if (p._peremption) p._peremption = p._peremption === "perime" ? `..${dateReference()}` : `${dateReference()}..${limitePeremption()}`;
   if (p._depuis) p._depuis = `${aujourdhuiIso().slice(0, 8)}01`;
+  if (p._a_rendre) { delete p._a_rendre; p[":retour_prevu"] = `<${aujourdhuiIso()}`; }
   return new URLSearchParams(p);
 }
 
@@ -152,7 +154,8 @@ function preparerListe(nom, requete, ancien) {
   if (requete) {
     if (etat.memo[nom] && requeteListe(nom) === requete) return;  // retour sur la liste telle qu'on l'a laissée
     const p = new URLSearchParams(requete), tri = p.get("tri");
-    etat.memo[nom] = { filtres: filtresAdresse(nom, requete), q: p.get("q") || "", vu: true, passage: true, etape: p.get("etape"),
+    // `_voir=col,col` : colonnes de la vue que le lien ouvre (poses à régulariser : séjour, déposant, valeur), sauf choix du poste.
+    etat.memo[nom] = { filtres: filtresAdresse(nom, requete), q: p.get("q") || "", vu: true, passage: true, etape: p.get("etape"), voir: p.get("_voir") || "",
       tri: tri && champDe(etat.entites[nom], tri.replace("-", "")) ? { col: tri.replace("-", ""), sens: tri[0] === "-" ? -1 : 1 } : null };
   } else if (etat.memo[nom] && etat.memo[nom].passage) {
     const [avant, id] = (ancien || "").slice(1).split("?")[0].split("/");
@@ -182,7 +185,7 @@ const ETAPES = {
   Commander: { "": ["achats", "commande", "ruptures", "tarifs", "article_magasin"] },
   Recevoir: { "": ["receptionner", "attendues", "reception", "retour_fournisseur"] },
   Stocker: {
-    "Voir le stock": ["vue_stock", "stock", "lot", "mouvement"],
+    "Voir le stock": ["vue_stock", "stock", "depots", "lot", "mouvement"],
     "Compter et ranger": ["inventaire", "deplacement", "destruction"],
   },
   Distribuer: {
@@ -193,7 +196,7 @@ const ETAPES = {
   "Contrôler": {
     "Stupéfiants et lots": ["registre", "admin_pui", "rappel"],
     "Produits en sus": ["en_sus", "fichcomp"],
-    "Valeur et cessions": ["valorisation", "cessions"],
+    "Valeur et cessions": ["valorisation", "cessions", "poses"],
   },
 };
 const HORS_PARCOURS = {
@@ -273,7 +276,8 @@ function travailComplet(l) {
     Stocker: {
       compteurs: [["article en rupture", "articles en rupture", `#article?etape=Stocker&_rupture=lieu`, true],
         ["lot périmé à retirer", "lots périmés à retirer", "#stock?etape=Stocker&_peremption=perime", true],
-        ["lot bientôt périmé", "lots bientôt périmés", "#stock?etape=Stocker&_peremption=proche"]],
+        ["lot bientôt périmé", "lots bientôt périmés", "#stock?etape=Stocker&_peremption=proche"],
+        ["prêt à rendre au fournisseur", "prêts à rendre au fournisseur", "#stock?etape=Stocker&regime=pret&_a_rendre=oui", true]],
       actions: [["Voir le stock", "#vue_stock"]],
     },
     Distribuer: {
