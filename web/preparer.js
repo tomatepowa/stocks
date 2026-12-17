@@ -104,14 +104,14 @@ async function pagePreparer() {
   if (!l) { $("#page").innerHTML = `<p class="vide">Aucun magasin : créez d'abord la <a href="#plan">structure</a>.</p>`; return; }
   // Refaire un bon (#preparer?type=sortie&copie=SOR000003) : même destinataire, mêmes articles et quantités.
   const copie = await documentACopier(p, "bon");
-  const bon = await bonACompleter(p), valeurs = { depuis: type === "deplacement" ? l.id : "", ...Object.fromEntries(p),
+  const bon = await bonACompleter(p), valeurs = { depuis: l.id, ...Object.fromEntries(p),
     ...(await valeursSejour(p)), ...(copie ? valeursBonCopie(copie.doc, copie.lignes) : {}), ...(bon ? bon.valeurs : {}) };
   const champs = await champsBon(t, valeurs);
   $("#page").innerHTML = `
     <div class="tete-liste"><h1>${t.titre}</h1><span class="compte">${bon ? `À ajouter au bon ${codeHtml(bon.code)}` : copie ? `Comme ${codeHtml(copie.doc.code)} : relisez les quantités, les lots sont repris au premier périmé`
       : `${esc(l.nom)} · plusieurs articles, un seul bon`}</span></div>
     <form id="pb-form" class="pb" novalidate autocomplete="off">
-      <div class="ligne-champs ac-tete"><label class="filtre"><span title="Vide : tous les magasins de ce lieu (réserve, frigo, coffre…)">Depuis</span>${await comboHtml("depuis", "magasin", valeurs.depuis || "", { placeholder: "Tous les magasins du lieu" })}</label>${champs}${SELECTIONS[type] ? `
+      <div class="ligne-champs ac-tete"><label class="filtre"><span title="Le magasin du lieu de travail, d'office ; vide : tous les magasins de ce lieu">Depuis</span>${await comboHtml("depuis", "magasin", valeurs.depuis || "", { placeholder: "Tous les magasins du lieu" })}</label>${champs}${SELECTIONS[type] ? `
         <button type="button" id="pb-selection" title="Remplir d'après des réceptions, des commandes ou des dotations, entières ou en partie">Sélection…</button>` : ""}</div>
       <div id="pb-propositions" class="rc-commandes" hidden></div>
       <div class="scan-barre"><label for="pb-scan">Scanner</label><input type="text" id="pb-scan" placeholder="Code-barres ou DataMatrix — Entrée ; le lot scanné est celui qui sort" autocomplete="off"><span class="scan-message"></span></div>
@@ -134,7 +134,7 @@ async function pagePreparer() {
     etablissement: () => ({ actif: "true", _admis_magasin: form.elements.magasin_destination_id.value }),
     emplacement: () => ({ actif: "true", ...(form.elements.depuis.value ? { magasin_id: form.elements.depuis.value } : {}) }) };
   // Cas où la liste ne suit pas la règle de son fichier.
-  const parChamp = { depuis: () => ({ actif: "true" }), site: () => ({ actif: "true" }) };
+  const parChamp = { depuis: () => ({ actif: "true", _lieu: l.id }), site: () => ({ actif: "true" }) };
   for (const div of $$(".ac-tete .combo", form)) {
     activerCombo(div, parChamp[div.dataset.col] || contexte[div.dataset.cible], async (id) => {
       if (div.dataset.col === "site") await choisirSite(form, id);
