@@ -108,6 +108,7 @@ référentiels officiels dans [README.md](README.md).
 | `outils/groupe_test.py` | Groupe de cliniques de test (un seul), chargé par l'API, puis un an d'historique |
 | `outils/produits_reels.py` | Produits réels tirés des référentiels importés, pour le générateur |
 | `outils/seuils_test.py` | Articles suivis dans les magasins, avec ou sans seuils (lancé par `groupe_test.py`) |
+| `outils/patients_test.py` | Patients et séjours fictifs envoyés en HL7, une connexion par établissement : un séjour par sortie nominative de l'historique, présents du jour, entrées prévues, cas particuliers (lancé par `groupe_test.py`, ou seul) |
 | `outils/historique_test.sql` | Un an d'achats (commandes, réceptions) et de consommations (sorties vers les UF), lancé par `groupe_test.py` |
 | `tests/base.py`, `socle.py`, `cas/` | Base d'essai : socle du groupe et un fichier par cas d'usage (construire, vérifier) |
 | `tests/referentiels/` | Extrait réel des référentiels officiels, refait par `outils/extrait_referentiels.py` |
@@ -163,6 +164,7 @@ référentiels officiels dans [README.md](README.md).
   commandes passées ensemble s'impriment ensemble.
 - **Dossier patient** (`connexion`, `patient`, `sejour`, `sejour_mouvement`) : reçu par messages, jamais saisi ni modifié à l'écran. Une connexion naît inactive ; un établissement
   sans connexion active garde la saisie libre. L'état d'un séjour se recalcule de ses mouvements (`recalculer_sejour`), quel que soit leur ordre d'arrivée. Réglage `sejour_connu` : signaler (défaut), obligatoire, non.
+  Une sortie doit tomber dans les dates du séjour, au jour près (`ecart_dates_sejour`) ; réglage `sejour_dates` : signaler (défaut), bloquer, non. Les retours n'y sont pas soumis.
   Jamais d'identité de patient dans l'adresse d'une page, ni gardée par le navigateur.
 - **Retours fournisseur** : une réception ou une commande entière se renvoie d'un coup ; chaque ligne désigne la ligne reçue (`retour_de_id`).
   Liée aussi à la ligne de commande, elle attend un remplacement. Le fournisseur n'est jamais mémorisé d'une réception à l'autre.

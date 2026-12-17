@@ -706,7 +706,7 @@ pub async fn rejouer(State(etat): State<Arc<Etat>>, axum::Json(corps): axum::Jso
 
 /// `GET /api/sejours?q=…&magasin_id=…|uf_id=…[&ouverts=oui]` : séjours d'un texte (n°, IPP, nom, prénom, date de naissance) que
 /// ce magasin peut servir, les présents d'abord. `relie` : l'établissement reçoit ses séjours du dossier patient ; sinon la
-/// saisie reste libre et il n'y a rien à proposer.
+/// saisie reste libre et il n'y a rien à proposer. `ecart` : pourquoi une sortie d'aujourd'hui serait hors des dates du séjour.
 pub async fn sejours(State(etat): State<Arc<Etat>>, Query(params): Query<HashMap<String, String>>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let q = params.get("q").map(|q| q.trim().to_string()).unwrap_or_default();
@@ -718,9 +718,10 @@ pub async fn sejours(State(etat): State<Arc<Etat>>, Query(params): Query<HashMap
                           and ($3::bigint is null or id = (select etablissement_id from uf where id = $3)))
               select json_build_object('relie', exists (select 1 from e),
                 'regle', (select valeur from parametre where cle = 'sejour_connu'),
+                'regle_dates', (select valeur from parametre where cle = 'sejour_dates'),
                 'sejours', (select coalesce(json_agg(x), '[]') from (
                   select s.id, s.numero, p.ipp, nom_patient(p) as patient, p.naissance, p.sexe, p.statut_identite, s.statut, s.classe,
-                         s.entree_le, s.sortie_le, s.chambre, s.lit, s.uf_id, f.code || ' – ' || f.libelle as uf, f.service_id
+                         s.entree_le, s.sortie_le, ecart_dates_sejour(s, now()) as ecart, s.chambre, s.lit, s.uf_id, f.code || ' – ' || f.libelle as uf, f.service_id
                     from sejour s join patient p on p.id = s.patient_id join e on e.id = s.etablissement_id left join uf f on f.id = s.uf_id
                    where $1 <> '' and s.statut <> 'annule' and (not $4 or s.statut <> 'sorti')
                      and (select bool_and(concat_ws(' ', s.numero, p.ipp, p.nom_naissance, p.nom_utilise, p.prenom, to_char(p.naissance, 'DD/MM/YYYY')) ilike '%' || mot || '%')

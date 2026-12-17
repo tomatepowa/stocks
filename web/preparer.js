@@ -630,7 +630,7 @@ async function envoyerBon(form, t, lignes, de, recap, vider) {
   const entete = t.champs.map(([col, cible, lib]) => [lib.replace(" *", ""), cible ? avecCodes(texteCombo(col, form)) : esc(form.elements[col].value.trim()) + (col === "sejour" && form._sejour ? ` · <b>${esc(form._sejour.patient)}</b>` : "")]);
   const destruction = form._type === "destruction", aRisque = [...new Set(recap.map((x) => x.risque).filter(Boolean))];
   if (!(await recapituler({ titre: `${t.titre} : à relire avant d'enregistrer`, entete, lignes: recap, danger: destruction,
-    notes: [...(aRisque.length ? [`⚠ Médicament${aRisque.length > 1 ? "s" : ""} à risque : vérifiez produit, dosage et quantité de ${esc(aRisque.join(", "))}.`] : []), destruction ? "Le stock est retiré définitivement." : "Le stock change à l'enregistrement ; le bon ne se modifie plus."],
+    notes: [...(form._ecartSejour ? [`⚠ ${esc(form._ecartSejour)}.`] : []), ...(aRisque.length ? [`⚠ Médicament${aRisque.length > 1 ? "s" : ""} à risque : vérifiez produit, dosage et quantité de ${esc(aRisque.join(", "))}.`] : []), destruction ? "Le stock est retiré définitivement." : "Le stock change à l'enregistrement ; le bon ne se modifie plus."],
     oui: recap.length > 1 ? `${t.verbe} (${recap.length} lignes)` : t.verbe }))) return;
   $("#pb-valider").disabled = true;
   try {

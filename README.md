@@ -22,6 +22,7 @@ Groupe de test complet (base vide, serveur lancé) : `python -I outils/groupe_te
 
 - **Organisation** : la Clinique des Pins (MCO) et sa PUI ; une PUI centrale pour les cliniques du Nord et du Sud (MCO, dépôt au Sud) ; un SMR et une HAD, chacun avec sa PUI.
 - **Historique** : un an de commandes aux fournisseurs, de réceptions et de sorties vers les UF (`outils/historique_test.sql`) ; les commandes des derniers jours restent attendues. `--sans-historique` pour s'en passer.
+- **Patients** : identités et séjours fictifs, reçus comme d'un dossier patient (`outils/patients_test.py`, à lancer seul sur un groupe déjà chargé).
 
 ### Sauvegarder et restaurer la base
 

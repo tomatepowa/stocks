@@ -36,7 +36,7 @@ async function activerSejour(form, magasin, surUf) {
   const champ = form.elements.sejour;
   if (!champ) return;
   const filtres = () => ({ ...(magasin() ? { magasin_id: magasin() } : {}) });
-  const { relie, regle } = await chercherSejours("", filtres());
+  const { relie, regle, regle_dates } = await chercherSejours("", filtres());
   if (!relie || !champ.isConnected) return;
   champ.placeholder = "N°, IPP, nom, date de naissance…";
   const combo = document.createElement("div");
@@ -59,11 +59,14 @@ async function activerSejour(form, magasin, surUf) {
     await surUf();
     retenir(s);
   };
-  // Séjour retenu : qui c'est, et si l'UF du bon n'est pas la sienne, le dire (le bloc, un plateau technique restent possibles).
+  // Séjour retenu : qui c'est ; si le patient n'est pas là aujourd'hui (sortie seulement : un retour suit souvent son départ), ou
+  // si l'UF du bon n'est pas la sienne, le dire (le bloc, un plateau technique restent possibles).
   const retenir = (s) => {
     form._sejour = s;
+    form._ecartSejour = form._type === "sortie" && regle_dates !== "non" && s.ecart ? `Hors des dates du séjour : ${s.ecart}` : "";
+    const bloque = form._ecartSejour && regle_dates === "bloquer";
     const uf = form.elements.uf_id.value, autre = uf && s.uf_id && String(s.uf_id) !== uf && !form._bon;
-    montrer(identiteSejour(s) + (autre ? ` <span class="sj-autre">UF du bon différente <button type="button" class="petit">Prendre celle du séjour</button></span>` : ""), autre || s.statut !== "en_cours" ? "sj-attention" : "");
+    montrer(identiteSejour(s) + (form._ecartSejour ? ` <span class="sj-autre">⚠ ${esc(form._ecartSejour)}${bloque ? " : la sortie sera refusée" : ""}</span>` : "") + (autre ? ` <span class="sj-autre">UF du bon différente <button type="button" class="petit">Prendre celle du séjour</button></span>` : ""), bloque ? "sj-inconnu" : autre || form._ecartSejour || s.statut !== "en_cours" ? "sj-attention" : "");
     const b = $("button", zone);
     if (b) b.addEventListener("click", () => poserUf(s));
   };
@@ -76,6 +79,7 @@ async function activerSejour(form, magasin, surUf) {
   const verifier = async () => {
     const texte = champ.value.trim(), moi = ++tour;
     form._sejour = null;
+    form._ecartSejour = "";
     if (!texte) { montrer(""); return; }
     const s = sejourDesigne(texte, (await chercherSejours(texte, filtres())).sejours);
     if (moi !== tour) return;
@@ -111,6 +115,9 @@ async function activerSejour(form, magasin, surUf) {
   if (champ.value) await verifier();
 }
 
+/** Délivrance un jour où le patient n'était pas là (même règle que `ecart_dates_sejour`, au jour près). */
+const horsSejour = (s, m) => m.type === "sortie" && !!s.entree_le && (m.le.slice(0, 10) < s.entree_le.slice(0, 10) || (!!s.sortie_le && m.le.slice(0, 10) > s.sortie_le.slice(0, 10)));
+
 /** Fiche d'un séjour : ce qui lui a été délivré, et une sortie à préparer pour lui. */
 async function dessinerSejour(s) {
   const zone = $("#bloc-sejour");
@@ -119,7 +126,7 @@ async function dessinerSejour(s) {
   zone.innerHTML = `<div class="prix-connus-tete cd-tete"><strong>${lignes.length ? pluriel(lignes.length, "ligne délivrée ou rendue").replace("délivrée ou rendues", "délivrées ou rendues") : "Rien de délivré à ce séjour"}</strong><span class="espace"></span>
       ${s.statut === "annule" ? "" : `<a class="bouton" href="#preparer?type=sortie&amp;sejour_id=${s.id}">Délivrer</a><a class="bouton" href="#preparer?type=retour_service&amp;sejour_id=${s.id}">Reprendre</a>`}</div>
     ${lignes.length ? `<div class="tableau"><table><thead><tr><th>Date · bon</th><th>Article</th><th>Lot</th><th>UF</th><th class="num">Quantité</th></tr></thead><tbody>
-      ${lignes.map((m) => `<tr><td>${dateFr(m.le)} <a href="#bon/${m.bon_id}">${codeHtml(decouper(m._l_bon_id || "")[0] || `bon ${m.bon_id}`)}</a>${m.type === "retour_service" ? ` <span class="badge petit">Retour</span>` : ""}</td>
+      ${lignes.map((m) => `<tr><td>${dateFr(m.le)} <a href="#bon/${m.bon_id}">${codeHtml(decouper(m._l_bon_id || "")[0] || `bon ${m.bon_id}`)}</a>${m.type === "retour_service" ? ` <span class="badge petit">Retour</span>` : ""}${horsSejour(s, m) ? ` <span class="badge petit attention">Hors dates</span>` : ""}</td>
         <td><a href="#article/${m.article_id}">${avecCodes(m._l_article_id || "")}</a></td><td>${esc([m.lot, m.numero_serie && `n° ${m.numero_serie}`].filter(Boolean).join(" · "))}</td>
         <td>${avecCodes(m._l_uf_id || "")}</td><td class="num">${m.type === "retour_service" ? "−" : ""}${esc(enUnites(m.quantite, m.unite_stock))}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
 }

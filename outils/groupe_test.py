@@ -33,6 +33,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))  # python -I n'ajoute pas le dossier du script
+import patients_test  # noqa: E402
 import produits_reels  # noqa: E402
 import seuils_test  # noqa: E402
 
@@ -716,6 +717,7 @@ def charger(config):
 
     if HISTORIQUE:
         historique()
+    patients_test.charger(BASE.removesuffix("/api"))
     print(f"Groupe chargé en {time.time() - t0:.0f} s :")
     for k, v in sorted(compte.items()):
         print(f"  {k:28} {v:6}")
