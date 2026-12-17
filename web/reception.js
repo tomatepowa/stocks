@@ -4,6 +4,8 @@
 // Tout est enregistré d'un coup (POST /api/reception) : si une ligne est refusée, rien n'est reçu.
 // Une commande attendue remplit le colis (#receptionner/CDE000022, un clic, ou le premier scan) : il reste à confirmer les
 // quantités. Une ligne sans quantité n'est pas reçue et reste à livrer, sauf si on indique qu'elle n'arrivera pas.
+// Chaque ligne dit son produit (PRD…) : on ne choisit que parmi ses conditionnements. Un produit que le fournisseur du colis ne vend
+// pas se signale sur la ligne ; le fournisseur du colis ne change que si on le demande.
 // Le fournisseur n'est jamais repris du colis précédent : on ne reçoit pas chez le mauvais par habitude.
 "use strict";
 
@@ -59,14 +61,7 @@ async function pageReception() {
       if (div.dataset.col === "magasin_destination_id") {
         for (const tr of $$("tr", corps)) if (!tr.dataset.magasinChoisi) placerLigneReception(form, tr);
         dessinerAttendues(form);
-      } else {
-        // Colis d'un autre fournisseur : ses commandes n'ont plus rien à y faire.
-        for (const tr of $$("tr", corps)) if ((tr._cde && String(tr._cde.fournisseur_id) !== String(id)) || ligneProposee(tr)) tr.remove();
-        if (!$$("tr", corps).length) ajouterLigneReception(form);
-        for (const tr of $$("tr", corps)) if (!tr._cde && $("input[name=article_id]", tr).value) changerFournisseurLigne(form, tr);
-        totalReception(form);
-        dessinerAttendues(form);
-      }
+      } else suivreFournisseur(form, id);
     }, { enTete: etat.lieu ? `Magasins de ${etat.lieu.nom}` : "", creer: true });
   }
   form.addEventListener("input", () => { totalReception(form); etat.modifie = lignesReception(form).length + aSolder(form).length > 0; });
@@ -96,7 +91,7 @@ async function copierReception(form, { doc, lignes }) {
   remplirCombo("fournisseur_id", doc.fournisseur_id, await etiquette("fournisseur", doc.fournisseur_id), form);
   form._fournisseurAuto = false;
   for (const m of lignes) {
-    const tr = await ajouterLigneReception(form, { article: m.article_id, unite: m.conditionnement_id || "stock" });
+    const tr = await ajouterLigneReception(form, { article: m.article_id, produit: m.reference_id, unite: m.conditionnement_id || "stock" });
     if (m.magasin_destination_id && String(m.magasin_destination_id) !== form.elements.magasin_destination_id.value) {
       remplirCombo("ligne_magasin_id", m.magasin_destination_id, await etiquette("magasin", m.magasin_destination_id), tr);
       tr.dataset.magasinChoisi = "1";
@@ -195,7 +190,8 @@ function commandeDeLigne(form, tr) {
 /** Passe sur la commande ce qui a été saisi à la main. */
 async function rattacherLigne(form, tr) {
   const { c, l } = commandeDeLigne(form, tr), v = (n) => $(`[name=${n}]`, tr).value;
-  const init = { cde: c, ligne: l, quantite: v("quantite"), unite: v("unite"), lot: v("lot"), peremption: v("peremption"), serie: v("numero_serie"), gtin: tr.dataset.gtin, iud: tr.dataset.iud };
+  const init = { cde: c, ligne: l, quantite: v("quantite"), unite: v("unite"), lot: v("lot"), peremption: v("peremption"), serie: v("numero_serie"), gtin: tr.dataset.gtin, iud: tr.dataset.iud,
+    produit: tr.dataset.produitLu || tr.dataset.produitChoisi ? tr.dataset.produit : "", produitLu: tr.dataset.produitLu };
   const prix = prixAuto(tr) ? null : v("prix");
   if (!commandesChargees(form).has(c.id)) await chargerCommande(form, c);
   const lignes = $$("tbody tr", form).filter((x) => x._ligne && x._ligne.id === l.id), vide = lignes.find((x) => !$("[name=quantite]", x).value);
@@ -252,8 +248,22 @@ async function chargerArticlesFournisseur(form) {
   bouton.disabled = false;
 }
 
-/** Autre fournisseur pour le colis : ses conditionnements et son prix ; la quantité et un prix saisis à la main suivent. */
+/** Le colis vient d'un autre fournisseur : ses commandes n'ont plus rien à y faire, les autres lignes prennent ses produits et ses prix. */
+function suivreFournisseur(form, id) {
+  const lignes = () => $$("tbody tr", form);
+  for (const tr of lignes()) if ((tr._cde && String(tr._cde.fournisseur_id) !== String(id)) || ligneProposee(tr)) tr.remove();
+  if (!lignes().length) ajouterLigneReception(form);
+  for (const tr of lignes()) if (!tr._cde && $("input[name=article_id]", tr).value) changerFournisseurLigne(form, tr);
+  totalReception(form);
+  dessinerAttendues(form);
+}
+
+/** Autre fournisseur pour le colis : son produit (sauf s'il vient d'un scan, ou s'il ne vend pas l'article), ses conditionnements et
+ *  son prix ; la quantité et un prix saisis à la main suivent. */
 async function changerFournisseurLigne(form, tr) {
+  const f = form.elements.fournisseur_id.value, tarifs = tr._tarifs || [];
+  const t = tarifReception(tarifs, "", f);
+  if (t && !tr.dataset.produitLu && !tarifReception(tarifs, tr.dataset.produit, f)) Object.assign(tr.dataset, { produit: String(t.reference_id), produitChoisi: "" });
   const avant = uniteLigne(tr), q = $("[name=quantite]", tr), prix = $("[name=prix]", tr), main = !prixAuto(tr);
   await preparerLigneReception(form, tr, q.value ? $("[name=unite]", tr).value : undefined);
   const apres = uniteLigne(tr);
@@ -264,11 +274,98 @@ async function changerFournisseurLigne(form, tr) {
   totalReception(form);
 }
 
+/** Tarif d'un produit chez un fournisseur (vides : n'importe lequel) : propre à l'établissement, puis du conditionnement reçu, puis par rang. */
+function tarifReception(tarifs, produit, fournisseur, conditionnement = "") {
+  const du = (t) => String(t.conditionnement_id) === String(conditionnement);
+  return tarifs.filter((t) => (!produit || String(t.reference_id) === String(produit)) && (!fournisseur || String(t.fournisseur_id) === String(fournisseur)))
+    .sort((x, y) => !x.etablissement_id - !y.etablissement_id || du(y) - du(x) || x.rang - y.rang || x.id - y.id)[0];
+}
+
+/** Produit d'une ligne : celui voulu (scan, commande, choix), sinon celui que vend le fournisseur du colis, sinon le mieux placé. */
+function produitReception(produits, tarifs, fournisseur, voulu) {
+  if (produits.some((p) => String(p.id) === String(voulu))) return String(voulu);
+  const t = tarifReception(tarifs, "", fournisseur) || tarifReception(tarifs, "", "");
+  return String(t ? t.reference_id : (produits[0] || { id: "" }).id);
+}
+
+/** Conditionnement d'un produit qui correspond à celui voulu : le même, sinon celui du même niveau chez ce produit. */
+function conditionnementDuProduit(conds, produit, voulu) {
+  const k = conds.find((x) => String(x.id) === String(voulu));
+  if (!k || String(k.reference_id) === String(produit)) return voulu;
+  return (conds.find((x) => x.actif && String(x.reference_id) === String(produit) && x.niveau === k.niveau) || {}).id;
+}
+
+/** Fournisseurs qui vendent un produit, par rang : [{ id, nom }]. */
+function vendeursProduit(tarifs, produit) {
+  const vus = new Map();
+  for (const t of [...tarifs].sort((x, y) => x.rang - y.rang || x.id - y.id)) {
+    if (String(t.reference_id) === String(produit) && !vus.has(t.fournisseur_id)) vus.set(t.fournisseur_id, { id: t.fournisseur_id, nom: t._l_fournisseur_id.replace(/^\S+ – /, "") });
+  }
+  return [...vus.values()];
+}
+
+/** Nom d'un produit parmi ceux de l'article : son laboratoire, avec le CIP si deux produits ont le même. */
+function nomProduit(p, produits) {
+  const nom = (x) => x.laboratoire || x.designation || "";
+  return [nom(p), produits.filter((x) => nom(x) === nom(p)).length > 1 && p.cip13 ? `CIP ${p.cip13}` : ""].filter(Boolean).join(" · ");
+}
+
+/** Sous l'article : le produit reçu, à choisir s'il y en a plusieurs (ceux du fournisseur du colis d'abord), et ce qui ne va pas avec le
+ *  fournisseur ou la commande. Le fournisseur du colis ne change jamais tout seul : un bouton le propose. */
+function dessinerProduit(form, tr) {
+  const zone = $(".rc-produit", tr), produits = tr._produits || [], tarifs = tr._tarifs || [], l = tr._ligne;
+  const id = tr.dataset.produit, p = produits.find((x) => String(x.id) === id), f = form.elements.fournisseur_id.value;
+  tr._ecartFournisseur = "";
+  zone.innerHTML = "";
+  if (!p) return;
+  const vendu = (x) => !!tarifReception(tarifs, x.id, f), noms = (x) => vendeursProduit(tarifs, x.id).map((v) => v.nom).join(", ");
+  const fournisseur = texteCombo("fournisseur_id", form).replace(/^\S+ – /, "");
+  if (produits.length > 1) {
+    const groupe = (titre, ps, suite) => (ps.length ? `<optgroup label="${esc(titre)}">${ps.map((x) => `<option value="${x.id}"${x === p ? " selected" : ""}>${esc([x.code, nomProduit(x, produits)].filter(Boolean).join(" · "))}${esc(suite(x))}</option>`).join("")}</optgroup>` : "");
+    zone.innerHTML = `<select name="produit" title="${tr.dataset.produitLu ? "Produit lu sur le code-barres" : "Produit reçu"}"${tr.dataset.produitLu ? " disabled" : ""}>${
+      groupe(`Vendus par ${fournisseur}`, f ? produits.filter(vendu) : [], () => "")}${
+      groupe(f ? "Vendus par d'autres" : "Produits", f ? produits.filter((x) => !vendu(x)) : produits, (x) => (noms(x) ? ` (vendu par ${noms(x)})` : " (aucun tarif)"))}</select>`;
+    $("select", zone).addEventListener("change", (ev) => choisirProduitLigne(form, tr, ev.target.value));
+  } else if (!l && !tr._charge && p.laboratoire) zone.innerHTML = `${codeHtml(p.code)} ${esc(p.laboratoire)}`;
+  if (l && l.reference_id && String(l.reference_id) !== id) {
+    tr._ecartFournisseur = `Autre produit que celui commandé${l.produit ? ` (${l.produit})` : ""}`;
+    zone.insertAdjacentHTML("beforeend", `<div class="rc-autre-fournisseur">${esc(tr._ecartFournisseur)}</div>`);
+  } else if (!l && f && tarifs.length && !vendu(p)) {
+    const vendeurs = vendeursProduit(tarifs, id), cde = commandesChargees(form).size;
+    tr._ecartFournisseur = `${fournisseur} n'a pas de tarif pour ce produit${vendeurs.length ? `, vendu par ${noms(p)}` : ""}`;
+    zone.insertAdjacentHTML("beforeend", `<div class="rc-autre-fournisseur">${esc(tr._ecartFournisseur)}${!vendeurs.length ? "" : cde ? " : à recevoir dans un colis à part" : ""}
+      ${cde ? "" : vendeurs.slice(0, 3).map((v) => `<button type="button" class="petit" data-fournisseur="${v.id}" title="Changer le fournisseur de tout le colis">Passer le colis chez ${esc(v.nom)}</button>`).join(" ")}</div>`);
+    for (const b of $$("[data-fournisseur]", zone)) b.addEventListener("click", () => changerFournisseurColis(form, tr, b.dataset.fournisseur));
+  }
+}
+
+/** Autre produit du même article sur la ligne : ses conditionnements (même niveau) et son prix ; le nombre saisi ne change pas. */
+async function choisirProduitLigne(form, tr, id) {
+  Object.assign(tr.dataset, { produit: String(id), produitChoisi: "1", gtin: "", iud: "" });
+  await preparerLigneReception(form, tr, $("[name=unite]", tr).value, true);
+}
+
+/** Le colis vient en fait du fournisseur de cette ligne : tout le colis change, après accord s'il porte d'autres lignes. */
+async function changerFournisseurColis(form, tr, id) {
+  const autres = lignesReception(form).filter((x) => x !== tr).length, nom = await etiquette("fournisseur", id);
+  if (autres && !(await demander(`Passer tout le colis chez ${nom} ?\n${autres > 1 ? `Les ${autres} autres lignes passent` : "L'autre ligne passe"} aussi à ce fournisseur, à ses prix.`, "Changer le fournisseur"))) return;
+  remplirCombo("fournisseur_id", id, nom, form);
+  form._fournisseurAuto = false;
+  suivreFournisseur(form, id);
+}
+
 // Prix connu d'une ligne (tr._prix : { valeur par unité de stock, quoi }) : repris tant qu'on n'en saisit pas un autre.
 const prixAuto = (tr) => ["", tr.dataset.prix].includes($("[name=prix]", tr).value);
 function poserPrix(tr) {
   tr.dataset.prix = tr._prix ? String(+(tr._prix.valeur * uniteLigne(tr)).toFixed(4)) : "";
   $("[name=prix]", tr).value = tr.dataset.prix;
+}
+
+/** Prix connu : celui de la commande, sinon le tarif du produit chez le fournisseur du colis, pour l'unité choisie. */
+function prixConnuLigne(form, tr) {
+  if (tr._ligne && tr._ligne.prix_unitaire !== null) return { valeur: Number(tr._ligne.prix_unitaire), quoi: "Commandé à" };
+  const t = tarifReception(tr._tarifs || [], tr.dataset.produit, form.elements.fournisseur_id.value, $("[name=unite]", tr).value);
+  return t && t.prix_unitaire_ht !== null ? { valeur: Number(t.prix_unitaire_ht), quoi: "Tarif du fournisseur" } : null;
 }
 
 const uniteLigne = (tr) => contenuUnite($("[name=unite]", tr));
@@ -327,12 +424,12 @@ const ligneLibre = (tr) => !$("input[name=article_id]", tr).value && !$("[name=q
 const ligneProposee = (tr) => !!tr._charge && $("[name=quantite]", tr).value === (tr.dataset.qte || "") && !$("[name=lot]", tr).value && !$("[name=numero_serie]", tr).value;
 const lignesReception = (form) => $$("tbody tr", form).filter((tr) => !ligneVide(tr));
 
-/** Ajoute une ligne au colis ; `init` : { article, libelle, quantite, unite, lot, peremption, serie, gtin, iud } ;
+/** Ajoute une ligne au colis ; `init` : { article, produit, produitLu, quantite, unite, lot, peremption, serie, gtin, iud } ;
  *  `cde` et `ligne` : commande et ligne de commande servies ; `charge` : article du fournisseur (`/api/achats`) ; `apres` : ligne du colis à suivre. */
 async function ajouterLigneReception(form, init = {}) {
   const tr = document.createElement("tr"), l = init.ligne, f = init.charge;
   if (l) {
-    init = { unite: l.conditionnement_id || "stock", ...init, article: l.article_id };
+    init = { unite: l.conditionnement_id || "stock", ...init, article: l.article_id, produit: init.produit || l.reference_id };
     tr._cde = init.cde;
     tr._ligne = l;
   }
@@ -344,7 +441,7 @@ async function ajouterLigneReception(form, init = {}) {
         <button type="button" class="petit rc-solder" title="Ce qui manque ne sera plus attendu sur la commande, une fois le colis enregistré"></button></div>`
       : f ? `<input type="hidden" name="article_id" value="${f.id}">${codeHtml(f.code)} ${esc(f.designation)}
       <div class="discret">${[`stock ${nf.format(Number(f.stock))}`, f.mini !== null ? `mini ${nf.format(Number(f.mini))}` : "", f.maxi !== null ? `maxi ${nf.format(Number(f.maxi))}` : ""].filter(Boolean).join(" · ")} ${esc(f.unite)}</div>`
-      : `${await comboHtml("article_id", "article", init.article, { placeholder: "Article…" })}<button type="button" class="petit rc-lier" title="Sinon la commande restera à livrer" hidden></button>`}</td>
+      : `${await comboHtml("article_id", "article", init.article, { placeholder: "Article…" })}<button type="button" class="petit rc-lier" title="Sinon la commande restera à livrer" hidden></button>`}<div class="rc-produit"></div></td>
     <td class="rc-qte"><input type="number" name="quantite" placeholder="Qté" min="0" step="any" value="${esc(init.quantite ?? "")}">
       <select name="unite" title="Unité de la quantité et du prix"><option value="stock">unité</option></select><div class="soit"></div></td>
     <td class="rc-lot-case"><input type="text" name="lot" placeholder="Lot" autocomplete="off" value="${esc(init.lot || "")}"><div class="combo-liste rc-lots" hidden></div></td>
@@ -357,6 +454,8 @@ async function ajouterLigneReception(form, init = {}) {
     <td><button type="button" class="discret icone" title="Retirer cette ligne">✕</button></td>`;
   tr.dataset.gtin = init.gtin || "";
   tr.dataset.iud = init.iud || "";
+  tr.dataset.produit = init.produit || "";
+  tr.dataset.produitLu = init.produit && init.produitLu ? "1" : "";
   if (init.apres) init.apres.after(tr); else $("tbody", form).appendChild(tr);
   const magasin = () => form.elements.magasin_destination_id.value;
   const article = () => $("input[name=article_id]", tr).value;
@@ -377,7 +476,7 @@ async function ajouterLigneReception(form, init = {}) {
     });
   } else if (!f) $(".rc-lier", tr).addEventListener("click", (ev) => { ev.currentTarget.disabled = true; rattacherLigne(form, tr); });
   if (!l && !f) activerCombo($(".rc-article .combo", tr), () => (magasin() ? { actif: "true", _permet: "receptionnable", _utilisable_magasin: magasin() } : { actif: "true", _permet: "receptionnable" }),
-    () => { tr.dataset.gtin = ""; tr.dataset.iud = ""; preparerLigneReception(form, tr); });
+    () => { Object.assign(tr.dataset, { gtin: "", iud: "", produit: "", produitLu: "", produitChoisi: "" }); preparerLigneReception(form, tr); });
   // Magasin de la ligne : seuls ceux qui peuvent recevoir l'article sont proposés, ceux où il a un seuil ou du stock d'abord.
   activerCombo($(".rc-magasin .combo", tr), () => (article() ? { actif: "true", _reception: article(), _d_abord_article: article() } : { actif: "true" }), async (id) => {
     if (!id) await placerLigneReception(form, tr);
@@ -401,11 +500,18 @@ async function ajouterLigneReception(form, init = {}) {
     per.title = per.readOnly ? "Lot déjà connu : sa péremption est reprise" : "";
     if (per.readOnly) per.value = l.peremption;
   });
+  // Lot déjà reçu d'un autre produit de l'article : c'est lui qui arrive.
+  lot.addEventListener("change", () => {
+    const memes = (tr._lots || []).filter((l) => l.lot === lot.value.trim()), p = memes.length === 1 && (tr._produits || []).find((x) => x.code === memes[0].produit);
+    if (p && !tr._ligne && !tr.dataset.produitLu && String(p.id) !== tr.dataset.produit) choisirProduitLigne(form, tr, p.id);
+  });
   // Changer de conditionnement convertit le prix déjà saisi (prix par conditionnement ↔ par unité).
   const unite = $("[name=unite]", tr), prix = $("[name=prix]", tr);
   unite.addEventListener("change", () => {
     const avant = Number(tr.dataset.coef || 1), apres = contenuUnite(unite);
-    if (prix.value && prixAuto(tr)) poserPrix(tr);
+    const auto = prix.value && prixAuto(tr);
+    tr._prix = prixConnuLigne(form, tr);
+    if (auto) poserPrix(tr);
     else if (prix.value) prix.value = +(Number(prix.value) / avant * apres).toFixed(4);
     tr.dataset.coef = apres;
     totalReception(form);
@@ -487,6 +593,12 @@ async function placerLigneReception(form, tr) {
   return choix;
 }
 
+/** Lots connus du produit de la ligne (et ceux dont on ignore le produit). */
+function lotsDuProduit(tr) {
+  const p = (tr._produits || []).find((x) => String(x.id) === tr.dataset.produit);
+  return (tr._lots || []).filter((l) => !p || !l.produit || l.produit === p.code);
+}
+
 /** Liste des lots déjà connus de l'article (`tr._lots`, de `/api/reception/lots`), ouverte sous la case du lot :
  *  en stock dans le magasin d'abord, puis livrés par ce fournisseur, puis les derniers reçus. Un clic (ou Entrée)
  *  reprend lot et péremption ; ce qu'on tape filtre la liste, un lot nouveau se tape simplement. */
@@ -508,7 +620,7 @@ function listeLotsConnus(form, tr) {
     // Seulement sur la case où l'on est : un article choisi ou un scan ne l'ouvre pas, une seule liste à la fois.
     if (document.activeElement !== lot) { fermer(); return; }
     const t = lot.value.trim().toLowerCase(), us = tr.dataset.us || "";
-    visibles = (tr._lots || []).filter((l) => !t || l.lot.toLowerCase().includes(t));
+    visibles = lotsDuProduit(tr).filter((l) => !t || l.lot.toLowerCase().includes(t));
     if (!visibles.length || (visibles.length === 1 && visibles[0].lot === lot.value.trim())) { fermer(); return; }
     actif = Math.min(actif, visibles.length - 1);
     const groupe = (l) => Number(l.ici) > 0 ? "En stock dans ce magasin" : l.du_fournisseur ? "Déjà livrés par ce fournisseur" : "Déjà reçus";
@@ -543,51 +655,58 @@ function listeLotsConnus(form, tr) {
   });
 }
 
-/** Article choisi : unités, lots connus, prix du fournisseur, magasin d'arrivée et emplacement habituel.
+/** Article choisi : produit, conditionnements, lots connus, prix du fournisseur, magasin d'arrivée et emplacement habituel.
  *  `magasinFixe` : le magasin vient d'être choisi à la main, il n'est pas recalculé. */
 async function preparerLigneReception(form, tr, uniteVoulue, magasinFixe = false) {
   const article = $("input[name=article_id]", tr).value;
   const unite = $("[name=unite]", tr);
   tr._lots = [];
+  if (!article) { tr._produits = []; tr._tarifs = []; dessinerProduit(form, tr); }
   if (magasinFixe) marquerMagasinLigne(form, tr);
   if (!article) { tr._prix = null; if (prixAuto(tr)) poserPrix(tr); unite.innerHTML = `<option value="stock">unité</option>`; return; }
   const magasin = magasinFixe || tr.dataset.magasinChoisi ? magasinLigne(form, tr) : await placerLigneReception(form, tr);
   const etab = magasin ? (await api(`/api/e/magasin/${magasin}`)).etablissement_id : null;
-  // Conditionnements des produits de l'article.
-  const fournisseur = form.elements.fournisseur_id.value;
-  const [a, lots, conds, tarifs, formes] = await Promise.all([articleDuSite(article, etab),
-    api(`/api/reception/lots?article_id=${article}${magasin ? `&magasin_id=${magasin}` : ""}${fournisseur ? `&fournisseur_id=${fournisseur}` : ""}`),
-    api(`/api/e/conditionnement?article_id=${article}&limit=50`),
-    api(`/api/e/article_fournisseur?article_id=${article}&actif=true&limit=50${fournisseur ? `&fournisseur_id=${fournisseur}` : "&rang=1"}`), formesConditionnement()]);
-  // Prix : celui du fournisseur du colis, sinon du fournisseur principal (qui devient celui du colis).
+  const avant = form.elements.fournisseur_id.value;
+  const [a, lots, conds, tarifs, produits, formes] = await Promise.all([articleDuSite(article, etab),
+    api(`/api/reception/lots?article_id=${article}${magasin ? `&magasin_id=${magasin}` : ""}${avant ? `&fournisseur_id=${avant}` : ""}`),
+    api(`/api/e/conditionnement?article_id=${article}&limit=200`),
+    api(`/api/e/article_fournisseur?article_id=${article}&actif=true&limit=200`),
+    api(`/api/e/reference?article_id=${article}&limit=100`), formesConditionnement()]);
   const jour = aujourdhuiIso();
-  const t = tarifs.filter((x) => (!etab || !x.etablissement_id || x.etablissement_id === etab) && (x.date_debut || "") <= jour && (x.date_fin || "9999") >= jour)
-    .sort((x, y) => !x.etablissement_id - !y.etablissement_id || x.rang - y.rang || x.id - y.id)[0];
+  tr._tarifs = tarifs.filter((x) => (!etab || !x.etablissement_id || x.etablissement_id === etab) && (x.date_debut || "") <= jour && (x.date_fin || "9999") >= jour);
+  tr._produits = produits.filter((p) => p.actif || String(p.id) === tr.dataset.produit).sort((x, y) => x.rang - y.rang || x.id - y.id);
+  // Le produit d'abord. Sans fournisseur encore, celui qui vend ce produit (le principal de préférence) devient celui du colis.
+  const voulue = conds.find((k) => String(k.id) === String(uniteVoulue));
+  tr.dataset.produit = produitReception(tr._produits, tr._tarifs, form.elements.fournisseur_id.value, tr.dataset.produit || (voulue && voulue.reference_id));
+  const produit = tr.dataset.produit;
+  if (!form.elements.fournisseur_id.value) {
+    const t = tarifReception(tr._tarifs, produit, "");
+    if (t) {
+      poserFournisseur(form, t.fournisseur_id, t._l_fournisseur_id);
+      dessinerAttendues(form);
+    }
+  }
+  const t = tarifReception(tr._tarifs, produit, form.elements.fournisseur_id.value) || tarifReception(tr._tarifs, produit, "");
   const us = a.unite_stock || "unité";
-  const utiles = [...conds].sort((x, y) => Number(y.quantite) - Number(x.quantite));
-  // Unité de stock à part, en tête ; puis les conditionnements.
+  const utiles = conds.filter((k) => String(k.reference_id) === produit && (k.actif || k === voulue)).sort((x, y) => Number(y.quantite) - Number(x.quantite));
+  // Unité de stock à part, en tête ; puis les conditionnements du produit.
   unite.innerHTML = `<optgroup label="Unité de stock"><option value="stock" data-q="1">${esc(us)}</option></optgroup>`
     + (utiles.length ? `<optgroup label="Conditionnements">${utiles.map((k) => `<option value="${k.id}" data-q="${k.quantite}" data-forme="${esc((formes.get(k.forme_id) || {}).libelle || "")}">${esc(k.libelle)} (× ${nf.format(Number(k.quantite))} ${esc(us)})</option>`).join("")}</optgroup>` : "");
   const possible = (v) => v && [...unite.options].some((o) => o.value === String(v));
-  const defaut = [uniteVoulue, t && t.conditionnement_id, a.conditionnement_achat_id].find(possible);
+  const defaut = [conditionnementDuProduit(conds, produit, uniteVoulue), t && t.conditionnement_id, a.conditionnement_achat_id].find(possible);
   unite.value = defaut ? String(defaut) : "stock";
   const coef = contenuUnite(unite);
   tr.dataset.coef = coef;
   tr.dataset.us = us;
   unite.title = unite.value === "stock" ? `Quantité et prix en ${us}` : `Quantité et prix par ${unite.selectedOptions[0].text}`;
   tr._lots = lots;
-  $("[name=lot]", tr).placeholder = lots.length ? `Lot (${lots.length} connu${lots.length > 1 ? "s" : ""})` : "Lot";
+  const connus = lotsDuProduit(tr).length;
+  $("[name=lot]", tr).placeholder = connus ? `Lot (${connus} connu${connus > 1 ? "s" : ""})` : "Lot";
   $("[name=lot]", tr).dispatchEvent(new Event("input"));
-
-  if (t && !fournisseur) {
-    poserFournisseur(form, t.fournisseur_id, t._l_fournisseur_id);
-    dessinerAttendues(form);
-  }
+  dessinerProduit(form, tr);
   // Prix de la commande plutôt que le tarif du jour.
-  const commande = tr._ligne && tr._ligne.prix_unitaire !== null;
   const auto = prixAuto(tr);
-  tr._prix = commande ? { valeur: Number(tr._ligne.prix_unitaire), quoi: "Commandé à" }
-    : t && t.prix_unitaire_ht !== null ? { valeur: Number(t.prix_unitaire_ht), quoi: "Tarif du fournisseur" } : null;
+  tr._prix = prixConnuLigne(form, tr);
   if (auto) poserPrix(tr);
   // Emplacement : l'habituel de l'article dans ce magasin, sinon l'emplacement spécial qui lui convient (coffre, frigo…).
   if (magasin && !$("input[name=emplacement_destination_id]", tr).value) {
@@ -631,18 +750,20 @@ function recapReception(form, solder) {
     const v = (n) => { const el = $(`[name=${n}]`, tr); return el ? el.value.trim() : ""; };
     const code = tr._ligne ? tr._ligne.code : tr._charge ? tr._charge.code : "", nom = tr._ligne ? tr._ligne.designation : tr._charge ? tr._charge.designation : "";
     const article = code ? `${codeHtml(code)} ${esc(nom)}` : avecCodes(texteCombo("article_id", tr));
+    const produit = (tr._produits || []).find((x) => String(x.id) === tr.dataset.produit), nomP = produit && nomProduit(produit, tr._produits);
     const unite = $("[name=unite]", tr), q = Number(v("quantite") || 0), p = v("prix") === "" ? null : Number(v("prix"));
     const soit = $(".soit", tr).textContent.replace(/^= /, "");
     const libUnite = unite.value === "stock" ? "" : unite.selectedOptions[0].textContent;
     total += q * (p || 0);
     const connu = tr._prix ? +(tr._prix.valeur * uniteLigne(tr)).toFixed(4) : null;
+    const alertePrix = connu !== null && prixSuspect(p, connu) ? `${esc(tr._prix.quoi)} : ${prixFin(connu)}, saisi ${prixFin(p)} (${enPct(ecartPct(p, connu))})` : "";
     return {
-      article,
+      article: article + (nomP ? `<div class="discret">${codeHtml(produit.code)} ${esc(nomP)}</div>` : ""),
       lot: [v("numero_serie") && `n° ${esc(v("numero_serie"))}`, v("lot") ? esc(v("lot")) : "", v("peremption") && `<span class="${classePeremption(v("peremption"))}">${dateFr(v("peremption"))}</span>`].filter(Boolean).join(" · "),
       lieu: avecCodes(texteCombo("ligne_magasin_id", tr) || texteCombo("magasin_destination_id", form)) + (texteCombo("emplacement_destination_id", tr) ? ` <span class="discret">· ${esc(texteCombo("emplacement_destination_id", tr))}</span>` : ""),
       quantite: libUnite ? `${nf.format(q)} × ${esc(libUnite)}${soit ? `<div class="discret">${esc(soit)}</div>` : ""}` : esc(soit || nf.format(q)),
       montant: q && p !== null ? `${nf.format(+(q * p).toFixed(2))} €` : p === null ? `<span class="recap-motif">sans prix</span>` : "",
-      alerte: connu !== null && prixSuspect(p, connu) ? `${esc(tr._prix.quoi)} : ${prixFin(connu)}, saisi ${prixFin(p)} (${enPct(ecartPct(p, connu))})` : "",
+      alerte: [esc(tr._ecartFournisseur || ""), alertePrix].filter(Boolean).join("<br>"),
     };
   });
   const cdes = [...commandesChargees(form)].map((id) => (form._attendues.find((c) => c.id === id) || {}).code).filter(Boolean);
@@ -664,6 +785,7 @@ async function enregistrerReception(form) {
     const cond = v("unite") !== "stock" ? Number(v("unite")) || null : null;
     return {
       article_id: Number(v("article_id")) || null,
+      reference_id: Number(tr.dataset.produit) || null,
       conditionnement_id: cond,
       [cond ? "nombre" : "quantite"]: v("quantite") || null,
       [cond ? "prix_achat" : "prix_unitaire"]: v("prix") || null,
@@ -765,7 +887,7 @@ function activerScanReception(form) {
     // Code d'un conditionnement (boîte, carton) : la ligne compte des conditionnements ; sinon des unités.
     const uniteLue = !lu.serie && a.conditionnement ? String(a.conditionnement.id) : "stock";
     const q = 1;
-    const meme = !lu.serie && $$("tbody tr", form).find((tr) => !ligneProposee(tr) && $("input[name=article_id]", tr).value === String(a.id)
+    const meme = !lu.serie && $$("tbody tr", form).find((tr) => !ligneProposee(tr) && memeProduit(tr, a) && $("input[name=article_id]", tr).value === String(a.id)
       && $("[name=lot]", tr).value.trim() === (lu.lot || "") && !$("[name=numero_serie]", tr).value && $("[name=unite]", tr).value === uniteLue);
     let tr;
     if (meme) {
@@ -773,7 +895,7 @@ function activerScanReception(form) {
       const el = $("[name=quantite]", tr);
       el.value = +(Number(el.value || 0) + q).toFixed(3);
     } else {
-      const init = { article: a.id, quantite: q, unite: uniteLue, lot: lu.lot, peremption: lu.peremption, serie: lu.serie, gtin: lu.gtin, iud: lu.gs1 };
+      const init = { article: a.id, produit: a.reference_id, produitLu: true, quantite: q, unite: uniteLue, lot: lu.lot, peremption: lu.peremption, serie: lu.serie, gtin: lu.gtin, iud: lu.gs1 };
       // La ligne vide, ou celle proposée pour cet article, laisse sa place à ce qui est vraiment là.
       const vides = $$("tbody tr", form).filter((t) => ligneLibre(t) || (ligneProposee(t) && t._charge.id === a.id));
       init.apres = vides.find((t) => t._charge);
@@ -786,6 +908,9 @@ function activerScanReception(form) {
     form.dispatchEvent(new Event("input"));
   });
 }
+
+/** La ligne porte-t-elle le produit scanné ? (Un code qui n'en désigne aucun convient à toutes.) */
+const memeProduit = (tr, a) => !a.reference_id || tr.dataset.produit === String(a.reference_id);
 
 /** Articles qu'il reste à recevoir : lignes de commande du colis pas encore complètes, et commandes qui peuvent le rejoindre. */
 function articlesAttendus(form) {
@@ -815,7 +940,7 @@ async function scannerCommande(form, a, lu, dire) {
   }
   const manque = (tr) => Number(tr._ligne.reste) - compteLigne(form, tr._ligne.id);
   const toutes = lignes(), cible = toutes.find((tr) => manque(tr) > 0) || toutes[0];
-  const nouvelle = (plus) => ajouterLigneReception(form, { cde: cible._cde, ligne: cible._ligne, quantite: 1, lot: lu.lot, peremption: lu.peremption, gtin: lu.gtin, iud: lu.gs1, apres: cible, ...plus });
+  const nouvelle = (plus) => ajouterLigneReception(form, { cde: cible._cde, ligne: cible._ligne, quantite: 1, produit: a.reference_id, produitLu: !!a.reference_id, lot: lu.lot, peremption: lu.peremption, gtin: lu.gtin, iud: lu.gs1, apres: cible, ...plus });
   const champ = (tr, n) => $(`[name=${n}]`, tr);
   let tr;
   // N° de série suivi en stock seulement si l'article le demande : celui d'une boîte de médicament (sérialisation)
@@ -827,9 +952,15 @@ async function scannerCommande(form, a, lu, dire) {
     return { tr };
   }
   // Même lot, ou ligne pas encore commencée ; de préférence sur une commande où il en manque.
-  const convient = (t) => !champ(t, "numero_serie").value && (!lu.lot || champ(t, "lot").value.trim() === lu.lot || (!champ(t, "lot").value && !champ(t, "quantite").value));
+  const convient = (t) => !champ(t, "numero_serie").value && (memeProduit(t, a) || !champ(t, "quantite").value) && (!lu.lot || champ(t, "lot").value.trim() === lu.lot || (!champ(t, "lot").value && !champ(t, "quantite").value));
   tr = toutes.find((t) => convient(t) && manque(t) > 0) || (manque(cible) > 0 ? null : toutes.find(convient));
   if (!tr) return { tr: await nouvelle({}) };
+  // Le code dit quel produit est arrivé, même si un autre était commandé.
+  if (a.reference_id) {
+    const autre = !memeProduit(tr, a);
+    Object.assign(tr.dataset, { produit: String(a.reference_id), produitLu: "1" });
+    if (autre) await preparerLigneReception(form, tr, champ(tr, "unite").value, true); else dessinerProduit(form, tr);
+  }
   // Code d'un conditionnement connu : son contenu ; sinon une fois ce qui est commandé (la boîte).
   const unites = a.conditionnement ? Number(a.conditionnement.quantite) : uniteLigne(tr);
   champ(tr, "quantite").value = +(Number(champ(tr, "quantite").value || 0) + unites / uniteLigne(tr)).toFixed(3);
