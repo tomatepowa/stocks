@@ -1,5 +1,6 @@
 # Tests fonctionnels à chaque envoi : construit le serveur, monte une base neuve (migrations), y charge la base
 # d'essai (extrait des référentiels officiels, socle du groupe, cas d'usage), puis vérifie chaque cas.
+# À côté, les tests unitaires du serveur (`cargo test`), sans base.
 name: Tests fonctionnels
 
 on:
@@ -9,6 +10,23 @@ on:
   workflow_dispatch:
 
 jobs:
+  rust:
+    name: Tests unitaires (cargo test)
+    runs-on: ubuntu-latest
+    container: rust:1.99-slim-trixie # la version du Dockerfile
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            /usr/local/cargo/registry
+            target
+          key: cargo-test-1.99-${{ hashFiles('Cargo.lock') }}
+
+      - run: cargo test --locked
+
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 40

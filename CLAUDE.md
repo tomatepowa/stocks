@@ -42,7 +42,8 @@ référentiels officiels dans [README.md](README.md).
   modification de `web/`. Le dossier `web/` est monté dans le conteneur.
 - Tests : `tests/` (urllib contre l'API, pytest), un fichier par cas d'usage dans `tests/cas/`, inventaire dans
   `tests/INVENTAIRE.md`. `python -I -X utf8 tests/base.py` puis `python -X utf8 -m pytest tests` (sans `-I`, qui cache pytest).
-  Rejoués par GitHub Actions à chaque envoi (`.github/workflows/tests.yml`). Une règle nouvelle ou une anomalie trouvée
+  Tests unitaires du Rust : `cargo test --target-dir target-essai`.
+  Tous rejoués par GitHub Actions à chaque envoi (`.github/workflows/tests.yml`). Une règle nouvelle ou une anomalie trouvée
   = un cas (ou `ANOMALIE` dans le cas). Éviter curl depuis Git Bash : les accents s'y abîment.
 - Les heredocs contenant `$$(` ou `.remove()` sont bloqués par la vérification de sécurité du shell :
   écrire le script avec Write dans le scratchpad, puis l'exécuter.

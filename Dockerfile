@@ -1,5 +1,6 @@
 # Image du serveur (API et pages), construite et lancée par docker compose.
 
+# Même version de Rust dans .github/workflows/tests.yml (tests unitaires).
 FROM rust:1.99-slim-trixie AS build
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
