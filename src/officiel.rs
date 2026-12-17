@@ -614,7 +614,7 @@ pub async fn unifies(
             choisis as (
                 select distinct ac.cle from article_code ac join article a on a.id = ac.article_id
                  where case when $1::text is null then ac.cle in (select cle from partages)
-                            else ac.code ilike $1 || '%' or a.designation ilike '%' || $1 || '%' or a.code ilike $1 || '%' end
+                            else ac.code ilike $1 || '%' or sans_accent(a.designation) like '%' || sans_accent($1) || '%' or a.code ilike $1 || '%' end
                  limit 400
             )
             select coalesce(json_agg(json_build_object(
@@ -684,7 +684,7 @@ pub async fn societes(
                               where upper(regexp_replace(sans_accent(f.raison_sociale), '[^a-z0-9]', '', 'g')) = g.cle
                               limit 1) as fournisseur_id
                   from g
-                 where g.cle <> '' and ($1::text is null or g.nom ilike '%' || $1 || '%')
+                 where g.cle <> '' and ($1::text is null or sans_accent(g.nom) like '%' || sans_accent($1) || '%')
                  order by g.en_sus desc, g.commercialisees desc, g.codes_lpp desc, g.nom
                  limit $2
             ) x",

@@ -1515,7 +1515,7 @@ function lireCsv(texte) {
   return { sep, entetes: (lignes.shift() || []).map((h) => h.trim()), lignes };
 }
 
-const normaliser = (s) => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const normaliser = (s) => plier(s).replace(/[^a-z0-9]/g, "");
 
 /** Valeur d'une cellule convertie selon le genre du champ d'article. */
 function convertir(c, brut) {

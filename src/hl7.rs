@@ -724,8 +724,8 @@ pub async fn sejours(State(etat): State<Arc<Etat>>, Query(params): Query<HashMap
                          s.entree_le, s.sortie_le, ecart_dates_sejour(s, now()) as ecart, s.chambre, s.lit, s.uf_id, f.code || ' – ' || f.libelle as uf, f.service_id
                     from sejour s join patient p on p.id = s.patient_id join e on e.id = s.etablissement_id left join uf f on f.id = s.uf_id
                    where $1 <> '' and s.statut <> 'annule' and (not $4 or s.statut <> 'sorti')
-                     and (select bool_and(concat_ws(' ', s.numero, p.ipp, p.nom_naissance, p.nom_utilise, p.prenom, to_char(p.naissance, 'DD/MM/YYYY')) ilike '%' || mot || '%')
-                            from regexp_split_to_table(replace(replace($1, '%', ''), '_', ''), '\s+') mot)
+                     and (select bool_and(sans_accent(concat_ws(' ', s.numero, p.ipp, p.nom_naissance, p.nom_utilise, p.prenom, to_char(p.naissance, 'DD/MM/YYYY'))) like '%' || mot || '%')
+                            from regexp_split_to_table(sans_accent(replace(replace($1, '%', ''), '_', '')), '\s+') mot)
                    order by s.numero = $1 desc, p.ipp = $1 desc, array_position('{en_cours,prevu,sorti}', s.statut), s.entree_le desc nulls last, s.id desc
                    limit 12) x))::text",
             &[&q, &entier(&params, "magasin_id"), &entier(&params, "uf_id"), &ouverts],

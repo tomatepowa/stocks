@@ -132,7 +132,7 @@ function sourceDotation(plus = () => ({}), refus = null) {
 function sourceAttendue(possibles) {
   return { cle: "attendue", titre: "Commandes attendues",
     refus: (docs) => memeFournisseur(docs) || (new Set(docs.map((x) => x.commande.etablissement_id)).size > 1 ? "Un seul établissement à la fois" : ""),
-    chercher: async (q) => possibles().filter((c) => q.toLowerCase().split(/\s+/).every((mot) => `${c.code} ${c.fournisseur.raison_sociale} ${c.lignes.map((l) => l.designation).join(" ")}`.toLowerCase().includes(mot)))
+    chercher: async (q) => possibles().filter((c) => plier(q).split(/\s+/).every((mot) => plier(`${c.code} ${c.fournisseur.raison_sociale} ${c.lignes.map((l) => l.designation).join(" ")}`).includes(mot)))
       .map((c) => ({ id: c.id, code: c.code, commande: c, fournisseur_id: c.fournisseur_id, html: esc(c.fournisseur.raison_sociale),
         detail: `${pluriel(resteALivrer(c), "article")} à livrer${c.livraison_prevue ? ` · prévu le ${dateFr(c.livraison_prevue)}` : ""}` })),
     lignes: async (doc) => doc.commande.lignes.filter((l) => Number(l.reste) > 0).map((l) => ({ id: l.id, html: esc(l.designation), quantite: esc(enUnites(l.reste, l.unite)) })) };

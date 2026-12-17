@@ -260,6 +260,7 @@ Chaque cas porte son code dans tout ce qu'il crée.
 ## Listes : LST
 
 - ✅ LST01 Grille des listes : tri et filtre de chaque colonne, y compris celles des fiches liées ; contient, valeur, bornes (« 2030 », « >10 », « 10..20 »), vide ; filtre illisible refusé.
+- ✅ LST02 Recherche sans accents, partout (listes, cases des colonnes, valeurs proposées, achats, séjours, référentiels, recherches à l'écran) : « parace » = « paracé » = « PARACÉ » ; « coeur » trouve « cœur ».
 
 ## Paramètres : PAR
 

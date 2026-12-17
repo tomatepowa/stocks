@@ -143,7 +143,7 @@ pub async fn rechercher(
             "select coalesce(json_agg(x), '[]')::text from (
                 select code_externe, designation, donnees from catalogue_produit
                 where source_id = $1 and (
-                    code_externe ilike $2 || '%' or designation ilike '%' || $2 || '%'
+                    code_externe ilike $2 || '%' or sans_accent(designation) like '%' || sans_accent($2) || '%'
                     or $2 in (donnees ->> 'ucd13', donnees ->> 'ucd7', donnees ->> 'cip13', donnees ->> 'gtin', donnees ->> 'lpp'))
                 order by (code_externe = $2 or $2 in (donnees ->> 'ucd13', donnees ->> 'cip13', donnees ->> 'gtin', donnees ->> 'lpp')) desc,
                          designation

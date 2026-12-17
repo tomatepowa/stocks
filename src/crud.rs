@@ -236,7 +236,7 @@ pub async fn valeurs(
     let sql = format!(
         "select coalesce(json_agg(json_build_object('valeur', v, 'nombre', n) order by n desc, v), '[]')::text
            from (select t.{0} as v, count(*) as n from {1} t
-                  where t.{0} is not null and t.{0} <> '' and t.{0} ilike '%' || $1 || '%'
+                  where t.{0} is not null and t.{0} <> '' and sans_accent(t.{0}) like '%' || sans_accent($1) || '%'
                   group by t.{0} order by count(*) desc, t.{0} limit 12) x",
         c.col, e.table
     );
@@ -302,6 +302,11 @@ fn condition_bornes(c: &Champ, valeur: &str, bornes: &str) -> Result<String, Err
         conds.push(format!("{valeur} {op} {}", lu.ok_or_else(refus)?));
     }
     if conds.is_empty() { Err(refus()) } else { Ok(format!("({})", conds.join(" and "))) }
+}
+
+/// Le texte contient le paramètre `$n`, sans tenir compte des majuscules ni des accents (« parace » trouve « Paracétamol »).
+fn contient(texte: &str, n: usize) -> String {
+    format!("sans_accent({texte}) like '%' || sans_accent(${n}) || '%'")
 }
 
 /// Date « 2026-12-31 » qui existe au calendrier.
@@ -375,15 +380,15 @@ pub async fn lister(
             vals.push(mot.to_string());
             let n = vals.len();
             let champs: Vec<&str> = std::iter::once(e.etiquette).chain(textes.iter().map(String::as_str)).collect();
-            let mut ou = vec![format!("concat_ws(' ', {}) ilike '%' || ${n} || '%'", champs.join(", "))];
+            let mut ou = vec![contient(&format!("concat_ws(' ', {})", champs.join(", ")), n)];
             for (col, ce) in &liees {
-                ou.push(format!("t.{col} in (select t.id from {} t where ({}) ilike '%' || ${n} || '%')", ce.table, ce.etiquette));
+                ou.push(format!("t.{col} in (select t.id from {} t where {})", ce.table, contient(ce.etiquette, n)));
             }
             // Un article se trouve aussi par ses références (laboratoire, nom commercial, CIP, UCD, LPP) et ses codes-barres.
             if e.table == "article" {
                 ou.push(format!(
-                    "t.id in (select r.article_id from reference r where concat_ws(' ', r.designation, r.laboratoire, r.reference_fabricant,
-                                r.cip13, r.cip7, r.ucd13, r.ucd7, r.lpp) ilike '%' || ${n} || '%')"
+                    "t.id in (select r.article_id from reference r where {})",
+                    contient("concat_ws(' ', r.designation, r.laboratoire, r.reference_fabricant, r.cip13, r.cip7, r.ucd13, r.ucd7, r.lpp)", n)
                 ));
                 ou.push(format!("t.id in (select b.article_id from code_barre b where b.valeur ilike '%' || ${n} || '%')"));
             }
@@ -405,15 +410,15 @@ pub async fn lister(
                     vals.push(mot.to_string());
                     let n = vals.len();
                     conds.push(match cible {
-                        Some(ce) => format!("{valeur} in (select t.id from {} t where ({}) ilike '%' || ${n} || '%')", ce.table, ce.etiquette),
-                        None => format!("{valeur}::text ilike '%' || ${n} || '%'"),
+                        Some(ce) => format!("{valeur} in (select t.id from {} t where {})", ce.table, contient(ce.etiquette, n)),
+                        None => contient(&format!("{valeur}::text"), n),
                     });
                 }
                 continue;
             }
             vals.push(v.clone());
             let n = vals.len();
-            conds.push(if op == '^' { format!("{valeur}::text ilike ${n} || '%'") } else { format!("{valeur}::text is distinct from ${n}") });
+            conds.push(if op == '^' { format!("sans_accent({valeur}::text) like sans_accent(${n}) || '%'") } else { format!("{valeur}::text is distinct from ${n}") });
             continue;
         }
         // Valeur exacte d'une colonne de fiche liée (type de l'article d'une ligne de stock).
@@ -517,13 +522,13 @@ pub async fn lister(
                   or t.id in (select r.article_id from reference r where r.lpp like $::text || '%'))",
             ),
             ("_labo", "article") => Some(
-                "t.id in (select r.article_id from reference r where r.actif and r.laboratoire ilike '%' || $::text || '%')",
+                "t.id in (select r.article_id from reference r where r.actif and sans_accent(r.laboratoire) like '%' || sans_accent($::text) || '%')",
             ),
             // Articles qu'un fournisseur propose (prix actif), retrouvé par son code ou sa raison sociale.
             ("_fournisseur", "article") => Some(
                 "exists (select 1 from article_fournisseur af join fournisseur f on f.id = af.fournisseur_id
                           where af.article_id = t.id and af.actif
-                            and (f.code = $::text or f.raison_sociale ilike '%' || $::text || '%'))",
+                            and (f.code = $::text or sans_accent(f.raison_sociale) like '%' || sans_accent($::text) || '%'))",
             ),
             _ => None,
         };

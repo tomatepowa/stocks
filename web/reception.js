@@ -619,8 +619,8 @@ function listeLotsConnus(form, tr) {
   const dessiner = () => {
     // Seulement sur la case où l'on est : un article choisi ou un scan ne l'ouvre pas, une seule liste à la fois.
     if (document.activeElement !== lot) { fermer(); return; }
-    const t = lot.value.trim().toLowerCase(), us = tr.dataset.us || "";
-    visibles = lotsDuProduit(tr).filter((l) => !t || l.lot.toLowerCase().includes(t));
+    const t = plier(lot.value), us = tr.dataset.us || "";
+    visibles = lotsDuProduit(tr).filter((l) => !t || plier(l.lot).includes(t));
     if (!visibles.length || (visibles.length === 1 && visibles[0].lot === lot.value.trim())) { fermer(); return; }
     actif = Math.min(actif, visibles.length - 1);
     const groupe = (l) => Number(l.ici) > 0 ? "En stock dans ce magasin" : l.du_fournisseur ? "Déjà livrés par ce fournisseur" : "Déjà reçus";

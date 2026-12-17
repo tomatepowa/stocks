@@ -6,7 +6,8 @@
 // deviennent des filtres (pastilles qu'on retire d'un clic) ; le reste du texte cherche partout, mot à mot.
 // Les clés viennent du schéma (nom de la colonne, sans « _id ») et de quelques raccourcis par fichier.
 
-const plier = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+/** Texte comparable : minuscules, sans accents (« œ » → « oe »), comme `sans_accent` de la base. À utiliser dans toute recherche à l'écran. */
+const plier = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae").trim();
 
 /** Raccourcis propres à un fichier : clé → filtre (`%col` contient, `^col` commence par, `_x` filtre spécial). */
 const RACCOURCIS_RECHERCHE = {

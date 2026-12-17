@@ -49,14 +49,14 @@ function memoriserOuverts() {
 function dessinerVueStock(toutes) {
   const v = etat.vueStock;
   noterReglages("vue_stock", v, REGLAGES_VUE_STOCK);
-  const texte = v.texte.trim().toLowerCase();
+  const texte = plier(v.texte);
   const lieu = v.lieu && etat.lieux.find((l) => String(l.id) === String(v.lieu));
   const lignes = toutes.filter((l) => (!lieu || (lieu.type === "pui" ? l.pui_id === lieu.pui_id : l.type === "economat" && l.etablissement_id === lieu.etablissement_id))
     && (!v.nature || l.nature === v.nature)
     && (!v.proprietaire || String(l.proprietaire_id) === String(v.proprietaire))
     && (!v.stup || ["stupefiant", "assimile_stupefiant"].includes(l.liste))
     && (!v.perissables || etatPeremption(l.peremption))
-    && (!texte || `${l.article} ${l.designation} ${l.lot || ""} ${l.numero_serie || ""}`.toLowerCase().includes(texte)));
+    && (!texte || plier(`${l.article} ${l.designation} ${l.lot || ""} ${l.numero_serie || ""}`).includes(texte)));
   const eur = (n) => `${n.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
   const bilan = (ls) => ({
     articles: new Set(ls.map((l) => l.article_id)).size,

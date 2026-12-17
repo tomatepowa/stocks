@@ -282,6 +282,9 @@ référentiels officiels dans [README.md](README.md).
 - Les listes de choix ne proposent que ce qui est utilisable dans le contexte (magasins pouvant recevoir,
   magasins ayant du stock, lots disponibles…) ; les prix déjà connus s'affichent quand on en saisit un ;
   les impacts d'une modification s'affichent (avec un compteur cliquable s'ils sont nombreux).
+- **Recherche sans accents, partout** : « parace » trouve tout ce que trouve « paracé » (et « coeur », « cœur »). En SQL, comparer
+  `sans_accent(texte) like '%' || sans_accent($n) || '%'` (`contient` dans `crud.rs`, `contient_mots`), jamais `ilike` seul ; à l'écran,
+  `plier(texte)` (`filtres.js`). Cas LST02.
 - Vocabulaire : « frigo » plutôt que « chambre froide » dans les exemples.
 
 ## Hors périmètre pour l'instant

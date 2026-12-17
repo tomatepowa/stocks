@@ -106,10 +106,10 @@ pub async fn a_commander(
                  where a.actif and refus_statut(a.id, 'commandable') is null and article_utilisable(a.id, $2)
                    and ($3::bigint is null or exists (select 1 from offre o where o.article_id = a.id and o.fournisseur_id = $3)
                         or (a.id = any($7) and $4::text is null))
-                   and ($4::text is null or concat_ws(' ', a.code, a.designation, a.dci,
+                   and ($4::text is null or sans_accent(concat_ws(' ', a.code, a.designation, a.dci,
                         (select string_agg(concat_ws(' ', r.laboratoire, r.cip13), ' ') from reference r where r.article_id = a.id and r.actif),
                         (select string_agg(b.valeur, ' ') from code_barre b where b.article_id = a.id and b.actif),
-                        (select string_agg(o.reference_fournisseur, ' ') from offre o where o.article_id = a.id)) ilike '%' || $4 || '%')),
+                        (select string_agg(o.reference_fournisseur, ' ') from offre o where o.article_id = a.id))) like '%' || sans_accent($4) || '%')),
             -- Jours imposés à l'écran : ils l'emportent sur les seuils, dès qu'il y a une consommation.
             methode as (
                 select b.*, case when $8::int is not null and b.conso_jour > 0 then 'consommation' else b.methode_reglee end as methode
