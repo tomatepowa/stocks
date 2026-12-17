@@ -28,7 +28,7 @@ const COLONNES = {
   reception: ["code", "le", "fournisseur_id", "document", "commandes", "magasin_id", "etablissement_id", "utilisateur?1", "montant"],
   bon: ["code", "type", "le", "magasin_id", "uf_id", "sejour?1", "magasin_destination_id", "fournisseur_id", "etablissement_id", "utilisateur"],
   stock: ["article_id", "article_id.designation", "article_id.nature?4", "article_id.famille_id?5", "magasin_id", "emplacement_id", "lot", "numero_serie?1", "peremption", "quantite",
-    "article_id.unite_stock", "regime?7", "deposant_id?8", "retour_prevu?9", "proprietaire_id?2", "etablissement_id?3", "maj_le?6"],
+    "article_id.unite_stock", "regime?7", "deposant_id?8", "proprietaire_id?2", "etablissement_id?3", "maj_le?6"],
   lot: ["lot", "peremption", "article_id", "article_id.designation", "article_id.nature?1", "reference_id", "gtin", "cree_le"],
   mouvement: ["le", "numero", "type", "article_id", "article_id.designation", "lot", "peremption?2", "quantite", "unite_stock", "magasin_source_id", "magasin_destination_id", "uf_id",
     "sejour?4", "regime?8", "deposant_id?9", "valeur_unitaire?10", "cession?1", "hors_regle", "motif?6", "etablissement_id?7", "utilisateur?5"],

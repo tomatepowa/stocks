@@ -16,7 +16,7 @@ use crate::crud::{json_brut, Erreur};
 use crate::Etat;
 
 /// Champs communs à tout le colis (en-tête), repris sur chaque ligne sauf si la ligne les précise.
-const EN_TETE: &[&str] = &["magasin_destination_id", "fournisseur_id", "document", "proprietaire_destination_id", "motif", "regime", "retour_prevu"];
+const EN_TETE: &[&str] = &["magasin_destination_id", "fournisseur_id", "document", "proprietaire_destination_id", "motif", "regime"];
 
 /// Champs propres à une ligne du colis.
 const LIGNE: &[&str] = &[
@@ -93,20 +93,19 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
         .or_else(|| nombre(lignes[0].get("magasin_destination_id")))
         .ok_or_else(|| Erreur(StatusCode::BAD_REQUEST, "Choisissez le magasin d'arrivée".into()))?;
     let document = commun.get("document").and_then(Value::as_str);
-    // Régime du colis : achat (par défaut), dépôt ou prêt du fournisseur (avec sa date de retour).
+    // Régime du colis : achat (par défaut) ou dépôt du fournisseur. Un prêt ne se réceptionne pas : seule sa pose se saisit.
     let regime = commun.get("regime").and_then(Value::as_str).unwrap_or("propre").to_string();
-    if !["propre", "depot", "pret"].contains(&regime.as_str()) {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "Régime inconnu : achat, dépôt ou prêt".into()));
+    if regime == "pret" {
+        return Err(Erreur(StatusCode::BAD_REQUEST, "Un DMI prêté n'entre pas en stock : saisissez seulement sa pose (Pose d'un DMI prêté)".into()));
     }
-    let retour = commun.get("retour_prevu").and_then(Value::as_str).filter(|_| regime == "pret");
-    if regime == "pret" && retour.is_none() {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "Un prêt indique la date à laquelle le rendre".into()));
+    if !["propre", "depot"].contains(&regime.as_str()) {
+        return Err(Erreur(StatusCode::BAD_REQUEST, "Régime inconnu : achat ou dépôt".into()));
     }
     let reception: i64 = tx
         .query_one(
-            "insert into reception (fournisseur_id, magasin_id, etablissement_id, document, regime, retour_prevu)
-             values ($1, $2, (select etablissement_id from magasin where id = $2), $3, $4, $5::text::date) returning id",
-            &[&fournisseur, &magasin, &document, &regime, &retour],
+            "insert into reception (fournisseur_id, magasin_id, etablissement_id, document, regime)
+             values ($1, $2, (select etablissement_id from magasin where id = $2), $3, $4) returning id",
+            &[&fournisseur, &magasin, &document, &regime],
         )
         .await?
         .get(0);
@@ -142,6 +141,106 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
     }
     tx.commit().await?;
     Ok(json_brut(format!("[{}]", crees.join(",")), StatusCode::CREATED))
+}
+
+/// Lignes de la pose d'un DMI prêté : le produit posé, tel que scanné.
+const LIGNE_POSE: &[&str] =
+    &["article_id", "reference_id", "quantite", "lot", "gtin", "iud", "numero_serie", "peremption", "prix_unitaire", "indication"];
+
+/// `POST /api/pose_pret` `{ fournisseur_id, magasin_id, uf_id, sejour, prescripteur, le: "AAAA-MM-JJ", document, lignes: [{
+/// article_id, lot, numero_serie, peremption… }] }` : pose d'un DMI prêté par un fournisseur (kit de tailles, ancillaire). Le kit
+/// n'entre pas en stock : seul ce qui est posé est saisi, au moment de la pose ou après (`le` : date de la pose, jamais à venir).
+/// En une transaction : une réception en prêt (le DMI passe par le magasin), puis la sortie nominative vers l'UF, achetée au tarif
+/// du fournisseur (ou au `prix_unitaire` indiqué). Tout ou rien ; rend la réception, le bon et les sorties.
+pub async fn poser_pret(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
+    let refus = |msg: &str| Erreur(StatusCode::BAD_REQUEST, msg.into());
+    let nombre = |k: &str| corps.get(k).and_then(|v| v.as_i64().or_else(|| v.as_str()?.trim().parse().ok()));
+    let texte = |k: &str| corps.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+    let fournisseur = nombre("fournisseur_id").ok_or_else(|| refus("Choisissez le fournisseur qui a prêté le DMI"))?;
+    let magasin = nombre("magasin_id").ok_or_else(|| refus("Choisissez le magasin par lequel passe le DMI"))?;
+    let uf = nombre("uf_id").ok_or_else(|| refus("Choisissez l'UF où le DMI a été posé"))?;
+    let lignes = corps.get("lignes").and_then(Value::as_array).cloned().unwrap_or_default();
+    if lignes.is_empty() {
+        return Err(refus("Indiquez le DMI posé"));
+    }
+    let mut c = etat.pool.get().await?;
+    let tx = c.transaction().await?;
+    tx.execute("select set_config('stocks.utilisateur', $1, true)", &[&"poste local"]).await?;
+    // Date de la pose : aujourd'hui (à l'heure de la saisie) ou un jour passé (à midi), jamais à venir.
+    let jour = texte("le");
+    let le: String = tx
+        .query_one(
+            "select case when $1::text is null or $1::date = current_date then now() else $1::date + time '12:00' end::text,
+                    $1::date > current_date",
+            &[&jour],
+        )
+        .await
+        .map_err(|_| refus("Date de pose illisible"))
+        .and_then(|r| if r.get::<_, Option<bool>>(1) == Some(true) { Err(refus("La date de pose ne peut pas être à venir")) } else { Ok(r.get(0)) })?;
+    let document = texte("document");
+    let reception: i64 = tx
+        .query_one(
+            "insert into reception (fournisseur_id, magasin_id, etablissement_id, document, regime, le)
+             values ($1, $2, (select etablissement_id from magasin where id = $2), $3, 'pret', $4::text::timestamptz) returning id",
+            &[&fournisseur, &magasin, &document, &le],
+        )
+        .await?
+        .get(0);
+    let mut sorties: Vec<Value> = Vec::with_capacity(lignes.len());
+    for (i, l) in lignes.iter().enumerate() {
+        let n = i + 1;
+        let mut base = Map::new();
+        for k in LIGNE_POSE {
+            if let Some(v) = l.get(*k).map(valeur).filter(|v| !v.is_null()) {
+                base.insert((*k).to_string(), v);
+            }
+        }
+        if !base.contains_key("article_id") {
+            return Err(refus(&format!("Ligne {n} : article obligatoire")));
+        }
+        base.entry("quantite").or_insert(1.into());
+        base.insert("le".into(), le.clone().into());
+        // Entrée en prêt : le DMI passe par le magasin, sans prix ni valeur.
+        let mut entree = base.clone();
+        entree.remove("prix_unitaire");
+        entree.remove("indication");
+        entree.extend([
+            ("type".into(), "reception".into()), ("reception_id".into(), reception.into()), ("regime".into(), "pret".into()),
+            ("fournisseur_id".into(), fournisseur.into()), ("magasin_destination_id".into(), magasin.into()),
+        ]);
+        let recu = inserer(&etat, &tx, entree, n).await?;
+        // Pose : sortie nominative de ce même DMI, achetée au tarif du fournisseur.
+        let mut pose = base;
+        pose.extend([
+            ("type".into(), "sortie".into()), ("regime".into(), "pret".into()), ("deposant_id".into(), fournisseur.into()),
+            ("magasin_source_id".into(), magasin.into()), ("uf_id".into(), uf.into()),
+        ]);
+        // Il sort d'où il vient d'entrer (emplacement, établissement propriétaire).
+        for (arrivee, depart) in [("emplacement_destination_id", "emplacement_source_id"), ("proprietaire_destination_id", "proprietaire_id")] {
+            if let Some(v) = recu.get(arrivee).filter(|v| !v.is_null()) {
+                pose.insert(depart.into(), v.clone());
+            }
+        }
+        for k in ["sejour", "prescripteur"] {
+            if let Some(v) = texte(k) {
+                pose.insert(k.into(), v.into());
+            }
+        }
+        if let Some(bon) = sorties.first().and_then(|p| p.get("bon_id")) {
+            pose.insert("bon_id".into(), bon.clone());
+        }
+        sorties.push(inserer(&etat, &tx, pose, n).await?);
+    }
+    let codes: (String, String) = {
+        let r = tx
+            .query_one("select (select code from reception where id = $1), (select code from bon where id = $2)",
+                       &[&reception, &sorties[0]["bon_id"].as_i64()])
+            .await?;
+        (r.get(0), r.get(1))
+    };
+    tx.commit().await?;
+    let rendu = serde_json::json!({ "reception": codes.0, "bon": codes.1, "bon_id": sorties[0]["bon_id"], "sorties": sorties });
+    Ok(json_brut(rendu.to_string(), StatusCode::CREATED))
 }
 
 /// En-tête et lignes d'un bon préparé depuis le stock.

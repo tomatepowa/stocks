@@ -1,14 +1,16 @@
-"""Stock en dépôt et en prêt d'un fournisseur : détenu à la pharmacie, mais à lui. Hors bilan (ni valeur, ni PUMP) ; la pose
-(sortie vers une UF) est l'achat, au tarif du déposant ; ce qui n'est pas posé lui est rendu, sans avoir. Le PUMP ne se calcule
-que sur le stock propre, même si le même article est aussi en dépôt."""
+"""Dépôt et prêt d'un fournisseur. Le dépôt est détenu à la pharmacie, mais à lui : hors bilan (ni valeur, ni PUMP) ; la pose
+(sortie vers une UF) est l'achat, au tarif du déposant ; ce qui n'est pas posé lui est rendu, sans avoir. Le prêt (kit de tailles,
+ancillaire) n'entre jamais en stock : seul le DMI posé se saisit, le jour de la pose ou après (POST /api/pose_pret), et il est acheté
+au tarif du fournisseur. Le PUMP ne se calcule que sur le stock propre, même si le même article est aussi en dépôt."""
 from api import creer, lire, ok, refuse
 from cas._aide import PEREMPTION, lien, page
 
 CODE = "DEP01"
-TITRE = "Stimulateur des Pins : un acheté, trois en dépôt (un posé au tarif, un rendu), un prêté à rendre ; PUMP sans le dépôt"
+TITRE = "Stimulateur des Pins : un acheté, trois en dépôt (un posé au tarif, un rendu), un prêté posé avant-hier ; PUMP sans le dépôt"
 THEME = "Valorisation"
-A_VOIR = ["Réception « Dépôt du fournisseur » : 3 stimulateurs DEP01 (séries D1 à D3), sans prix ; colis en prêt à rendre dans 15 jours",
-          "Stock détaillé par lot : D2 « Dépôt » (D1 posé, D3 rendu), P1 « Prêt » avec sa date de retour ; A1 et A2 achetés",
+A_VOIR = ["Réception « Dépôt du fournisseur » : 3 stimulateurs DEP01 (séries D1 à D3), sans prix",
+          "Stock détaillé par lot : D2 « Dépôt » (D1 posé, D3 rendu) ; A1 et A2 achetés ; rien en prêt",
+          "Poser un DMI prêté : P1, posé avant-hier au bloc, bon daté d'avant-hier, 1 000 € ; le reste du kit n'a jamais été saisi",
           "Pose de D1 au bloc (séjour DEP01-SEJ) : valeur 1 000 €, le tarif du fournisseur ; le PUMP des Pins reste 150 €",
           "Vue du stock : les lignes en dépôt et en prêt n'ont pas de valeur"]
 
@@ -35,17 +37,19 @@ def construire(S):
     colis([ligne("A1", prix_unitaire=100)])
     depot = colis([ligne(s) for s in ("D1", "D2", "D3")], regime="depot")
     colis([ligne("A2", prix_unitaire=200)])
-    pret = colis([ligne("P1")], regime="pret", retour_prevu=_dans(15))
+    # Prêt : le kit n'est pas saisi ; seul P1, posé avant-hier, l'est après coup.
+    pret = ok("/pose_pret", {"fournisseur_id": four, "magasin_id": mag, "uf_id": bloc, "sejour": f"{CODE}-SEJ", "prescripteur": "Dr Essai",
+                             "le": _dans(-2), "document": f"{CODE} prêt", "lignes": [ligne("P1")]})
     pose = ok("/bon", {"type": "sortie", "uf_id": bloc, "sejour": f"{CODE}-SEJ", "prescripteur": "Dr Essai",
                        "lignes": [{"article_id": a, "quantite": 1, "magasin_source_id": mag, "lot": f"{CODE}-L",
                                    "numero_serie": f"{CODE}-D1"}]})[0]
     rendu = ok("/bon", {"type": "retour_fournisseur", "fournisseur_id": four, "motif": "Fin du dépôt",
                         "lignes": [{"article_id": a, "quantite": 1, "magasin_source_id": mag, "lot": f"{CODE}-L",
                                     "numero_serie": f"{CODE}-D3"}]})[0]
-    return {"article": a, "fournisseur": four, "depot": depot[0]["reception_id"], "pret": pret[0]["reception_id"],
-            "pose": pose["id"], "rendu": rendu["id"],
+    return {"article": a, "fournisseur": four, "depot": depot[0]["reception_id"], "pret": pret["reception"],
+            "pose_pret": pret["sorties"][0]["id"], "pose": pose["id"], "rendu": rendu["id"],
             "_liens": [lien("article", lire("article", a)), lien("reception", lire("reception", depot[0]["reception_id"])),
-                       lien("bon", lire("bon", pose["bon_id"])), page("#vue_stock", "Vue du stock")]}
+                       lien("bon", lire("bon", pose["bon_id"])), lien("bon", lire("bon", pret["bon_id"])), page("#vue_stock", "Vue du stock")]}
 
 
 def _dans(jours):
@@ -56,9 +60,8 @@ def _dans(jours):
 def verifier(S, R):
     a, mag, etab = R["article"], S["mag"]["PIN:RES"]["id"], S["etab"]["PIN"]["id"]
     stock = {s["numero_serie"]: s for s in ok(f"/e/stock?article_id={a}")}
-    assert sorted(stock) == [f"{CODE}-A1", f"{CODE}-A2", f"{CODE}-D2", f"{CODE}-P1"], sorted(stock)
+    assert sorted(stock) == [f"{CODE}-A1", f"{CODE}-A2", f"{CODE}-D2"], sorted(stock)
     assert stock[f"{CODE}-D2"]["regime"] == "depot" and stock[f"{CODE}-D2"]["deposant_id"] == R["fournisseur"], stock[f"{CODE}-D2"]
-    assert stock[f"{CODE}-P1"]["regime"] == "pret" and stock[f"{CODE}-P1"]["retour_prevu"] == _dans(15), stock[f"{CODE}-P1"]
     assert stock[f"{CODE}-A1"]["regime"] == "propre" and stock[f"{CODE}-A1"]["deposant_id"] is None
     assert lire("reception", R["depot"])["regime"] == "depot"
 
@@ -68,6 +71,13 @@ def verifier(S, R):
     pose, rendu = lire("mouvement", R["pose"]), lire("mouvement", R["rendu"])
     assert pose["regime"] == "depot" and float(pose["valeur_unitaire"]) == TARIF and float(pose["prix_unitaire"]) == TARIF, pose
     assert rendu["regime"] == "depot" and float(rendu["valeur_unitaire"]) == 0, rendu
+    # Pose d'un prêt : entrée puis sortie le même jour, celui de la pose (avant-hier) ; achat au tarif, PUMP intact.
+    pp = lire("mouvement", R["pose_pret"])
+    assert pp["type"] == "sortie" and pp["regime"] == "pret" and pp["deposant_id"] == R["fournisseur"], pp
+    assert float(pp["valeur_unitaire"]) == TARIF and pp["sejour"] == f"{CODE}-SEJ" and pp["le"][:10] == _dans(-2), pp
+    assert lire("bon", pp["bon_id"])["le"][:10] == _dans(-2)
+    rec = lire("reception", R["pret"])
+    assert rec["regime"] == "pret" and rec["le"][:10] == _dans(-2), rec
     entrees = ok(f"/e/mouvement?article_id={a}&type=reception&regime=depot")
     assert len(entrees) == 3 and all(float(m["valeur_unitaire"]) == 0 and m["prix_unitaire"] is None and m["pump_apres"] is None
                                      for m in entrees), entrees
@@ -77,9 +87,14 @@ def verifier(S, R):
     assert all(s["pump"] is None for s in vue if s["regime"] != "propre"), vue
     assert all(float(s["pump"]) == 150 for s in vue if s["regime"] == "propre"), vue
 
-    # Refus : prêt sans date de retour ; dépôt d'un article d'économat ; destruction du dépôt ; rendu à un autre ; achat sans prix.
-    refuse("date à laquelle le rendre", "/reception", {"magasin_destination_id": mag, "fournisseur_id": R["fournisseur"], "regime": "pret",
-           "lignes": [{"article_id": a, "quantite": 1, "lot": f"{CODE}-L", "numero_serie": f"{CODE}-P9", "peremption": PEREMPTION}]})
+    # Refus : prêt reçu en stock ; pose à venir ; dépôt d'un article d'économat ; destruction du dépôt ;
+    # rendu à un autre ; achat sans prix.
+    p9 = {"article_id": a, "quantite": 1, "lot": f"{CODE}-L", "numero_serie": f"{CODE}-P9", "peremption": PEREMPTION}
+    refuse("n'entre pas en stock", "/reception", {"magasin_destination_id": mag, "fournisseur_id": R["fournisseur"], "regime": "pret",
+           "lignes": [p9]})
+    refuse("à venir", "/pose_pret", {"fournisseur_id": R["fournisseur"], "magasin_id": mag, "uf_id": S["uf"]["PIN:BLOC"]["id"],
+           "le": _dans(1), "lignes": [p9]})
+    assert not ok(f"/e/stock?article_id={a}&regime=pret")
     eco = next(x for k, x in S["art"].items() if x["nature"] == "economat")
     refuse("ne se reçoit pas en dépôt", "/reception", {"magasin_destination_id": mag, "fournisseur_id": R["fournisseur"], "regime": "depot",
            "lignes": [{"article_id": eco["id"], "quantite": 1}]})

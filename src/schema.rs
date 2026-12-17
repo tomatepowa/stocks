@@ -125,8 +125,8 @@ const OUI_NON: &[(&str, &str)] = &[("true", "Oui"), ("false", "Non")];
 const ACTIVITES: &[(&str, &str)] =
     &[("MCO", "MCO"), ("SMR", "SMR"), ("HAD", "HAD"), ("PSY", "Psychiatrie"), ("autre", "Autre")];
 /// Régime du stock : à qui il appartient.
-const REGIMES: &[(&str, &str)] = &[("propre", "Achat (stock propre)"), ("depot", "Dépôt du fournisseur"), ("pret", "Prêt du fournisseur")];
-const REGIME_AIDE: &str = "Achat : stock de l'établissement, valorisé au PUMP. Dépôt (dépôt-vente) : appartient au fournisseur, non valorisé, acheté à la pose au tarif du fournisseur. Prêt : appartient au fournisseur, à lui rendre à la date prévue.";
+const REGIMES: &[(&str, &str)] = &[("propre", "Achat (stock propre)"), ("depot", "Dépôt du fournisseur"), ("pret", "Prêt du fournisseur (posé)")];
+const REGIME_AIDE: &str = "Achat : stock de l'établissement, valorisé au PUMP. Dépôt (dépôt-vente) : appartient au fournisseur, non valorisé, acheté à la pose au tarif du fournisseur. Prêt (kit, ancillaire) : n'entre pas en stock ; seul ce qui est posé est saisi, acheté au tarif du fournisseur.";
 const PROP_AIDE: &str = "Établissement à qui appartient la marchandise : celui du magasin, ou un établissement desservi par la même PUI (PUI centrale), ou partagé.";
 // Groupes de natures résolus par la page d'après le réglage de chaque type de produit.
 const MED: &[&str] = &["@medicament"];
@@ -653,7 +653,6 @@ pub static ENTITES: &[Entite] = &[
             c("fournisseur_id", "Fournisseur", Ref("fournisseur")).req().l().p(1).s("Réception"),
             c("document", "Bon de livraison", Texte).l().s("Réception"),
             c("regime", "Régime", Choix(REGIMES)).l().s("Réception").badge("*").aide(REGIME_AIDE),
-            c("retour_prevu", "À rendre le", Date).l().s("Réception").quand("regime", &["pret"]),
             c("commandes", "Commandes", Texte).l().calc().s("Réception").derive("(select string_agg(distinct k.code, ', ' order by k.code) from mouvement v join commande_ligne l on l.id = v.commande_ligne_id join commande k on k.id = l.commande_id where v.reception_id = t.id)"),
             c("magasin_id", "Reçue à", Ref("magasin")).req().l().s("Réception"),
             c("etablissement_id", "Établissement", Ref("etablissement")).req().l().s("Réception"),
@@ -836,7 +835,6 @@ pub static ENTITES: &[Entite] = &[
             c("proprietaire_id", "Propriétaire", Ref("etablissement")).l().aide(PROP_AIDE),
             c("regime", "Régime", Choix(REGIMES)).l().badge("*").aide(REGIME_AIDE),
             c("deposant_id", "Déposant", Ref("fournisseur")).l().aide("Fournisseur à qui appartient le stock en dépôt ou en prêt."),
-            c("retour_prevu", "À rendre le", Date).l(),
             c("emplacement_id", "Emplacement", Ref("emplacement")).l(),
             c("article_id", "Article", Ref("article")).req().l(),
             c("lot", "Lot", Texte).l(),

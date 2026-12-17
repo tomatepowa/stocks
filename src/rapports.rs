@@ -168,7 +168,7 @@ pub async fn vue_stock(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur
                     'proprietaire_id', pe.id, 'proprietaire', pe.code, 'proprietaire_nom', coalesce(pe.nom_usuel, pe.raison_sociale),
                     'article_id', a.id, 'article', a.code, 'designation', a.designation, 'nature', a.nature, 'liste', a.liste,
                     'unite', a.unite_stock, 'pump', case when s.regime = 'propre' then v.pump end,
-                    'regime', s.regime, 'retour_prevu', s.retour_prevu, 'deposant_id', s.deposant_id,
+                    'regime', s.regime, 'deposant_id', s.deposant_id,
                     'deposant', (select f.code || ' – ' || f.raison_sociale from fournisseur f where f.id = s.deposant_id))
                     order by p.code nulls last, e.code, m.code, em.code nulls first, a.code, s.peremption nulls last), '[]')::text
                from stock s

@@ -251,10 +251,11 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ VAL02 Un PUMP par propriétaire (Pins ≠ Nord ≠ Sud).
 - ✅ VAL03 Retour au fournisseur au prix reçu (réduction d'achat), PUMP recalculé sans la réception renvoyée ; sans réception désignée, au PUMP.
 - ✅ VAL04 Évolution de la valeur du stock, chaque date au PUMP de cette date.
-- ✅ DEP01 Stock en dépôt et en prêt d'un fournisseur :
-  - reçu sans prix ni valeur, hors PUMP (le PUMP du même article ne compte que le stock acheté) ;
+- ✅ DEP01 Dépôt et prêt d'un fournisseur :
+  - dépôt reçu sans prix ni valeur, hors PUMP (le PUMP du même article ne compte que le stock acheté) ;
   - pose = achat au tarif du déposant ; ce qui n'est pas posé lui est rendu, sans avoir ;
-  - prêt avec sa date de retour ; refus : prêt sans date, dépôt d'un article d'économat, destruction, rendu à un autre fournisseur.
+  - prêt : jamais en stock, seul le DMI posé se saisit, le jour de la pose ou après (date passée gardée par le bon et la réception) ;
+  - refus : prêt reçu en stock, pose à venir, dépôt d'un article d'économat, destruction, rendu à un autre fournisseur.
 
 ## Inventaires : INV
 

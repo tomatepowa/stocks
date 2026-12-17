@@ -15,11 +15,11 @@ function choisirMetier() {
 const MENUS = {
   complet: null,
   pharmacie: { retirer: [] },
-  economat: { retirer: ["ruptures", "registre", "admin_pui", "rappel", "en_sus", "fichcomp", "sejour", "risque_service",
+  economat: { retirer: ["pose_pret", "depots", "poses", "ruptures", "registre", "admin_pui", "rappel", "en_sus", "fichcomp", "sejour", "risque_service",
     "carte_referentiels", "referentiel", "source_externe", "mises_a_jour", "import", "codes", "societes", "echanges", "connexion", "uf_externe"] },
-  bloc: { garder: ["receptionner", "reception", "vue_stock", "stock", "lot", "mouvement", "inventaire", "deplacement", "destruction",
+  bloc: { garder: ["receptionner", "pose_pret", "reception", "vue_stock", "stock", "lot", "mouvement", "inventaire", "deplacement", "destruction",
     "sortie", "retour_service", "transfert", "distributions", "sejour", "rappel", "article", "reference", "fournisseur"] },
-  comptabilite: { garder: ["commande", "tarifs", "reception", "vue_stock", "stock", "mouvement", "distributions", "valorisation", "cessions",
+  comptabilite: { garder: ["commande", "tarifs", "reception", "vue_stock", "stock", "depots", "mouvement", "distributions", "valorisation", "cessions", "poses",
     "article", "famille", "fournisseur", "etablissement", "entite_juridique", "compte_entite"] },
 };
 
@@ -124,7 +124,6 @@ const FILTRES_SPECIAUX = {
   _a_remplir: (v) => `À réapprovisionner par : ${(lieuDuMagasin(v) || {}).nom || v}`,
   _depuis: () => "Ce mois-ci",
   _natures: (v) => `Métier : ${v.split(",").map((c) => (etat.natures.find((n) => n.code === c) || {}).libelle || c).join(", ")}`,
-  _a_rendre: () => "Prêts à rendre : date dépassée",
 };
 
 /** Filtres d'une liste ouverte par une adresse. Le lieu de travail s'ajoute, sauf « _lieu= » vide. */
@@ -143,7 +142,6 @@ function parametresListe(filtres) {
   const p = { ...filtres };
   if (p._peremption) p._peremption = p._peremption === "perime" ? `..${dateReference()}` : `${dateReference()}..${limitePeremption()}`;
   if (p._depuis) p._depuis = `${aujourdhuiIso().slice(0, 8)}01`;
-  if (p._a_rendre) { delete p._a_rendre; p[":retour_prevu"] = `<${aujourdhuiIso()}`; }
   return new URLSearchParams(p);
 }
 
@@ -183,7 +181,7 @@ function actionListe(nom, f) {
  *  courte n'a qu'une rubrique sans titre. Une nouvelle page se range ici ; un fichier oublié va dans « Autres ». */
 const ETAPES = {
   Commander: { "": ["achats", "commande", "ruptures", "tarifs", "article_magasin"] },
-  Recevoir: { "": ["receptionner", "attendues", "reception", "retour_fournisseur"] },
+  Recevoir: { "": ["receptionner", "pose_pret", "attendues", "reception", "retour_fournisseur"] },
   Stocker: {
     "Voir le stock": ["vue_stock", "stock", "depots", "lot", "mouvement"],
     "Compter et ranger": ["inventaire", "deplacement", "destruction"],
@@ -276,8 +274,7 @@ function travailComplet(l) {
     Stocker: {
       compteurs: [["article en rupture", "articles en rupture", `#article?etape=Stocker&_rupture=lieu`, true],
         ["lot périmé à retirer", "lots périmés à retirer", "#stock?etape=Stocker&_peremption=perime", true],
-        ["lot bientôt périmé", "lots bientôt périmés", "#stock?etape=Stocker&_peremption=proche"],
-        ["prêt à rendre au fournisseur", "prêts à rendre au fournisseur", "#stock?etape=Stocker&regime=pret&_a_rendre=oui", true]],
+        ["lot bientôt périmé", "lots bientôt périmés", "#stock?etape=Stocker&_peremption=proche"]],
       actions: [["Voir le stock", "#vue_stock"]],
     },
     Distribuer: {

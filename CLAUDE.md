@@ -250,10 +250,12 @@ référentiels officiels dans [README.md](README.md).
   marque « hors règle », visible au registre), jamais obtenu en falsifiant un mouvement. Refuser toute
   demande qui reviendrait à fausser le registre.
 - **Retours** : les retours de service sont gérés (pratique officieuse mais réelle).
-- **Dépôt et prêt** (`stock.regime` : propre, depot, pret ; `deposant_id`, `retour_prevu`) : un colis est reçu en achat, en dépôt-vente ou en prêt
-  d'un fournisseur (`reception.regime`), si le type de produit le permet (`nature.depot_pret`, DMI par défaut). Dépôt et prêt : ni prix, ni valeur,
-  ni PUMP ; le régime suit le lot (transfert, déplacement, inventaire, retour) ; la pose (sortie vers une UF) est l'achat, au tarif du déposant ;
-  ce qui n'est pas posé lui est rendu, sans avoir ; ni destruction ni cession. Le PUMP et toute valeur de stock ne comptent que le stock propre (cas DEP01).
+- **Dépôt et prêt** (`stock.regime` / `mouvement.regime` : propre, depot, pret ; `deposant_id`) : un colis est reçu en achat ou en dépôt-vente d'un
+  fournisseur (`reception.regime`), si le type de produit le permet (`nature.depot_pret`, DMI par défaut). Dépôt : ni prix, ni valeur, ni PUMP ; le régime
+  suit le lot (transfert, déplacement, inventaire, retour) ; la pose (sortie vers une UF) est l'achat, au tarif du déposant ; ce qui n'est pas posé lui est
+  rendu, sans avoir ; ni destruction ni cession. **Prêt** (kit de tailles, ancillaire) : jamais en stock ; seul le DMI posé se saisit (« Poser un DMI prêté »,
+  `POST /api/pose_pret`), le jour de la pose ou après : entrée en prêt et sortie au séjour en une transaction, datées du jour de la pose (`pret_pose` refuse
+  un prêt resté en stock). Le PUMP et toute valeur de stock ne comptent que le stock propre (cas DEP01).
 
 ## Données officielles et de test
 

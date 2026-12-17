@@ -690,6 +690,7 @@ table.registre td.ecart { color: var(--alerte); font-weight: 700; }
 /* Colis en dépôt ou en prêt : rien n'est payé, ni prix ni montant. */
 .rc-sans-prix .rc-prix > *, .rc-sans-prix #rc-total > * { visibility: hidden; }
 .rc-sans-prix .rc-montant { color: transparent; }
+.rc-mode-pose #rc-selection, .rc-mode-pose #rc-commandes, .rc-mode-pose #rc-catalogue, .rc-mode-pose .rc-pose-aide { display: none; }
 .rc-lignes td { vertical-align: middle; padding: 4px 6px; }
 .rc-lignes input:not([type=hidden]), .rc-lignes select { width: 100%; min-width: 0; }
 .rc-lignes .rc-article { min-width: 200px; width: 28%; }

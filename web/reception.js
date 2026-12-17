@@ -29,10 +29,16 @@ async function pageReception() {
         <button type="button" id="rc-selection" title="Commandes attendues, entières ou seulement certaines lignes">Sélection…</button>
         <button type="button" id="rc-catalogue" title="Ses commandes attendues, puis ses autres articles avec une quantité proposée d'après les seuils de stock" hidden>Charger tous ses articles</button>
         <label class="filtre"><span>Bon de livraison</span><input type="text" name="document" placeholder="N° du BL"></label>
-        ${(etat.natures || []).some((n) => n.depot_pret) ? `<label class="filtre" title="Achat : stock de l'établissement, au prix payé. Dépôt (dépôt-vente) ou prêt : le matériel reste au fournisseur, sans prix ni valeur ; il est acheté à la pose, au tarif du fournisseur."><span>Régime</span>
-          <select name="regime"><option value="propre">Achat</option><option value="depot">Dépôt du fournisseur</option><option value="pret">Prêt du fournisseur</option></select></label>
-        <label class="filtre" hidden><span>À rendre le *</span><input type="date" name="retour_prevu"></label>` : ""}
+        ${(etat.natures || []).some((n) => n.depot_pret) ? `<label class="filtre" title="Achat : stock de l'établissement, au prix payé. Dépôt (dépôt-vente) : le matériel reste au fournisseur, sans prix ni valeur, acheté à la pose. Prêt (kit, ancillaire) : rien n'entre en stock ; seul le DMI posé se saisit, au moment de la pose ou après."><span>Régime</span>
+          <select name="regime"><option value="propre">Achat</option><option value="depot">Dépôt du fournisseur</option><option value="pret">Prêt du fournisseur : pose</option></select></label>` : ""}
       </div>
+      ${(etat.natures || []).some((n) => n.depot_pret) ? `<div class="ligne-champs rc-pose ac-tete" hidden>
+        <label class="filtre"><span>UF de la pose *</span>${await comboHtml("uf_id", "uf", "", { placeholder: "Bloc, service…" })}</label>
+        <label class="filtre"><span>Séjour</span><input type="text" name="sejour" placeholder="N° de séjour ou IPP"></label>
+        <label class="filtre"><span>Prescripteur</span><input type="text" name="prescripteur" placeholder="Chirurgien"></label>
+        <label class="filtre ac-court" title="Le jour de la pose : aujourd'hui, ou un jour passé si elle est saisie après coup"><span>Posé le *</span><input type="date" name="le"></label>
+        <span class="discret rc-pose-aide">Le kit prêté n'entre pas en stock : seul le DMI posé est saisi, puis acheté au tarif du fournisseur.</span>
+      </div>` : ""}
       <div id="rc-commandes" class="rc-commandes" hidden></div>
       <div class="tableau"><table class="rc-lignes"><thead><tr><th>Article</th><th>Quantité</th><th>Lot</th><th>Péremption</th>
         <th>N° de série</th><th>Prix HT</th><th>Magasin · emplacement</th><th class="num">Montant HT</th><th></th></tr></thead>
@@ -46,13 +52,36 @@ async function pageReception() {
     <div id="rc-resultat"></div>`;
   const form = $("#rc-form");
   const corps = $("tbody", form);
-  // Dépôt ou prêt : ni prix ni montant (rien n'est payé à la réception) ; un prêt dit quand le rendre.
-  if (form.elements.regime) form.elements.regime.addEventListener("change", () => {
-    const r = form.elements.regime.value;
-    form.classList.toggle("rc-sans-prix", r !== "propre");
-    form.elements.retour_prevu.closest("label").hidden = r !== "pret";
-    if (r === "pret") form.elements.retour_prevu.focus();
-  });
+  // #receptionner?regime=pret : saisie d'une pose de DMI prêté.
+  const regimeVoulu = p.get("regime");
+  // Dépôt : ni prix ni montant (rien n'est payé à la réception). Prêt : on ne saisit que la pose (UF, séjour, jour de la pose).
+  if (form.elements.regime) {
+    const pose = $(".rc-pose", form);
+    // UF de l'établissement du magasin.
+    const etabDuMagasin = () => {
+      const id = Number(form.elements.magasin_destination_id.value);
+      const l = (etat.lieux || []).find((x) => x.magasins.has(id)) || etat.lieu;
+      return l ? { etablissement_id: l.etablissement_id } : {};
+    };
+    activerCombo($(".combo", pose), () => ({ actif: "true", ...etabDuMagasin() }), () => { if (form._sejour) form.elements.sejour.dispatchEvent(new Event("change")); });
+    form._type = "sortie";
+    let sejourActif = false;
+    form.elements.regime.addEventListener("change", async () => {
+      const r = form.elements.regime.value;
+      form.classList.toggle("rc-sans-prix", r !== "propre");
+      form.classList.toggle("rc-mode-pose", r === "pret");
+      pose.hidden = r !== "pret";
+      $("#page h1").textContent = r === "pret" ? "Pose d'un DMI prêté" : "Réception d'un colis";
+      $("#page .tete-liste .compte").textContent = r === "pret" ? "Seul le DMI posé est saisi : le kit prêté n'entre pas en stock"
+        : "Plusieurs produits d'un même bon de livraison, enregistrées ensemble";
+      if (r === "pret") {
+        form.elements.le.max = aujourdhuiIso();
+        if (!form.elements.le.value) form.elements.le.value = aujourdhuiIso();
+        if (!sejourActif) { sejourActif = true; await activerSejour(form, () => form.elements.magasin_destination_id.value, async () => {}); }
+      }
+      totalReception(form);
+    });
+  }
   form._solder = new Set();  // lignes de commande dont le reste n'arrivera pas
   $("#rc-selection").addEventListener("click", async () => {
     const choix = await ouvrirSelection([sourceAttendue(() => commandesPossibles(form))], "Réception : sélection");
@@ -91,6 +120,10 @@ async function pageReception() {
   if (copie) await copierReception(form, copie);
   else if (commande) await chargerCommande(form, commande); else await ajouterLigneReception(form, article ? { article: article.id } : {});
   dessinerAttendues(form);
+  if (regimeVoulu && form.elements.regime && [...form.elements.regime.options].some((o) => o.value === regimeVoulu)) {
+    form.elements.regime.value = regimeVoulu;
+    form.elements.regime.dispatchEvent(new Event("change"));
+  }
   const ligne = article && $$("tbody tr", form).find((tr) => $("[name=article_id]", tr).value === String(article.id));
   (ligne ? $("[name=quantite]", ligne) : $(".scan-barre input")).focus();
 }
@@ -178,7 +211,11 @@ async function nouveauColis(form) {
   // Le régime ne se garde pas d'un colis à l'autre : un dépôt ou un prêt se choisit à chaque fois.
   if (form.elements.regime) {
     form.elements.regime.value = "propre";
-    form.elements.retour_prevu.value = "";
+    for (const n of ["sejour", "prescripteur", "le"]) form.elements[n].value = "";
+    remplirCombo("uf_id", "", "", form);
+    form._sejour = null;
+    const identite = $(".sj-identite", form);
+    if (identite) identite.hidden = true;
     form.elements.regime.dispatchEvent(new Event("change"));
   }
   form._solder.clear();
@@ -756,7 +793,8 @@ function totalReception(form) {
   suivreAttendus(form);
   $("#rc-total").innerHTML = n ? `<strong>${nf.format(+total.toFixed(2))} €</strong><br><span class="discret">${n} ligne${n > 1 ? "s" : ""}</span>` : "";
   const soldes = aSolder(form).length;
-  $("#rc-enregistrer").textContent = n > 1 ? `Réceptionner les ${n} lignes` : !n && soldes ? `Ne plus attendre ${pluriel(soldes, "article")}` : "Réceptionner le colis";
+  $("#rc-enregistrer").textContent = regimeReception(form) === "pret" ? (n > 1 ? `Enregistrer les ${n} poses` : "Enregistrer la pose")
+    : n > 1 ? `Réceptionner les ${n} lignes` : !n && soldes ? `Ne plus attendre ${pluriel(soldes, "article")}` : "Réceptionner le colis";
 }
 
 /** Récapitulatif du colis avant enregistrement ; les prix qui s'écartent du connu y sont signalés sur leur ligne. */
@@ -784,10 +822,18 @@ function recapReception(form, solder) {
     };
   });
   const cdes = [...commandesChargees(form)].map((id) => (form._attendues.find((c) => c.id === id) || {}).code).filter(Boolean);
+  if (regime === "pret") return recapituler({
+    titre: lignes.length > 1 ? `Enregistrer ces ${lignes.length} poses ?` : "Enregistrer cette pose ?",
+    entete: [["Prêté par", avecCodes(texteCombo("fournisseur_id", form))], ["Posé le", dateFr(form.elements.le.value)], ["UF", avecCodes(texteCombo("uf_id", form))],
+      ["Séjour", esc(form.elements.sejour.value.trim())], ["Prescripteur", esc(form.elements.prescripteur.value.trim())], ["BL", esc(form.elements.document.value.trim())]],
+    lignes, total: "",
+    notes: ["Le DMI posé passe par le magasin puis sort au séjour ; il est acheté au tarif du fournisseur, sans toucher au PUMP. Le reste du kit n'entre pas en stock."],
+    oui: lignes.length > 1 ? `Enregistrer les ${lignes.length} poses` : "Enregistrer la pose",
+  });
   return recapituler({
     titre: "Réceptionner ce colis ?",
     entete: [["Fournisseur", avecCodes(texteCombo("fournisseur_id", form))], ["BL", esc(form.elements.document.value.trim())], ["Commande", cdes.map(codeHtml).join(" ")],
-      ["Régime", paye ? "" : regime === "depot" ? "Dépôt du fournisseur" : `Prêt du fournisseur, à rendre le ${dateFr(form.elements.retour_prevu.value)}`]],
+      ["Régime", paye ? "" : "Dépôt du fournisseur"]],
     lignes, total: paye ? `${nf.format(+total.toFixed(2))} € HT` : "",
     notes: [solder.length ? `${pluriel(solder.length, "article")} ne ser${solder.length > 1 ? "ont" : "a"} plus attendu${solder.length > 1 ? "s" : ""}` : "",
       paye ? "Le stock et le PUMP changent à l'enregistrement ; la réception ne se modifie plus."
@@ -836,9 +882,10 @@ async function enregistrerReception(form) {
     magasin_destination_id: Number(form.elements.magasin_destination_id.value) || null,
     fournisseur_id: Number(form.elements.fournisseur_id.value) || null,
     document: form.elements.document.value,
-    regime: regimeReception(form), retour_prevu: form.elements.retour_prevu ? form.elements.retour_prevu.value || null : null,
+    regime: regimeReception(form),
     lignes, solder,
   };
+  if (corps.regime === "pret") return enregistrerPose(form, corps);
   // Relecture avant d'entrer en stock : une réception ne se modifie plus, et le prix reçu entre dans le PUMP.
   if (!(await recapReception(form, solder))) { zone.innerHTML = ""; return; }
   zone.innerHTML = `<span class="discret">Enregistrement…</span>`;
@@ -853,7 +900,7 @@ async function enregistrerReception(form) {
     const total = faits.reduce((s, m) => s + Number(m.quantite) * Number(m.prix_unitaire || 0), 0);
     $("#rc-resultat").innerHTML = `<div class="prix-connus"><div class="prix-connus-tete"><strong>Réception <a href="#reception/${faits[0]._reception}">${esc(faits[0]._reception)}</a> enregistrée${corps.document ? ` : BL ${esc(corps.document)}` : ""}</strong>
       <span class="compte">${pluriel(faits.length, "ligne")}, ${corps.regime === "depot" ? "en dépôt du fournisseur, sans valeur"
-        : corps.regime === "pret" ? `en prêt du fournisseur, à rendre le ${dateFr(corps.retour_prevu)}` : `${nf.format(+total.toFixed(2))} € HT`}</span>${suites}<span class="espace"></span>
+        : `${nf.format(+total.toFixed(2))} € HT`}</span>${suites}<span class="espace"></span>
       <a class="bouton petit" href="#receptionner?copie=${esc(faits[0]._reception)}" title="Nouveau colis avec les mêmes articles et quantités">Réceptionner la même chose</a></div>
       <table><thead><tr><th>Article</th><th>Magasin</th><th>Lot</th><th>Péremption</th><th class="num">Quantité</th><th class="num">Prix unitaire HT</th></tr></thead><tbody>
       ${faits.map((m) => `<tr><td>${avecCodes(m._article)}</td><td>${avecCodes(m._magasin || "")}</td><td>${esc(m.lot || "")}</td>
@@ -880,6 +927,39 @@ async function enregistrerReception(form) {
     // « Ligne 3 (…) : … » : la ligne en cause est signalée.
     const n = Number((/^Ligne (\d+)/.exec(err.message) || [])[1]);
     if (n) { const tr = lignesReception(form)[n - 1]; if (tr) { tr.classList.add("rc-erreur"); tr.scrollIntoView({ block: "center" }); } }
+    zone.innerHTML = `<span class="message erreur">${esc(err.message)}</span>`;
+  }
+}
+
+/** Pose d'un DMI prêté : le kit n'entre pas en stock ; ce qui est posé passe par le magasin et sort au séjour, acheté au tarif
+ *  du fournisseur (POST /api/pose_pret). */
+async function enregistrerPose(form, corps) {
+  const zone = $("#rc-message");
+  if (!corps.fournisseur_id) { zone.innerHTML = `<span class="message erreur">Choisissez le fournisseur qui a prêté le DMI.</span>`; return; }
+  if (!form.elements.uf_id.value) { zone.innerHTML = `<span class="message erreur">Choisissez l'UF où le DMI a été posé.</span>`; return; }
+  if (!(await recapReception(form, []))) { zone.innerHTML = ""; return; }
+  const v = (n) => form.elements[n].value.trim() || null;
+  const pose = {
+    fournisseur_id: corps.fournisseur_id, magasin_id: corps.magasin_destination_id, document: corps.document || null,
+    uf_id: Number(form.elements.uf_id.value), sejour: v("sejour"), prescripteur: v("prescripteur"), le: v("le"),
+    lignes: corps.lignes.map((l) => ({ ...l, prix_unitaire: null, prix_achat: null })),
+  };
+  zone.innerHTML = `<span class="discret">Enregistrement…</span>`;
+  try {
+    const r = await api("/api/pose_pret", { method: "POST", body: JSON.stringify(pose) });
+    $("#rc-resultat").innerHTML = `<div class="prix-connus"><div class="prix-connus-tete"><strong>Pose enregistrée : bon <a href="#bon/${r.bon_id}">${esc(r.bon)}</a>, réception <a href="#reception/${esc(r.reception)}">${esc(r.reception)}</a></strong>
+      <span class="compte">${pluriel(r.sorties.length, "DMI posé")}, acheté${r.sorties.length > 1 ? "s" : ""} au tarif du fournisseur</span></div>
+      <table><thead><tr><th>Article</th><th>Lot</th><th>N° de série</th><th>Séjour</th><th class="num">Quantité</th><th class="num">Valeur unitaire HT</th></tr></thead><tbody>
+      ${r.sorties.map((m) => `<tr><td>${avecCodes(m._article)}</td><td>${esc(m.lot || "")}</td><td>${esc(m.numero_serie || "")}</td><td>${esc(m.sejour || "")}</td>
+        <td class="num">${esc(enUnites(m.quantite, m._unite))}</td><td class="num">${m.valeur_unitaire !== null ? nf.format(Number(m.valeur_unitaire)) : ""}</td></tr>`).join("")}</tbody></table></div>`;
+    await nouveauColis(form);
+    // Pose suivante : on reste en saisie de pose.
+    form.elements.regime.value = "pret";
+    form.elements.regime.dispatchEvent(new Event("change"));
+    zone.innerHTML = "";
+  } catch (err) {
+    const n = Number((/^Ligne (\d+)/.exec(err.message) || [])[1]);
+    if (n) { const tr = lignesReception(form)[n - 1]; if (tr) tr.classList.add("rc-erreur"); }
     zone.innerHTML = `<span class="message erreur">${esc(err.message)}</span>`;
   }
 }

@@ -491,6 +491,7 @@ const OUTILS = {
   ruptures: ["Articles en rupture", "⚠", "Ruptures, tensions et arrêts publiés par l'ANSM : jours de stock, équivalents disponibles."],
   tarifs: ["Tarifs des fournisseurs", "€", "Tous les prix d'un fournisseur, à mettre à jour ensemble."],
   receptionner: ["Réceptionner un colis", "⤓", "Plusieurs produits d'un même bon de livraison, en une fois."],
+  pose_pret: ["Poser un DMI prêté", "⊕", "DMI d'un kit prêté par un fournisseur : seul celui qui est posé se saisit, le jour de la pose ou après.", "#receptionner?regime=pret"],
   vue_stock: ["Vue du stock", "⊞", "Stock par établissement, magasin et lot, valorisé, péremptions."],
   plan: ["Plan de la structure", "⌗", "Établissements, PUI, magasins et circuits, d'un coup d'œil."],
   registre: ["Registre des stupéfiants", "§", "Entrées, sorties et soldes par mois, imprimable."],
@@ -512,13 +513,13 @@ const OUTILS = {
   retour_service: ["Retour d'un service", "←", "Reprendre ce qu'une UF renvoie.", "#preparer?type=retour_service"],
   armoires: ["Armoires à remplir", "⇥", "Articles sous leur seuil dans les services.", "#article_magasin?etape=Distribuer&_lieu=&_a_remplir=lieu"],
   distributions: ["Sorties et retours", "≡", "Tout ce qui a été délivré ou repris, avec son bon.", "#mouvement?etape=Distribuer&circuit=distribution"],
-  depots: ["Stock en dépôt et en prêt", "⊡", "Matériel des fournisseurs détenu ici : hors bilan, prêts à rendre.", "#stock?etape=Stocker&!regime=propre&tri=retour_prevu&_voir=article_id,article_id.designation,magasin_id,emplacement_id,lot,numero_serie,peremption,quantite,article_id.unite_stock,regime,deposant_id,retour_prevu,proprietaire_id"],
-  poses: ["Poses à régulariser", "⊕", "Produits en dépôt ou en prêt posés ce mois-ci : achetés au tarif du fournisseur, à lui commander.", "#mouvement?etape=Contrôler&type=sortie&!regime=propre&_depuis=mois&_voir=le,numero,article_id,article_id.designation,lot,numero_serie,quantite,uf_id,sejour,regime,deposant_id,valeur_unitaire"],
+  depots: ["Stock en dépôt", "⊡", "Matériel des fournisseurs détenu ici, en dépôt-vente : hors bilan, acheté à la pose.", "#stock?etape=Stocker&regime=depot&tri=deposant_id&_voir=article_id,article_id.designation,magasin_id,emplacement_id,lot,numero_serie,peremption,quantite,article_id.unite_stock,deposant_id,proprietaire_id"],
+  poses: ["Poses à régulariser", "⊕", "DMI en dépôt ou prêtés, posés ce mois-ci : achetés au tarif du fournisseur, à lui commander.", "#mouvement?etape=Contrôler&type=sortie&!regime=propre&_depuis=mois&_voir=le,numero,article_id,article_id.designation,lot,numero_serie,quantite,uf_id,sejour,regime,deposant_id,valeur_unitaire"],
 };
 /** Un outil prend la couleur de ce qu'il ouvre ou prépare (fichier d'IDENTITE) : un bon, une commande, un article… */
 const TEINTES_OUTILS = {
   achats: "commande", attendues: "commande", ruptures: "risque_service", tarifs: "article_fournisseur",
-  receptionner: "reception", retour_fournisseur: "bon",
+  receptionner: "reception", pose_pret: "reception", retour_fournisseur: "bon",
   vue_stock: "stock", inventaire: "bon", deplacement: "bon", destruction: "bon",
   sortie: "bon", retour_service: "bon", transfert: "bon", armoires: "article_magasin", distributions: "mouvement",
   depots: "stock", poses: "mouvement",
