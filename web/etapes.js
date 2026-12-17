@@ -119,35 +119,56 @@ function actionListe(nom, f) {
 
 // ------------------------------------------------------------------ Menu par étapes
 
-/** Étapes du parcours : ce qu'on y fait (fichiers et outils). Le reste va dans les référentiels ou les réglages. */
+/** Étapes du parcours, puis ce qui est à côté (référentiels, réglages) : rubrique → fichiers et outils. Une étape
+ *  courte n'a qu'une rubrique sans titre. Une nouvelle page se range ici ; un fichier oublié va dans « Autres ». */
 const ETAPES = {
-  Commander: ["achats", "ruptures", "commande", "tarifs"],
-  Recevoir: ["receptionner", "attendues", "reception", "retour_fournisseur"],
-  Stocker: ["vue_stock", "stock", "lot", "mouvement", "transfert", "deplacement", "inventaire", "destruction", "article_magasin"],
-  Distribuer: ["sortie", "retour_service", "armoires", "dotation", "sejour", "distributions"],
-  "Contrôler": ["registre", "en_sus", "fichcomp", "rappel", "admin_pui", "cessions", "valorisation"],
+  Commander: { "": ["achats", "commande", "ruptures", "tarifs", "article_magasin"] },
+  Recevoir: { "": ["receptionner", "attendues", "reception", "retour_fournisseur"] },
+  Stocker: {
+    "Voir le stock": ["vue_stock", "stock", "lot", "mouvement"],
+    "Compter et ranger": ["inventaire", "deplacement", "destruction"],
+  },
+  Distribuer: {
+    "Vers un service": ["sortie", "retour_service", "dotation"],
+    "Vers un magasin ou une armoire": ["transfert", "armoires"],
+    "Suivre": ["distributions", "sejour"],
+  },
+  "Contrôler": {
+    "Stupéfiants et lots": ["registre", "admin_pui", "rappel"],
+    "Produits en sus": ["en_sus", "fichcomp"],
+    "Valeur et cessions": ["valorisation", "cessions"],
+  },
 };
-/** Référentiels : outils ajoutés à chaque rubrique, et fichiers changés de rubrique. */
-const OUTILS_REFERENTIELS = { Articles: ["carte_referentiels", "mises_a_jour", "creer", "codes", "import"],Fournisseurs: ["societes"], Structure: ["plan"] };
-const RUBRIQUES = { referentiel: "Articles", magasin_partage: "Structure" };
-const PREMIERS = ["article", "fournisseur", "etablissement"];
-// Fichiers sans entrée de menu : ils se gèrent depuis la fiche de leur parent (ex. : les sites qui utilisent
-// un référentiel, sur la fiche du référentiel ; les prix, conditionnements et codes d'un article, sur la fiche de l'article).
-// Les bons se retrouvent par l'historique du stock, ou par leur numéro.
-const HORS_MENU = new Set(["echanges", "patient", "sejour_mouvement", "bon", "etablissement_referentiel", "commande_ligne", "article_fournisseur", "article_site", "conditionnement", "code_barre", "article_code_externe"]);
+const HORS_PARCOURS = {
+  "Référentiels": {
+    "Articles et fournisseurs": ["article", "reference", "famille", "risque_service", "fournisseur", "creer"],
+    "Catalogues et sources officielles": ["carte_referentiels", "referentiel", "source_externe", "mises_a_jour", "import", "codes", "societes"],
+    "Établissements": ["plan", "entite_juridique", "etablissement", "pole", "service", "uf"],
+    "Pharmacies et magasins": ["pui", "magasin", "emplacement", "magasin_partage"],
+  },
+  "Réglages": {
+    "Général": ["parametres", "compteur", "compte_entite"],
+    "Types et listes": ["nature", "statut_article", "forme_conditionnement", "role_magasin", "type_emplacement"],
+    "Logiciels reliés": ["echanges", "connexion", "uf_externe"],
+  },
+};
+/** Fichiers sans entrée de menu → espace allumé quand on les ouvre. Ils se gèrent depuis la fiche de leur parent (ex. :
+ *  les prix, conditionnements et codes d'un article, sur la fiche de l'article). Les bons se retrouvent par l'historique
+ *  du stock ou par leur numéro ; leur espace dépend de leur type (BONS). */
+const HORS_MENU = { bon: null, commande_ligne: "Commander", patient: "Distribuer", sejour_mouvement: "Distribuer",
+  etablissement_referentiel: "Référentiels", article_fournisseur: "Référentiels", article_site: "Référentiels",
+  conditionnement: "Référentiels", code_barre: "Référentiels", article_code_externe: "Référentiels" };
 
 function groupesMenu() {
-  const entree = (nom) => (etat.entites[nom] ? etat.entites[nom] : entreeOutil(nom));
-  const groupes = new Map(Object.entries(ETAPES).map(([g, noms]) => [g, noms.map(entree)]));
-  const places = new Set([...Object.values(ETAPES).flat(), ...HORS_MENU]);
-  const reste = etat.ordre.filter((nom) => !places.has(nom)).map((nom) => etat.entites[nom]);
-  const rubrique = (e) => RUBRIQUES[e.nom] || (e.groupe === "Achats" ? "Fournisseurs" : e.groupe);
-  const fiches = reste.filter((e) => e.groupe !== "Paramètres");
-  const noms = [...new Set([...Object.keys(OUTILS_REFERENTIELS), ...fiches.map(rubrique)])];
-  groupes.set("Référentiels", noms.flatMap((r) => [
-    ...fiches.filter((e) => rubrique(e) === r).sort((a, b) => PREMIERS.includes(b.nom) - PREMIERS.includes(a.nom)),
-    ...(OUTILS_REFERENTIELS[r] || []).map(entreeOutil)].map((e) => ({ ...e, rubrique: r }))));
-  groupes.set("Réglages", [entreeOutil("parametres"), entreeOutil("echanges"), ...reste.filter((e) => e.groupe === "Paramètres")]);
+  const entree = (nom) => etat.entites[nom] || entreeOutil(nom);
+  const groupes = new Map(Object.entries({ ...ETAPES, ...HORS_PARCOURS }).map(([g, rubriques]) =>
+    [g, Object.entries(rubriques).flatMap(([rubrique, noms]) => noms.map((nom) => ({ ...entree(nom), rubrique })))]));
+  const places = new Set([...groupes.values()].flat().map((e) => e.nom));
+  for (const nom of etat.ordre) {
+    if (places.has(nom) || nom in HORS_MENU) continue;
+    const e = etat.entites[nom];
+    groupes.get(e.groupe === "Paramètres" ? "Réglages" : "Référentiels").push({ ...e, rubrique: "Autres" });
+  }
   return groupes;
 }
 

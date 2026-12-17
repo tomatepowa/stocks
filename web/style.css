@@ -904,14 +904,16 @@ kbd { font: 600 10.5px var(--mono); color: var(--fg-doux); background: #fff; bor
   border: 1px solid transparent; min-width: 0; }
 .tuile:hover { background: color-mix(in srgb, var(--teinte) 7%, #fff); border-color: color-mix(in srgb, var(--teinte) 25%, #fff); }
 .tuile.actif { background: color-mix(in srgb, var(--teinte) 10%, #fff); border-color: color-mix(in srgb, var(--teinte) 35%, #fff); }
-.tuile .pastille-fichier { margin-top: 1px; }
+.tuile .pastille-fichier { margin-top: 1px; min-width: 44px; }
 .tuile-texte { min-width: 0; display: flex; flex-direction: column; }
 .tuile-texte b { font-size: 13.5px; font-weight: 600; }
 .tuile-texte small { font-size: 11.5px; color: var(--fg-pale); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.pastille-fichier.outil { background: #fff; color: var(--fg-doux); border: 1.5px solid var(--trait-fort); box-shadow: none; font-size: 13px; }
-.panneau-menu.tout .panneau-dedans { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px 22px; }
-.panneau-menu.tout .tuiles { grid-template-columns: 1fr; }
+.pastille-fichier.outil { font-size: 14px; letter-spacing: 0; }
+.panneau-menu.rubriques .panneau-dedans { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px 22px; }
+.panneau-menu.rubriques .tuiles { grid-template-columns: 1fr; }
 .panneau-menu.tout .tuile-texte small { display: none; }
+/* Petit écran : une ligne de description, les référentiels tiennent sans défiler. */
+@media (max-height: 650px) { .panneau-menu.rubriques .tuile-texte small { -webkit-line-clamp: 1; } }
 .panneau-pied { grid-column: 1 / -1; border-top: 1px solid var(--trait); margin-top: 10px; padding-top: 8px; }
 .lien-aller { border: 0; background: transparent; color: var(--accent); padding: 0; height: 26px; }
 .lien-aller:hover { background: transparent; text-decoration: underline; }

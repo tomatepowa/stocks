@@ -456,22 +456,22 @@ async function demarrer() {
 
 // ------------------------------------------------------------------ Menu : espaces en haut, panneaux de tuiles
 
-/** Pages outils : nom → [titre, signe, ce qu'on y fait, adresse si ce n'est pas #nom]. */
+/** Pages outils : nom → [titre, signe, ce qu'on y fait, adresse si ce n'est pas #nom]. Leur couleur : TEINTES_OUTILS. */
 const OUTILS = {
   parametres: ["Paramètres généraux", "⚙", "Alertes, prix, commandes : ce qui vaut pour toute l'installation."],
   carte_referentiels: ["Carte des référentiels", "⇶", "Sources officielles et centrales, référentiels articles, établissements : qui utilise quoi."],
   mises_a_jour: ["Mises à jour des référentiels", "⟳", "BDPM, UCD, LPP, EUDAMED : nouvelles versions à valider, et ce qu'elles changent pour nos articles."],
   creer: ["Créer depuis les référentiels", "✚", "Médicament, DM, DMI, économat, fournisseur : préremplis d'après la BDPM, EUDAMED, la LPP."],
-  societes: ["Sociétés des référentiels", "◎", "Titulaires CIP et fabricants LPP, à reprendre comme fournisseurs."],
+  societes: ["Sociétés des référentiels", "◇", "Titulaires CIP et fabricants LPP, à reprendre comme fournisseurs."],
   achats: ["Réapprovisionnement", "＋", "Quantités à commander d'après la consommation (jours à couvrir) ou les seuils, une commande par fournisseur."],
   ruptures: ["Articles en rupture", "⚠", "Ruptures, tensions et arrêts publiés par l'ANSM : jours de stock, équivalents disponibles."],
   tarifs: ["Tarifs des fournisseurs", "€", "Tous les prix d'un fournisseur, à mettre à jour ensemble."],
-  receptionner: ["Réceptionner un colis", "▤", "Plusieurs produits d'un même bon de livraison, en une fois."],
-  vue_stock: ["Vue du stock", "▦", "Stock par établissement, magasin et lot, valorisé, péremptions."],
+  receptionner: ["Réceptionner un colis", "⤓", "Plusieurs produits d'un même bon de livraison, en une fois."],
+  vue_stock: ["Vue du stock", "⊞", "Stock par établissement, magasin et lot, valorisé, péremptions."],
   plan: ["Plan de la structure", "⌗", "Établissements, PUI, magasins et circuits, d'un coup d'œil."],
   registre: ["Registre des stupéfiants", "§", "Entrées, sorties et soldes par mois, imprimable."],
-  rappel: ["Rappel de lot", "⚠", "Où est le lot, à qui il a été délivré."],
-  en_sus: ["Produits en sus délivrés", "€", "Séjour, UCD et indication de chaque délivrance en sus ; ce qui manque avant la facturation."],
+  rappel: ["Rappel de lot", "⚑", "Où est le lot, à qui il a été délivré."],
+  en_sus: ["Produits en sus délivrés", "€+", "Séjour, UCD et indication de chaque délivrance en sus ; ce qui manque avant la facturation."],
   fichcomp: ["FICHCOMP et lignes de facture", "⇩", "Médicaments et DMI en sus, accès dérogatoires, coûteux de la HAD : les fichiers à transmettre, selon le secteur et l'activité."],
   echanges: ["Échanges avec le dossier patient", "⇌", "Messages HL7 reçus et envoyés, erreurs à rejouer, UF à faire correspondre."],
   codes: ["Vue unifiée des codes", "#", "CIP, UCD, LPP, GTIN : tout ce qui désigne un article."],
@@ -480,15 +480,27 @@ const OUTILS = {
   import: ["Import de catalogues", "⇪", "Fichiers des centrales, colonne par colonne."],
   attendues: ["Commandes à recevoir", "◷", "Commandes validées qui restent à livrer.", "#commande?etape=Recevoir&_attendue=oui"],
   retour_fournisseur: ["Retour au fournisseur", "↩", "Renvoyer un produit livré.", "#preparer?type=retour_fournisseur"],
-  transfert: ["Transfert entre magasins", "⇆", "Réserve, frigo, armoires, autres sites.", "#preparer?type=transfert"],
-  deplacement: ["Changement d'emplacement", "↔", "Ranger ailleurs dans le même magasin.", "#preparer?type=deplacement"],
+  transfert: ["Transfert entre magasins", "⇆", "Vers un dépôt, une armoire de service, un autre site.", "#preparer?type=transfert"],
+  deplacement: ["Changement d'emplacement", "↔", "Ranger ailleurs dans le même magasin : frigo, coffre, étagère.", "#preparer?type=deplacement"],
   inventaire: ["Inventaire", "☑", "Compter un magasin ; les écarts corrigent le stock.", "#preparer?type=inventaire"],
   destruction: ["Destruction", "✕", "Périmés, casse.", "#preparer?type=destruction"],
   sortie: ["Sortie vers un service", "→", "Délivrer à une UF, au besoin pour un séjour.", "#preparer?type=sortie"],
   retour_service: ["Retour d'un service", "←", "Reprendre ce qu'une UF renvoie.", "#preparer?type=retour_service"],
-  armoires: ["Armoires à remplir", "▥", "Articles sous leur seuil dans les services.", "#article_magasin?etape=Distribuer&_lieu=&_a_remplir=lieu"],
+  armoires: ["Armoires à remplir", "⇥", "Articles sous leur seuil dans les services.", "#article_magasin?etape=Distribuer&_lieu=&_a_remplir=lieu"],
   distributions: ["Sorties et retours", "≡", "Tout ce qui a été délivré ou repris, avec son bon.", "#mouvement?etape=Distribuer&circuit=distribution"],
 };
+/** Un outil prend la couleur de ce qu'il ouvre ou prépare (fichier d'IDENTITE) : un bon, une commande, un article… */
+const TEINTES_OUTILS = {
+  achats: "commande", attendues: "commande", ruptures: "risque_service", tarifs: "article_fournisseur",
+  receptionner: "reception", retour_fournisseur: "bon",
+  vue_stock: "stock", inventaire: "bon", deplacement: "bon", destruction: "bon",
+  sortie: "bon", retour_service: "bon", transfert: "bon", armoires: "article_magasin", distributions: "mouvement",
+  registre: "risque_service", admin_pui: "pui", rappel: "lot", en_sus: "sejour", fichcomp: "sejour", cessions: "valorisation",
+  creer: "article", codes: "code_barre", import: "source_externe", carte_referentiels: "referentiel", mises_a_jour: "referentiel",
+  societes: "fournisseur", plan: "etablissement", parametres: "compteur", echanges: "connexion",
+};
+const teinteOutil = (nom) => teinte({ nom: TEINTES_OUTILS[nom] });
+const pastilleOutil = (nom) => `<span class="pastille-fichier petite outil" style="--teinte: ${teinteOutil(nom)}">${esc(OUTILS[nom][1])}</span>`;
 const entreeOutil = (nom) => ({ nom, pluriel: OUTILS[nom][0], outil: true, lien: OUTILS[nom][3] });
 const lienEntree = (e) => esc(e.lien || `#${e.nom}`);
 
@@ -497,15 +509,14 @@ const destinations = () => [...etat.groupes].flatMap(([g, l]) => l.map((e) => ({
 const descDestination = (e) => (e.outil ? OUTILS[e.nom][2] : description(e) || "");
 
 function tuileHtml(e) {
-  const signe = e.outil ? `<span class="pastille-fichier outil">${esc(OUTILS[e.nom][1])}</span>` : pastille(e, "petite");
-  return `<a class="tuile${e.nom === etat.nomCourant ? " actif" : ""}" href="${lienEntree(e)}" style="--teinte: ${e.outil ? "#6b6862" : teinte(e)}">
-    ${signe}<span class="tuile-texte"><b>${esc(e.pluriel)}</b><small>${esc(descDestination(e))}</small></span></a>`;
+  return `<a class="tuile${e.nom === etat.nomCourant ? " actif" : ""}" href="${lienEntree(e)}" style="--teinte: ${e.outil ? teinteOutil(e.nom) : teinte(e)}">
+    ${e.outil ? pastilleOutil(e.nom) : pastille(e, "petite")}<span class="tuile-texte"><b>${esc(e.pluriel)}</b><small>${esc(descDestination(e))}</small></span></a>`;
 }
 
 function plansHtml(liste) {
-  // Les référentiels se lisent par rubrique (articles, fournisseurs, structure).
-  const blocs = liste.flatMap(([g, entrees]) => (entrees.some((e) => e.rubrique)
-    ? [...new Set(entrees.map((e) => e.rubrique))].map((r) => [r, entrees.filter((e) => e.rubrique === r)]) : [[g, entrees]]));
+  // Un espace se lit par rubrique ; le menu entier rappelle l'espace de chacune.
+  const blocs = liste.flatMap(([g, entrees]) => [...new Set(entrees.map((e) => e.rubrique))]
+    .map((r) => [!r ? g : liste.length > 1 ? `${g} · ${r}` : r, entrees.filter((e) => e.rubrique === r)]));
   return blocs.map(([g, entrees]) => `<section class="plan-groupe"><h3>${esc(g)}</h3>
     <div class="tuiles">${entrees.map(tuileHtml).join("")}</div></section>`).join("");
 }
@@ -532,7 +543,7 @@ function ouvrirPanneau(g) {
   const p = $("#panneau-menu");
   etat.panneau = g;
   const liste = g === "*" ? [...etat.groupes] : [[g, etat.groupes.get(g)]];
-  p.className = `panneau-menu${g === "*" || liste[0][1].some((e) => e.rubrique) ? " tout" : ""}`;
+  p.className = `panneau-menu${g === "*" || liste[0][1].some((e) => e.rubrique) ? " rubriques" : ""}${g === "*" ? " tout" : ""}`;
   p.innerHTML = `<div class="panneau-dedans">${plansHtml(liste)}
     <div class="panneau-pied"><button type="button" class="lien-aller">⌕ Chercher une fiche ou une page… <kbd>Ctrl K</kbd></button></div></div>`;
   p.hidden = false;
@@ -550,7 +561,7 @@ function fermerPanneau() {
 /** Étape en cours : celle du lien suivi, sinon celle où la page est rangée. */
 function marquerMenu(nom, etape) {
   etat.nomCourant = nom;
-  const g = etape || (HORS_MENU.has(nom) && !["commande_ligne", "bon"].includes(nom) && "Référentiels") || (nom && ([...(etat.groupes || [])].find(([, l]) => l.some((e) => e.nom === nom)) || [])[0]);
+  const g = etape || HORS_MENU[nom] || (nom && ([...(etat.groupes || [])].find(([, l]) => l.some((e) => e.nom === nom)) || [])[0]);
   for (const b of $$("#espaces button")) b.classList.toggle("actif", !!g && b.dataset.groupe === g);
 }
 
@@ -600,8 +611,7 @@ function ouvrirPalette() {
     res.innerHTML = html || `<p class="vide pal-vide">Rien trouvé.</p>`;
     courant = 0; marquer();
   };
-  const pageHtml = (e) => (i) => `<a class="pal-ligne" href="${lienEntree(e)}" data-i="${i}">${e.outil
-    ? `<span class="pastille-fichier petite outil">${esc(OUTILS[e.nom][1])}</span>` : pastille(e, "petite")}
+  const pageHtml = (e) => (i) => `<a class="pal-ligne" href="${lienEntree(e)}" data-i="${i}">${e.outil ? pastilleOutil(e.nom) : pastille(e, "petite")}
     <span class="pal-texte"><b>${esc(e.pluriel)}</b><small>${esc(e.groupe)} · ${esc(descDestination(e))}</small></span></a>`;
   const chercher = async () => {
     const texte = q.value.trim(), n = normaliser(texte), mon = ++jeton;
@@ -2229,6 +2239,7 @@ const IDENTITE = {
   compte_entite: ["#455a64", "CPTE", "Compte du groupe remplacé par celui d'une entité juridique au plan comptable différent."],
   source_externe: ["#8e24aa", "SRC", "Centrale ou référentiel dont on importe les fiches produit."],
   stock: ["#6a1b9a", "STK", "Quantité en stock d'un article par magasin, emplacement et lot (calculée par les mouvements)."],
+  lot: ["#8e5a9b", "LOT", "Lot entré en stock : son article, son produit précis (laboratoire, fabricant), sa péremption."],
   mouvement: ["#ad1457", "HIST", "Tout ce qui est entré ou sorti, ligne par ligne. Une ligne ouvre sa réception ou son bon."],
   valorisation: ["#4527a0", "PUMP", "Prix unitaire moyen pondéré d'un article dans un établissement (calculé)."],
   sejour: ["#0277bd", "SÉJ", "Séjour reçu du dossier patient : où est le patient, ce qui lui a été délivré."],

@@ -3,7 +3,7 @@
 "use strict";
 
 /** Étape du menu où se range un bon. */
-const BONS = { sortie: ["Distribuer"], retour_service: ["Distribuer"], transfert: ["Stocker"], deplacement: ["Stocker"],
+const BONS = { sortie: ["Distribuer"], retour_service: ["Distribuer"], transfert: ["Distribuer"], deplacement: ["Stocker"],
   destruction: ["Stocker"], inventaire: ["Stocker"], retour_fournisseur: ["Recevoir"] };
 
 /** Ligne de l'historique, du registre, d'un rappel… : ouvre son document, sur cette ligne. */
