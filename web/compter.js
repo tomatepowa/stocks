@@ -59,9 +59,9 @@ async function ajouterArticleCompte(form, id) {
   const article = await api(`/api/e/article/${encodeURIComponent(id)}`);
   const deja = groupesComptes(form).find((g) => g._article.id === article.id);
   if (deja) return deja;
-  const [conds, lots] = await Promise.all([api(`/api/e/conditionnement?article_id=${article.id}`), api(`/api/e/lot?article_id=${article.id}&limit=500`)]);
+  const [conds, lots, produits] = await Promise.all(["conditionnement", "lot", "reference"].map((f) => api(`/api/e/${f}?article_id=${article.id}&limit=1000`)));
   const g = document.createElement("tbody");
-  Object.assign(g, { _article: article, _lots: lots, _conds: conds.filter((k) => Number(k.quantite) > 1) });
+  Object.assign(g, { _article: article, _lots: lots, _conds: conds, _produits: produits });
   $(".ct-lignes", form).insertBefore(g, $(".ct-lignes tfoot", form));
   await chargerAttendus(form, g);
   return g;
@@ -84,7 +84,7 @@ async function chargerAttendus(form, g) {
     attendus = [...parLot.values()].filter((x) => x.quantite > 0).slice(0, 5);  // les derniers délivrés
   }
   g.innerHTML = `<tr class="ct-article"><td colspan="5"><a href="#article/${a.id}" data-tunnel="1">${codeHtml(a.code)} ${esc(a.designation)}</a> <span class="pb-manque ct-froid"></span></td>
-    <td><select class="ct-unite" title="Unité des quantités saisies"><option value="" data-q="1">${esc(a.unite_stock)}</option>${g._conds.map((k) => `<option value="${k.id}" data-q="${k.quantite}">${esc(k.libelle)}</option>`).join("")}</select></td>
+    <td><select class="ct-unite" title="Unité des quantités saisies"><option value="" data-q="1">${esc(a.unite_stock)}</option>${unitesProposees(g._conds).map((k) => `<option value="${k.id}" data-q="${k.quantite}">${esc(k.libelle)}</option>`).join("")}</select></td>
     <td><button type="button" class="discret icone" title="Retirer cet article">✕</button></td></tr>
     <tr class="ct-autre"><td></td><td colspan="6"><button type="button" class="petit discret">+ Autre lot</button></td></tr>`;
   for (const x of attendus) ajouterLotCompte(g, x);
@@ -98,8 +98,9 @@ async function chargerAttendus(form, g) {
 function ajouterLotCompte(g, x = null) {
   const tr = document.createElement("tr");
   tr._attendu = x;
+  const produit = x && produitHtml(g._produits, produitDuLot(g._lots, x));
   tr.innerHTML = `<td>${x && x.emplacement_id ? `<span class="discret">${avecCodes(x._l_emplacement_id)}</span>` : ""}</td>${x
-    ? `<td>${esc(x.lot || "sans lot")}</td><td class="${classePeremption(x.peremption)}">${dateFr(x.peremption)}</td><td>${esc(x.numero_serie || "")}</td><td class="num">${nf.format(Number(x.quantite))}</td>`
+    ? `<td>${esc(x.lot || "sans lot")}${produit ? `<div class="pb-produit">${produit}</div>` : ""}</td><td class="${classePeremption(x.peremption)}">${dateFr(x.peremption)}</td><td>${esc(x.numero_serie || "")}</td><td class="num">${nf.format(Number(x.quantite))}</td>`
     : `<td><input type="text" class="ct-lot" placeholder="Lot" list="ct-lots-${g._article.id}"><datalist id="ct-lots-${g._article.id}">${g._lots.map((l) => `<option value="${esc(l.lot)}">`).join("")}</datalist></td>
       <td><input type="date" class="ct-per"></td><td><input type="text" class="ct-serie" placeholder="N° de série"></td><td></td>`}
     <td><input type="text" inputmode="decimal" class="ct-qte" aria-label="Quantité"></td><td></td>`;
@@ -130,6 +131,7 @@ function scanCompte(form) {
       $(".ct-serie", tr).value = lu.serie || "";
       $(".ct-per", tr).value = lu.peremption || "";
       tr._gtin = lu.gtin;
+      tr._produit = a.reference_id;
     }
     if (lu.gs1) tr._iud = lu.gs1;
     const n = !lu.serie && a.conditionnement ? Number(a.conditionnement.quantite) : 1, el = $(".ct-qte", tr), k = $(".ct-unite", g);
@@ -165,12 +167,14 @@ async function enregistrerCompte(form) {
         Object.assign(l, { [`magasin_${cote}_id`]: magasin, [`emplacement_${cote}_id`]: x.emplacement_id, [ecart > 0 ? "proprietaire_destination_id" : "proprietaire_id"]: x.proprietaire_id });
       } else if (rangement) l.emplacement_destination_id = rangement.emplacement_principal_id;
       if (inventaire) l.type = ecart > 0 ? "inventaire_plus" : "inventaire_moins";
-      if (!inventaire && k.value) Object.assign(l, { conditionnement_id: Number(k.value), nombre: n });
+      // La boîte est celle du produit de ce lot, pas d'un autre produit de l'article.
+      const produit = produitDuLot(g._lots, { lot: (l.lot || "").trim(), gtin: l.gtin }) || tr._produit, boite = !inventaire && conditionnementDuLot(g._conds, k.value, produit);
+      if (boite) Object.assign(l, { conditionnement_id: boite.id, nombre: n });
       else l.quantite = Math.abs(ecart);
       lignes.push(l);
       de.push(tr);
       const u = g._article.unite_stock;
-      recap.push({ article: `${codeHtml(g._article.code)} ${esc(g._article.designation)}`, lot: lotRecap(l), lieu: avecCodes(texteCombo("magasin_destination_id", form)),
+      recap.push({ article: `${codeHtml(g._article.code)} ${esc(g._article.designation)}`, lot: [lotRecap(l), produitHtml(g._produits, produit)].filter(Boolean).join("<br>"), lieu: avecCodes(texteCombo("magasin_destination_id", form)),
         quantite: !inventaire ? esc(enUnites(q, u))
           : `<span class="${ecart > 0 ? "recap-plus" : "recap-moins"}">${ecart > 0 ? "+" : "−"}${esc(enUnites(Math.abs(ecart), u))}</span>${x ? `<div class="discret">compté ${esc(enUnites(q, u))} au lieu de ${esc(enUnites(x.quantite, u))}</div>` : ""}` });
     }

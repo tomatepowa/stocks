@@ -185,6 +185,7 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ BON15 Transfert vers un autre site :
   - magasin par défaut de l'établissement proposé, désigné sur la fiche du magasin ou déduit, jamais une armoire ;
   - « Sélection… » : réception reprise pour ce qui en reste en stock, dotation d'une UF, arrivée complétée à son maximum.
+- ✅ BON16 Article à plusieurs produits : le lot dit lequel sort ou revient ; chaque lot reçoit la boîte de son produit, celle d'un autre est refusée.
 
 ## Produits en sus : SUS
 

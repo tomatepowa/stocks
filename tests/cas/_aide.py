@@ -86,7 +86,7 @@ def lots_attendus(type_, article_id, magasin_id, uf_id=None):
       const form = {{ _type: "{type_}", elements: {{ magasin_destination_id: {{ value: "{magasin_id}" }}, uf_id: {{ value: "{uf_id or ''}" }} }} }};
       await chargerAttendus(form, g);
       return attendus.map((x) => [x.lot, Number(x.quantite)]);""",
-        [("preparer.js", "alerteConservation"), ("compter.js", "chargerAttendus")], prelude=ATTENDUS)]
+        [("preparer.js", "alerteConservation"), ("preparer.js", "memeConditionnement"), ("preparer.js", "unitesProposees"), ("compter.js", "chargerAttendus")], prelude=ATTENDUS)]
 
 
 def lots_proposes(type_, article_id, magasin_id, quantite, etab_id=None):
@@ -97,5 +97,6 @@ def lots_proposes(type_, article_id, magasin_id, quantite, etab_id=None):
       const tr = {{ _p: {{ article: await api("/api/e/article/{article_id}") }}, _q: {quantite} }};
       await chargerStockBon(form, tr);
       return repartirBon(form, tr).prises.map((p) => [p.l.lot, p.q]);""",
-        [("preparer.js", "alerteConservation"), ("preparer.js", "chargerIndications"), ("preparer.js", "chargerStockBon"), ("preparer.js", "perime"), ("preparer.js", "repartirBon")],
+        [("preparer.js", "alerteConservation"), ("preparer.js", "chargerIndications"), ("preparer.js", "chargerStockBon"), ("preparer.js", "perime"),
+         ("preparer.js", "prisDOffice"), ("preparer.js", "repartirBon")],
         prelude="const quantiteBon = (tr) => tr._q, $ = () => ({});")]

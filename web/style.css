@@ -1271,6 +1271,7 @@ body.defile .sommaire { padding: 5px 0 6px; }
 .pb-lignes .rc-qte { width: 16%; }
 .pb-lots { font-size: 12.5px; }
 .pb-manque { color: var(--alerte); font-weight: 600; }
+.pb-produit { font-size: 12px; }
 .pb-lot { display: flex; align-items: center; gap: 4px; margin-bottom: 3px; }
 .rc-lignes .pb-lot input:not([type=hidden]) { width: 60px; text-align: right; }
 .sa-table th.num, .ac-lignes th.num, .ta-relire th.num { text-align: right; }

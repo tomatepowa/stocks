@@ -184,7 +184,7 @@ référentiels officiels dans [README.md](README.md).
   **Un seul parent par table** : tout article a au moins une référence (créée vierge avec lui ; le premier produit précis
   ajouté la remplace tant qu'elle n'a servi à rien) ; conditionnements, codes-barres et prix appartiennent à une référence,
   leur `article_id` est déduit par la base (`deduire_article`). Lignes de commande, lots et mouvements désignent leur
-  référence (déduite du code lu, du lot, de la commande ou du prix). Une seule si `references_multiples` (article, sinon type : non pour les DMI) l'exige,
+  référence (déduite du code lu, du lot, de la commande ou du prix ; hors réception, le lot l'emporte et la boîte d'un autre produit est refusée). Une seule si `references_multiples` (article, sinon type : non pour les DMI) l'exige,
   une seule UCD pour un médicament en sus ; une unité différente ou un produit que la BDPM ne dit pas équivalent (répertoire
   des génériques, composition et forme : `equivalence_cis`) se confirment (« À confirmer : », `_confirme`).
 - **Indications (en sus)** : code porté par la sortie (`mouvement.indication`), vérifié contre `ref_indication` selon l'activité de l'UF (MCO et HAD : codes I ; SMR :

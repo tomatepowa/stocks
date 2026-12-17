@@ -163,8 +163,9 @@ async function pagePreparer() {
     for (const x of articlesDuBon(copie.lignes)) {
       const n = await ajouterLigneBon(form, { article: await api(`/api/e/article/${x.article_id}`), quantite: x.quantite });
       const unite = $(".pb-unite", n);
-      if (x.conditionnement_id && [...unite.options].some((o) => o.value === String(x.conditionnement_id))) {
-        unite.value = String(x.conditionnement_id);
+      const choix = uniteProposee(n._p.conds, x.conditionnement_id);
+      if (choix) {
+        unite.value = String(choix.id);
         $(".pb-qte", n).value = String(x.nombre).replace(".", ",");
         unite.dispatchEvent(new Event("change"));
       }
@@ -436,13 +437,51 @@ async function ajouterLigneBon(form, init = {}) {
   return tr;
 }
 
+// Article à plusieurs produits : le lot pris dit lequel sort. Les conditionnements de même nom et de même contenu ne font
+// qu'un choix ; à l'enregistrement, chaque lot reçoit celui de son produit (sinon la quantité part en unités de stock).
+
+/** Produit entré sous ce lot ; null s'il est inconnu, ou si deux produits ont le même n° de lot. */
+function produitDuLot(connus, { lot, gtin }) {
+  const ids = new Set(connus.filter((x) => lot && x.lot === lot && x.reference_id && (!gtin || x.gtin === gtin)).map((x) => x.reference_id));
+  return ids.size === 1 ? [...ids][0] : null;
+}
+
+const memeConditionnement = (a, b) => a.libelle === b.libelle && Number(a.quantite) === Number(b.quantite);
+
+/** Conditionnements à proposer, sans doublon d'un produit à l'autre. */
+function unitesProposees(conds) {
+  const utiles = conds.filter((k) => Number(k.quantite) > 1);
+  return utiles.filter((k, i) => utiles.findIndex((x) => memeConditionnement(x, k)) === i);
+}
+
+/** Choix de la liste qui vaut ce conditionnement. */
+function uniteProposee(conds, id) {
+  const k = conds.find((x) => String(x.id) === String(id));
+  return k && unitesProposees(conds).find((x) => memeConditionnement(x, k));
+}
+
+/** Conditionnement choisi, chez le produit du lot ; null si ce produit ne l'a pas, ou si l'on ne sait pas duquel il s'agit. */
+function conditionnementDuLot(conds, choisi, produit) {
+  const k = conds.find((x) => String(x.id) === String(choisi));
+  if (!k) return null;
+  const memes = conds.filter((x) => memeConditionnement(x, k));
+  return (produit ? memes.find((x) => x.reference_id === produit) : memes.length === 1 ? k : null) || null;
+}
+
+/** Nom du produit à montrer à côté d'un lot ; vide si l'article n'en a qu'un. */
+function produitHtml(produits, id) {
+  const p = produits.length > 1 && produits.find((x) => x.id === id);
+  return p ? `${codeHtml(p.code)} ${esc(nomProduit(p, produits))}` : "";
+}
+const produitLigne = (tr, l) => produitDuLot(tr._p.connus, l);
+
 async function poserArticleBon(form, tr, { article, quantite = "", lots = null, note = "" }) {
-  const conds = await api(`/api/e/conditionnement?article_id=${article.id}`);
+  const [conds, connus, produits] = await Promise.all(["conditionnement", "lot", "reference"].map((f) => api(`/api/e/${f}?article_id=${article.id}&limit=1000`)));
   const recues = form._origine ? form._origine.lignes.filter((m) => m.article_id === article.id) : [];
-  tr._p = { article, lots, note, stock: [], recues: recues.length ? recues : null };
+  tr._p = { article, conds, connus, produits, lots, note, stock: [], recues: recues.length ? recues : null };
   $(".rc-article", tr).innerHTML = `<a href="#article/${article.id}" data-tunnel="1">${codeHtml(article.code)} ${esc(article.designation)}</a>${
     ["stupefiant", "assimile_stupefiant"].includes(article.liste) ? ` <span class="badge petit alerte">stup.</span>` : ""}${statutHtml(article)}<div class="pb-risque"></div><div class="pb-indication"></div>`;
-  $(".pb-unite", tr).innerHTML = `<option value="" data-q="1">${esc(article.unite_stock)}</option>${conds.filter((k) => Number(k.quantite) > 1).map((k) => `<option value="${k.id}" data-q="${k.quantite}">${esc(k.libelle)}</option>`).join("")}`;
+  $(".pb-unite", tr).innerHTML = `<option value="" data-q="1">${esc(article.unite_stock)}</option>${unitesProposees(conds).map((k) => `<option value="${k.id}" data-q="${k.quantite}">${esc(k.libelle)}</option>`).join("")}`;
   $(".pb-qte", tr).value = String(quantite).replace(".", ",");
   await chargerStockBon(form, tr);
   majBon(form);
@@ -482,15 +521,19 @@ const risqueLigne = (form, article) => (["sortie", "transfert"].includes(form._t
 const perime = (l) => !!l.peremption && l.peremption < aujourdhuiIso();
 const quantiteBon = (tr) => (nombreSaisi($(".pb-qte", tr).value) || 0) * contenuUnite($(".pb-unite", tr));
 
-/** Lots pris pour la quantité demandée. Un n° de série, ou un lot périmé qu'on ne détruit pas, ne se prend pas d'office. */
+/** Un n° de série, ou un lot périmé qu'on ne détruit pas, ne se prend pas d'office. */
+const prisDOffice = (form, tr, l) => !l.numero_serie && (!perime(l) || form._type === "destruction" || (!!tr._p.recues && form._type === "retour_fournisseur"));
+
+/** Lots pris pour la quantité demandée ; ceux du produit scanné (`produitLu`) d'abord. */
 function repartirBon(form, tr) {
-  const { lots, stock, recues } = tr._p;
+  const { lots, stock, produitLu } = tr._p;
   if (lots) return { prises: stock.filter((l) => lots.get(l.id) > 0).map((l) => ({ l, q: lots.get(l.id) })), manque: 0 };
   let reste = quantiteBon(tr);
   const prises = [];
-  for (const l of stock) {
+  const lu = (l) => (produitLigne(tr, l) === produitLu ? 1 : 0);
+  for (const l of produitLu ? [...stock].sort((a, b) => lu(b) - lu(a)) : stock) {
     if (reste < 1e-9) break;
-    if (l.numero_serie || (perime(l) && form._type !== "destruction" && !(recues && form._type === "retour_fournisseur"))) continue;
+    if (!prisDOffice(form, tr, l)) continue;
     const q = Math.min(reste, Number(l.quantite));
     prises.push({ l, q });
     reste = +(reste - q).toFixed(4);
@@ -499,6 +542,28 @@ function repartirBon(form, tr) {
 }
 
 const nomLot = (l) => `${l.numero_serie ? `n° ${esc(l.numero_serie)} · ` : ""}${esc(l.lot || "sans lot")}${l.peremption ? ` · <span class="${classePeremption(l.peremption)}">${dateFr(l.peremption)}</span>` : ""} · ${esc(decouper(l._l_magasin_id)[1])}`;
+
+/** Boîte scannée sans son lot : ajoute `n` unités prises sur les lots de ce produit, pas d'un autre (lots au produit inconnu en
+ *  dernier). Rend ce qui manque ; rien n'est ajouté s'il manque quelque chose. */
+function prendreProduit(form, tr, produit, n) {
+  const lots = new Map(repartirBon(form, tr).prises.map((x) => [x.l.id, x.q]));
+  let reste = n;
+  for (const voulu of [produit, null]) {
+    for (const l of tr._p.stock) {
+      if (reste < 1e-9 || produitLigne(tr, l) !== voulu || !prisDOffice(form, tr, l)) continue;
+      const q = Math.min(reste, Number(l.quantite) - (lots.get(l.id) || 0));
+      if (q > 0) { lots.set(l.id, +((lots.get(l.id) || 0) + q).toFixed(4)); reste = +(reste - q).toFixed(4); }
+    }
+  }
+  if (reste < 1e-9) tr._p.lots = lots;
+  return reste;
+}
+
+/** Lot et, si l'article en a plusieurs, son produit. */
+function lotBon(tr, l) {
+  const p = produitHtml(tr._p.produits, produitLigne(tr, l));
+  return nomLot(l) + (p ? ` · <span class="pb-produit">${p}</span>` : "");
+}
 
 function majBon(form) {
   let n = 0;
@@ -518,7 +583,7 @@ function majBon(form) {
     if (tr._p.ouvert) {
       // En train de saisir lot par lot : les cases restent en place.
       if (!$(".pb-lot", tr)) {
-        $(".pb-lots", tr).innerHTML = stock.map((l) => `<label class="pb-lot"><input type="text" inputmode="decimal" data-id="${l.id}" value="${String((prises.find((x) => x.l === l) || {}).q || "").replace(".", ",")}"> / ${nf.format(Number(l.quantite))} · ${nomLot(l)}</label>`).join("")
+        $(".pb-lots", tr).innerHTML = stock.map((l) => `<label class="pb-lot"><input type="text" inputmode="decimal" data-id="${l.id}" value="${String((prises.find((x) => x.l === l) || {}).q || "").replace(".", ",")}"> / ${nf.format(Number(l.quantite))} · ${lotBon(tr, l)}</label>`).join("")
           + `<button type="button" class="petit">Terminé</button>`;
         for (const el of $$("input", tr.children[3])) el.addEventListener("input", () => {
           tr._p.lots = new Map($$(".pb-lot input", tr).map((x) => [Number(x.dataset.id), nombreSaisi(x.value) || 0]));
@@ -528,7 +593,7 @@ function majBon(form) {
       }
     } else {
       const serie = stock.some((l) => l.numero_serie);
-      $(".pb-lots", tr).innerHTML = prises.map((x) => `<div>${prises.length > 1 ? `<b>${nf.format(x.q)}</b> × ` : ""}${nomLot(x.l)}</div>`).join("")
+      $(".pb-lots", tr).innerHTML = prises.map((x) => `<div>${prises.length > 1 ? `<b>${nf.format(x.q)}</b> × ` : ""}${lotBon(tr, x.l)}</div>`).join("")
         + (tr._p.refus ? `<div class="pb-manque">${esc(tr._p.refus)}</div>` : "")
         + (tr._p.froid ? `<div class="pb-manque">${esc(tr._p.froid)}</div>` : "")
         + (manque > 0 ? `<div class="pb-manque">${serie ? "Choisissez les n° de série" : `Il manque ${enUnites(manque, esc(article.unite_stock))}`}</div>` : "")
@@ -554,6 +619,8 @@ function activerScanBon(form) {
       for (const x of $$("tbody tr", form)) if (!x._p) x.remove();
       tr = await ajouterLigneBon(form, { article: await api(`/api/e/article/${a.id}`) });
     }
+    // Deux produits scannés sur la même ligne : plus de préférence si la quantité est retapée.
+    const deja = quantiteBon(tr) > 0, produit = tr._p.produits.length > 1 && a.reference_id;
     const n = !lu.serie && a.conditionnement ? Number(a.conditionnement.quantite) : 1;
     // Lot lu : c'est lui qui sort, pas celui qu'on aurait proposé.
     const l = (lu.lot || lu.serie) && tr._p.stock.find((s) => (!lu.lot || s.lot === lu.lot) && (!s.numero_serie || s.numero_serie === lu.serie));
@@ -563,12 +630,16 @@ function activerScanBon(form) {
       if (q > Number(l.quantite)) { dire(`${a.code} : il n'y a que ${nf.format(Number(l.quantite))} du lot ${l.lot || l.numero_serie}.`, "erreur"); return; }
       tr._p.lots = lots.set(l.id, q);
       if (lu.gs1) (tr._p.iud ??= new Map()).set(l.id, lu.gs1);  // identifiant lu sur le dispositif, suivi jusqu'au patient
+    } else if (produit) {
+      const manque = prendreProduit(form, tr, produit, n);
+      if (manque > 0) { dire(`${a.code} : il manque ${enUnites(manque, tr._p.article.unite_stock)} du produit scanné (${nomProduit(tr._p.produits.find((x) => x.id === produit), tr._p.produits)}) en stock ici.`, "erreur"); majBon(form); return; }
     } else {
       const avant = quantiteBon(tr);
       tr._p.lots = null;
       $(".pb-unite", tr).value = "";
       $(".pb-qte", tr).value = String(avant + n).replace(".", ",");
     }
+    if (produit) tr._p.produitLu = deja && tr._p.produitLu !== produit ? null : produit;
     tr._p.ouvert = false;
     majBon(form);
     dire(`${a.code} – ${a.designation}${lu.lot ? ` · lot ${lu.lot}` : ""} · ${enUnites(quantiteBon(tr), tr._p.article.unite_stock)}`, "ok");
@@ -591,16 +662,17 @@ async function enregistrerBon(form) {
     if (prises.length && tr._p.refus) { tr.scrollIntoView({ block: "center" }); return dire(`${tr._p.article.designation} : ${tr._p.refus.toLowerCase()}`); }
     if (manque > 0) { tr.scrollIntoView({ block: "center" }); return dire(`${tr._p.article.designation} : quantité non couverte par le stock`); }
     for (const { l, q, recue } of tr._p.recues && form._type === "retour_fournisseur" ? partagerRecu(tr._p.recues, prises) : prises) {
+      const produit = (recue && recue.reference_id) || produitLigne(tr, l), boite = conditionnementDuLot(tr._p.conds, k.value, produit);
       lignes.push({ article_id: l.article_id, indication: indicationLigne(tr), magasin_source_id: l.magasin_id, emplacement_source_id: l.emplacement_id, proprietaire_id: l.proprietaire_id,
         lot: l.lot, numero_serie: l.numero_serie, peremption: l.peremption, iud: tr._p.iud && tr._p.iud.get(l.id),
         ...(form._type === "deplacement" ? { magasin_destination_id: l.magasin_id } : {}),
         ...(recue ? { retour_de_id: recue.id, commande_ligne_id: remplacement ? recue.commande_ligne_id : null } : {}),
-        ...(k.value && Number.isInteger(+(q / coef).toFixed(6)) ? { conditionnement_id: Number(k.value), nombre: Math.round(q / coef) } : { quantite: q }) });
+        ...(boite && Number.isInteger(+(q / coef).toFixed(6)) ? { conditionnement_id: boite.id, nombre: Math.round(q / coef) } : { quantite: q }) });
       de.push(tr);
       const risque = risqueLigne(form, tr._p.article);
       const manque = tr._p.enSus && manqueEnSus(form.elements.sejour.value, indicationLigne(tr), tr._p.enSus);
       const depasse = dotationLigne(form, tr._p.article, quantiteBon(tr))[1];
-      recap.push({ alerte: [manque && `En sus, ${manque} à indiquer pour la facturation`, esc(depasse)].filter(Boolean).join(" · "), risque: risque && tr._p.article.designation, article: `${codeHtml(tr._p.article.code)} ${esc(tr._p.article.designation)}${risque ? ` <span class="badge petit alerte" title="${esc(risque)}">⚠ À risque</span>` : ""}`, lot: lotRecap(l), lieu: avecCodes(l._l_magasin_id || ""),
+      recap.push({ alerte: [manque && `En sus, ${manque} à indiquer pour la facturation`, esc(depasse)].filter(Boolean).join(" · "), risque: risque && tr._p.article.designation, article: `${codeHtml(tr._p.article.code)} ${esc(tr._p.article.designation)}${risque ? ` <span class="badge petit alerte" title="${esc(risque)}">⚠ À risque</span>` : ""}`, lot: [lotRecap(l), produitHtml(tr._p.produits, produit)].filter(Boolean).join("<br>"), lieu: avecCodes(l._l_magasin_id || ""),
         quantite: esc(enUnites(q, tr._p.article.unite_stock)) });
     }
   }

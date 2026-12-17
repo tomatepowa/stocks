@@ -92,6 +92,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("014_avancement_collecte", include_str!("../migrations/014_avancement_collecte.sql")),
     ("015_niveau_commande", include_str!("../migrations/015_niveau_commande.sql")),
     ("016_magasin_par_defaut", include_str!("../migrations/016_magasin_par_defaut.sql")),
+    ("017_produit_du_lot", include_str!("../migrations/017_produit_du_lot.sql")),
     ("017_dates_sejour", include_str!("../migrations/017_dates_sejour.sql")),
 ];
 
