@@ -162,6 +162,14 @@ pub async fn a_commander(
                             'reference', o.reference_fournisseur, 'prix', o.prix_unitaire_ht, 'tarif_id', o.id, 'tarif_commun', o.etablissement_id is null,
                             'conditionnement_id', k.id, 'conditionnement', k.libelle, 'contenance', coalesce(k.quantite, 1),
                             'niveau', k.niveau, 'forme', fc.libelle, 'formes', coalesce(fc.pluriel, fc.libelle),
+                            -- Niveaux du produit qu'on peut commander, au tarif du niveau s'il en a un (sinon celui de l'offre).
+                            'niveaux', (select coalesce(json_agg(json_build_object(
+                                    'conditionnement_id', kn.id, 'conditionnement', kn.libelle, 'contenance', kn.quantite, 'niveau', kn.niveau,
+                                    'forme', fn.libelle, 'formes', coalesce(fn.pluriel, fn.libelle), 'reference', pn.reference_fournisseur,
+                                    'prix', pn.prix_unitaire_ht, 'tarif_id', pn.id, 'tarif_commun', pn.etablissement_id is null) order by kn.niveau), '[]')
+                                  from conditionnement kn left join forme_conditionnement fn on fn.id = kn.forme_id
+                                  left join lateral prix_en_vigueur(o.article_id, o.fournisseur_id, $2, kn.id) pn on true
+                                 where kn.reference_id = o.reference_id and (kn.actif or kn.id = o.conditionnement_id)),
                             'disponibilite', case when o.dispo_statut is not null then json_build_object('statut', o.dispo_statut,
                                 'libelle', o.dispo_libelle, 'lien', o.dispo_lien, 'debut', o.dispo_debut, 'cip13', o.dispo_cip13) end)
                             order by coalesce(o.dispo_statut in (1, 3), false), o.rang, f.raison_sociale), '[]')
@@ -274,10 +282,11 @@ pub async fn creer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> R
                 "insert into commande_ligne (commande_id, article_id, conditionnement_id, nombre, prix_unitaire)
                  values ($1, $2, $3, $4::text::numeric, $5::text::numeric)
                  on conflict (commande_id, article_id) do update
-                    set nombre = case when commande_ligne.conditionnement_id is not distinct from excluded.conditionnement_id
-                                      then commande_ligne.nombre + excluded.nombre
-                                      else excluded.nombre + commande_ligne.quantite / excluded.contenance end,
-                        conditionnement_id = excluded.conditionnement_id,
+                    -- Deux niveaux différents : comptés dans le plus petit (5 boîtes + 1 carton de 10 = 15 boîtes).
+                    set nombre = (commande_ligne.quantite + excluded.quantite) / least(commande_ligne.contenance, excluded.contenance),
+                        conditionnement_id = case when excluded.contenance < commande_ligne.contenance
+                                                       or excluded.reference_id is distinct from commande_ligne.reference_id  -- autre produit : refusé
+                                                  then excluded.conditionnement_id else commande_ligne.conditionnement_id end,
                         prix_unitaire = coalesce($5::text::numeric, commande_ligne.prix_unitaire)",
                 &[&commande, &id(l, "article_id"), &id(l, "conditionnement_id"), &nombre, &prix],
             )
@@ -346,6 +355,10 @@ const COMMANDE_JSON: &str = "json_build_object(
             'reference_id', l.reference_id, 'produit', (select coalesce(r.designation, '') || coalesce(' · ' || r.laboratoire, '') from reference r where r.id = l.reference_id),
             'conditionnement_id', l.conditionnement_id, 'conditionnement', k.libelle, 'contenance', l.contenance,
             'niveau', k.niveau, 'forme', fc.libelle, 'formes', coalesce(fc.pluriel, fc.libelle),
+            -- Autres niveaux du produit, tant que la commande se prépare.
+            'niveaux', case when c.statut = 'brouillon' then (select coalesce(json_agg(json_build_object(
+                    'conditionnement_id', kn.id, 'conditionnement', kn.libelle, 'contenance', kn.quantite, 'niveau', kn.niveau) order by kn.niveau), '[]')
+                from conditionnement kn where kn.reference_id = l.reference_id and (kn.actif or kn.id = l.conditionnement_id)) end,
             'nombre', l.nombre, 'quantite', l.quantite, 'prix_unitaire', l.prix_unitaire,
             'tarif', t.prix_unitaire_ht, 'tarif_id', t.id, 'tarif_commun', t.etablissement_id is null,
             'stupefiant', coalesce(a.liste in ('stupefiant', 'assimile_stupefiant'), false),
@@ -361,7 +374,7 @@ const COMMANDE_JSON: &str = "json_build_object(
         from commande_ligne l join article a on a.id = l.article_id
         left join conditionnement k on k.id = l.conditionnement_id
         left join forme_conditionnement fc on fc.id = k.forme_id
-        left join lateral prix_en_vigueur(l.article_id, c.fournisseur_id, c.etablissement_id) t on true
+        left join lateral prix_en_vigueur(l.article_id, c.fournisseur_id, c.etablissement_id, l.conditionnement_id) t on true
         where l.commande_id = c.id))";
 
 /// `GET /api/commandes/{id}` : la commande avec ses lignes, ce qui est reçu et ce qui reste à livrer.

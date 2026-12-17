@@ -148,7 +148,8 @@ référentiels officiels dans [README.md](README.md).
   - Distribution : sorties vers une UF, retours de service.
   - Séjour ou IPP saisi à la main, ou choisi parmi les séjours reçus du dossier patient si l'établissement est relié.
 - **Commandes** : une commande ne touche pas au stock ; chaque réception se lie à sa ligne (`commande_ligne_id`), le
-  reçu et le reste en sont déduits. Lignes figées à la validation ; un reliquat se solde, il ne s'efface pas.
+  reçu et le reste en sont déduits. On commande au choix n'importe quel niveau du produit (N1, N2, N3), celui du prix étant
+  proposé ; le tarif est celui de ce niveau s'il en a un (`prix_en_vigueur`). Lignes figées à la validation ; un reliquat se solde, il ne s'efface pas.
   Stupéfiants commandés avec le reste par défaut, en section à part sur le bon (réglage `commande_stupefiants_a_part`
   pour des commandes distinctes). Franco et minimum suivis à la préparation : jauge, « Compléter » (articles sous leur
   maxi, ou pris à un autre fournisseur), commande déjà en préparation complétée plutôt qu'une nouvelle (`ajouter`).

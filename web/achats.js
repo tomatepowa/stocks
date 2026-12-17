@@ -48,7 +48,7 @@ const suivreEnvoi = () => parametre("commande_suivre_envoi", "oui") === "oui";
 // ------------------------------------------------------------------ Préparer des commandes
 
 /** Panier : article → { nombre, offre (fournisseur retenu), article, auto (quantité proposée, pas encore touchée) }.
- *  Prix saisis à la main : « article/fournisseur » → prix du conditionnement. */
+ *  Prix saisis à la main : « article/fournisseur/conditionnement » → prix du conditionnement. */
 async function pageAchats() {
   etat.modifie = false;
   const requete = new URLSearchParams(etat.hash.split("?")[1] || "");
@@ -222,14 +222,14 @@ async function chargerAchats(proposer = false) {
     if (x && x.copie) {
       // Ligne reprise d'une commande : même fournisseur et même conditionnement si possible, sinon la même quantité en unités de stock.
       const c = x.copie, f = String(a.copie.fournisseur_id);
-      const offre = l.offres.find((o) => String(o.fournisseur_id) === f && o.conditionnement_id === c.conditionnement_id) || l.offres.find((o) => String(o.fournisseur_id) === f) || l.offre;
+      const offre = offreAuNiveau(l.offres.find((o) => String(o.fournisseur_id) === f) || l.offre, c.conditionnement_id);
       if (!offre) { a.panier.delete(l.id); continue; }
       l.offre = offre;
       a.panier.set(l.id, { article: l, offre, auto: false,
         nombre: offre.conditionnement_id === c.conditionnement_id ? Number(c.nombre) : Math.ceil(Number(c.quantite) / Number(offre.contenance) - 1e-9) });
       continue;
     }
-    if (x) { l.offre = l.offres.find((o) => o.fournisseur_id === x.offre.fournisseur_id) || l.offre; continue; }
+    if (x) { l.offre = offreAuNiveau(l.offres.find((o) => o.fournisseur_id === x.offre.fournisseur_id) || l.offre, x.offre.conditionnement_id); continue; }
     if ((proposer || a.jours || (a.vue === "besoins" && !a.q)) && l.offre && besoinPour(l, l.offre) > 0 && vaAvecCommande(l)) a.panier.set(l.id, { article: l, offre: l.offre, nombre: nombrePropose(l), auto: true });
   }
   a.lignes = r.lignes;
@@ -250,7 +250,7 @@ async function chargerAchats(proposer = false) {
     ${r.total > r.lignes.length ? `<p class="discret">${nf.format(r.lignes.length)} articles affichés sur ${nf.format(r.total)} : précisez la recherche.</p>` : ""}`;
   for (const tr of $$("tbody tr", zone)) {
     const l = r.lignes.find((x) => String(x.id) === tr.dataset.id);
-    const entree = $(".ac-qte", tr), prix = $(".ac-prix", tr), choix = $("select", tr);
+    const entree = $(".ac-qte", tr), prix = $(".ac-prix", tr), choix = $(".ac-choix-four", tr);
     if (!entree) continue;
     const retenir = (auto = false) => {
       const n = nombreSaisi(entree.value);
@@ -277,10 +277,30 @@ async function chargerAchats(proposer = false) {
         if (suivant) suivant.focus();
       });
     }
+    // Autre niveau (boîte, carton) : la quantité saisie est gardée en unités de stock, arrondie au-dessus ; un prix saisi à la main suit.
+    tr.addEventListener("change", (ev) => {
+      if (!ev.target.matches(".ac-niveau")) return;
+      const x = a.panier.get(l.id), avant = l.offre, prixMain = a.prix.get(clePrix(l.id, avant));
+      l.offre = offreAuNiveau(avant, Number(ev.target.value));
+      if (prixMain !== undefined) {
+        a.prix.delete(clePrix(l.id, avant));
+        a.prix.set(clePrix(l.id, l.offre), +(prixMain / Number(avant.contenance) * Number(l.offre.contenance)).toFixed(4));
+      }
+      // D'un niveau à l'autre, on repart de ce qui a été saisi : les arrondis ne s'ajoutent pas.
+      const voulu = x && !x.auto ? x.voulu ?? x.nombre * Number(avant.contenance) : null;
+      if (x) entree.value = String(x.auto ? nombrePropose(l) : auNiveau(voulu, l.offre));
+      prix.value = prixSaisie(prixAchat(l.id, l.offre), l.offre.contenance);
+      $(".ac-cond", tr).innerHTML = conditionnementAchat(l);
+      $(".ac-niveau", tr).focus();
+      retenir(!!(x && x.auto));
+      if (voulu) a.panier.get(l.id).voulu = voulu;
+    });
     if (choix) choix.addEventListener("change", () => {
-      const x = a.panier.get(l.id);
-      l.offre = l.offres.find((o) => String(o.fournisseur_id) === choix.value);
+      const x = a.panier.get(l.id), avant = l.offre;
+      // Même niveau s'il vend le même produit ; sinon le sien, et la quantité saisie suit en unités de stock.
+      l.offre = offreAuNiveau(l.offres.find((o) => String(o.fournisseur_id) === choix.value), avant.conditionnement_id);
       if (x && x.auto) entree.value = nombrePropose(l);
+      else if (x && Number(avant.contenance) !== Number(l.offre.contenance)) entree.value = auNiveau(x.nombre * Number(avant.contenance), l.offre);
       $(".ac-cond", tr).innerHTML = conditionnementAchat(l);
       const couv = $(".badge.couv", tr);
       if (couv) couv.outerHTML = pastilleCouverture(l);
@@ -327,8 +347,17 @@ function tenirAchat(l, x) {
   return `<div class="ac-tenir" title="${esc(l.methode === "seuils" ? "Article commandé d'après ses seuils (point de commande, maxi)." : objectifTexte(l, x.offre))}">pour tenir ${jours >= 365 ? "plus d'un an" : pluriel(jours, "jour")}</div>`;
 }
 
+/** Unités de stock comptées dans un conditionnement (`o` : { contenance }), arrondies au-dessus. */
+const auNiveau = (unites, o) => Math.ceil(Number(unites) / Number(o.contenance) - 1e-9);
+
 /** Besoin arrondi au conditionnement supérieur. */
-const nombrePropose = (l) => Math.ceil(besoinPour(l, l.offre) / Number(l.offre.contenance) - 1e-9);
+const nombrePropose = (l) => auNiveau(besoinPour(l, l.offre), l.offre);
+
+/** Offre d'un fournisseur dans un autre niveau de son produit (boîte, carton), à son tarif ; inchangée si ce niveau n'existe pas. */
+function offreAuNiveau(o, conditionnement) {
+  const k = o && (o.niveaux || []).find((n) => n.conditionnement_id === conditionnement);
+  return k ? { ...o, ...k } : o;
+}
 
 const ROUGE_ANSM = (d) => !!d && [1, 3].includes(Number(d.statut));
 
@@ -353,14 +382,16 @@ function vaAvecCommande(l) {
 }
 
 // Prix d'un conditionnement : tarif du fournisseur, ou celui saisi à la main.
-const clePrix = (article, o) => `${article}/${o.fournisseur_id}`;
+const clePrix = (article, o) => `${article}/${o.fournisseur_id}/${o.conditionnement_id || ""}`;
 const tarifAchat = (o) => (o.prix === null ? null : +(Number(o.prix) * Number(o.contenance)).toFixed(4));
 const prixAchat = (article, o) => etat.achats.prix.get(clePrix(article, o)) ?? tarifAchat(o);
 const montantAchat = (x) => x.nombre * (prixAchat(x.article.id, x.offre) || 0);
 
 function conditionnementAchat(l) {
   const o = l.offre;
-  const cond = o.conditionnement_id
+  const cond = (o.niveaux || []).some((n) => n.conditionnement_id !== o.conditionnement_id)
+    ? choixNiveau(o, "ac-niveau", l.unite, l.designation)
+    : o.conditionnement_id
     ? `<span class="ac-boite" title="Conditionnement commandé : la quantité et le prix sont comptés en ${esc(o.formes || "conditionnements")}"><span class="fa-niv">N${o.niveau}</span>${esc(o.conditionnement)}</span>`
     : `<span class="ac-boite ac-unite" title="Vendu à l'unité de stock">à l'unité (${esc(l.unite)})</span>`;
   return `${cond}${o.reference ? ` <span class="discret">réf. ${esc(o.reference)}</span>` : ""}${o.disponibilite ? `<div>${badgeDisponibilite(o.disponibilite)}</div>` : ""}`;
@@ -398,10 +429,16 @@ const pastilleConditionnement = (x, unite) => (x.conditionnement_id
   ? `<span class="ac-boite"><span class="fa-niv">N${x.niveau || "?"}</span>${esc(x.conditionnement)}</span>`
   : `<span class="ac-boite ac-unite">à l'unité (${esc(unite)})</span>`);
 
+/** Choix du niveau commandé (N1 boîte, N2 carton…) parmi ceux du produit de `x` ({ conditionnement_id, niveaux }) ; à l'unité
+ *  seulement si c'est le cas aujourd'hui. */
+const choixNiveau = (x, classe, unite, nom) => `<select class="${classe}" title="Conditionnement commandé : la quantité et le prix sont comptés dans ce niveau" aria-label="Conditionnement de ${esc(nom)}">${
+  x.conditionnement_id ? "" : `<option value="" selected>à l'unité (${esc(unite)})</option>`}${x.niveaux.map((n) =>
+  `<option value="${n.conditionnement_id}" ${n.conditionnement_id === x.conditionnement_id ? "selected" : ""}>N${n.niveau} · ${esc(n.conditionnement)}</option>`).join("")}</select>`;
+
 /** Options du choix du fournisseur : chacun avec son prix, ramené à l'unité de stock pour les comparer. */
 function choixFournisseurAchat(l, offres) {
   const connus = offres.filter((o) => o.prix !== null).map((o) => Number(o.prix)), mini = Math.min(...connus), differents = new Set(connus).size > 1;
-  return offres.map((o) => `<option value="${o.fournisseur_id}" ${o === l.offre ? "selected" : ""}>${o.prix === null
+  return offres.map((o) => `<option value="${o.fournisseur_id}" ${o.fournisseur_id === l.offre.fournisseur_id ? "selected" : ""}>${o.prix === null
     ? "prix inconnu" : `${prixFin(o.prix)} / ${esc(l.unite)}${differents && Number(o.prix) === mini ? " ✓" : ""}`} · ${esc(o.fournisseur)}${
     o.disponibilite ? ` · ${ROUGE_ANSM(o.disponibilite) ? "⚠ " : ""}${esc(o.disponibilite.libelle.toLocaleLowerCase("fr"))}` : ""}</option>`).join("");
 }
@@ -421,7 +458,7 @@ function ligneAchat(l) {
       ${seuils ? `<br><span class="discret">${seuils}</span>` : ""}</td>
     <td>${minigraphe({ article_id: l.id, lieu_id: a.magasin }, l.designation, l.unite)}${Number(l.conso_jour) > 0
       ? `<div class="discret" title="${nf.format(Number(l.sorties))} ${esc(l.unite)} consommés en ${l.jours_conso} jours (sorties et transferts, moins les retours de service)">${nf.format(Number(l.conso_jour))} / jour</div>` : ""}</td>
-    ${l.offre ? `<td>${offres.length > 1 ? `<select title="Fournisseurs et leurs prix">${choixFournisseurAchat(l, offres)}</select>` : esc(l.offre.fournisseur)}
+    ${l.offre ? `<td>${offres.length > 1 ? `<select class="ac-choix-four" title="Fournisseurs et leurs prix">${choixFournisseurAchat(l, offres)}</select>` : esc(l.offre.fournisseur)}
       <div class="ac-cond">${conditionnementAchat(l)}</div></td>
     <td class="num"><span class="ac-saisie"><input type="text" class="ac-qte" inputmode="decimal" value="${x ? String(x.nombre).replace(".", ",") : ""}" aria-label="Quantité à commander de ${esc(l.designation)}"><span class="ac-forme">${esc(formeAchat(l, x ? x.nombre : 2))}</span></span><div class="soit">${unitesAchat(x)}</div><div class="ac-tenir-zone">${tenirAchat(l, x)}</div></td>
     <td class="num"><span class="ac-saisie"><input type="text" class="ac-prix" inputmode="decimal" value="${prixSaisie(prixAchat(l.id, l.offre), l.offre.contenance)}" placeholder="inconnu" aria-label="Prix HT de ${esc(l.designation)}"><span class="ac-forme">/ ${esc(formeAchat(l, 1))}</span></span>
@@ -819,6 +856,9 @@ function marquerClos(zone, clos) {
   for (const el of [zone, $("#formulaire"), $("#historique-commande"), $("#lies")]) if (el) el.classList.toggle("doc-clos", clos);
 }
 
+/** Ligne de commande dont on a changé le niveau → { voulu, arrondi } en unités de stock : avant et après l'arrondi. */
+const quantitesVoulues = new Map();
+
 /** Lignes et actions de la commande, en tête de sa fiche. */
 async function dessinerCommande(id) {
   const zone = $("#bloc-commande");
@@ -854,7 +894,7 @@ async function dessinerCommande(id) {
     ${c.lignes.length ? `<table class="cd-lignes"><thead><tr><th>Article</th><th>Conditionnement</th><th class="num">Commandé</th>${prepa ? "" : `<th class="num">Reçu</th><th class="num">Reste</th>`}
       <th class="num">Prix HT</th><th class="num">Montant HT</th>${prepa ? "<th></th>" : ""}</tr></thead><tbody>${c.lignes.map((l) => `<tr data-ligne="${l.id}">
       <td><a href="#article/${l.article_id}">${codeHtml(l.code)} ${esc(l.designation)}</a>${l.stupefiant ? ` <span class="badge petit alerte">stup.</span>` : ""}${l.reference ? ` <span class="discret">réf. ${esc(l.reference)}</span>` : ""}</td>
-      <td>${pastilleConditionnement(l, l.unite)}</td>
+      <td>${prepa && (l.niveaux || []).some((n) => n.conditionnement_id !== l.conditionnement_id) ? choixNiveau(l, "cd-niveau", l.unite, l.designation) : pastilleConditionnement(l, l.unite)}</td>
       <td class="num">${prepa ? `<span class="ac-saisie"><input type="text" inputmode="decimal" class="cd-qte" value="${nf.format(+(Number(l.quantite) / Number(l.contenance)).toFixed(2))}" aria-label="Quantité"><span class="par-forme">${esc(nomForme(l, 2, l.unite))}</span></span>` : unites(l, l.quantite)}${soit(l, l.quantite)}</td>
       ${prepa ? "" : `<td class="num">${Number(l.recu) ? `${unites(l, l.recu)}${soit(l, l.recu)}` : ""}${Number(l.renvoye_sans)
           ? `<div class="ac-bas" title="Renvoyé au fournisseur sans attendre de remplacement (avoir) : la commande le compte comme reçu, mais il n'est plus en stock">dont avoir : ${esc(enUnites(l.renvoye_sans, l.unite))}</div>` : ""}</td>
@@ -905,6 +945,18 @@ async function dessinerCommande(id) {
       });
       entree.addEventListener("change", () => faire(async () => {
         await api(url, { method: "PUT", body: JSON.stringify({ nombre: entree.value.replace(/\s/g, "").replace(",", ".") }) });
+        await dessinerCommande(id);
+      }));
+      // Autre niveau : même quantité en unités de stock, arrondie au-dessus.
+      const niveau = $(".cd-niveau", tr);
+      if (niveau) niveau.addEventListener("change", () => faire(async () => {
+        const n = l.niveaux.find((k) => String(k.conditionnement_id) === niveau.value);
+        if (!n) return;
+        // Niveau déjà changé ici : on repart de la quantité d'origine, les arrondis ne s'ajoutent pas.
+        const v = quantitesVoulues.get(l.id), voulu = v && v.arrondi === Number(l.quantite) ? v.voulu : Number(l.quantite);
+        const nombre = auNiveau(voulu, n);
+        await api(url, { method: "PUT", body: JSON.stringify({ conditionnement_id: n.conditionnement_id, nombre }) });
+        quantitesVoulues.set(l.id, { voulu, arrondi: nombre * Number(n.contenance) });
         await dessinerCommande(id);
       }));
       const prix = $(".cd-prix", tr), l = c.lignes.find((x) => String(x.id) === tr.dataset.ligne);
