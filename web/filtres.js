@@ -117,9 +117,10 @@ async function libelleFiltre(e, col, v) {
   if (col === "_labo") return `<span>Laboratoire ou fabricant contient :</span> ${esc(v)}`;
   if (col === "_code") return `<span>Code commence par :</span> ${esc(v)}`;
   if (col === "_en_stock_lieu") return `<span>En stock :</span> ${esc((lieuDuMagasin(v) || {}).nom || v)}`;
-  const op = /^[%^!~]/.test(col) ? col[0] : "", c = e.champs.find((x) => x.col === col.slice(op.length));
+  const op = /^[%^!~:]/.test(col) ? col[0] : "", c = champDe(e, col.slice(op.length));
   if (!c) return null;
-  const valeur = c.genre === "ref" ? avecCodes(await etiquette(c.extra, v))
+  // Dans un lien, « contient » cherche dans l'étiquette de la fiche liée ; « : » : des bornes, telles qu'on les tape.
+  const valeur = op === ":" ? esc(texteBornes(c, v)) : op === "%" ? esc(v) : c.genre === "ref" ? avecCodes(await etiquette(c.extra, v))
     : c.genre === "booleen" ? (v === "true" ? "Oui" : "Non")
     : c.genre === "choix" ? (c.col === "nature" ? typeProduitHtml(v) : esc((c.extra.find(([k]) => k === v) || [v, v])[1]))
     : esc(v);
@@ -129,20 +130,20 @@ async function libelleFiltre(e, col, v) {
 
 /** Pose un filtre en retirant ceux du même champ (contient, sauf…). */
 function poserFiltre(m, col, valeur) {
-  const base = col.replace(/^[%^!~]/, "");
-  for (const k of Object.keys(m.filtres)) if (k.replace(/^[%^!~]/, "") === base) delete m.filtres[k];
+  const base = col.replace(/^[%^!~:]/, "");
+  for (const k of Object.keys(m.filtres)) if (k.replace(/^[%^!~:]/, "") === base) delete m.filtres[k];
   if (valeur !== null && valeur !== undefined && valeur !== "") m.filtres[col] = valeur;
 }
 
 /** Un filtre dont le sens s'inverse d'un clic : valeur choisie dans une liste, un lien ou une case. */
 const filtreInversible = (e, col) => {
-  const c = e.champs.find((x) => x.col === col.replace(/^!/, ""));
+  const c = champDe(e, col.replace(/^!/, ""));
   return !!c && ["ref", "choix", "booleen"].includes(c.genre);
 };
 
 /** « est » ↔ « sauf » (ou Oui ↔ Non), sans changer la pastille de place. */
 function inverserFiltre(e, m, col) {
-  const base = col.replace(/^!/, ""), booleen = e.champs.find((x) => x.col === base).genre === "booleen";
+  const base = col.replace(/^!/, ""), booleen = champDe(e, base).genre === "booleen";
   m.filtres = Object.fromEntries(Object.entries(m.filtres).map(([k, v]) => (k !== col ? [k, v]
     : col !== base ? [base, v] : booleen ? [base, v === "true" ? "false" : "true"] : [`!${base}`, v])));
 }
@@ -161,7 +162,7 @@ async function pucesFiltresHtml(e, m, sauf = () => false) {
   for (const [col, v] of Object.entries(m.filtres)) {
     if (sauf(col, v)) continue;
     const lib = await libelleFiltre(e, col, v);
-    const booleen = e.champs.some((c) => c.col === col && c.genre === "booleen");
+    const booleen = (champDe(e, col) || {}).genre === "booleen";
     const texte = lib && filtreInversible(e, col)
       ? `<button type="button" class="puce-sens" data-inverser="${esc(col)}" title="${booleen ? "Passer de Oui à Non, ou l'inverse" : col[0] === "!" ? "Ne garder que cette valeur" : "Tout sauf cette valeur"}">${lib}</button>` : lib;
     if (lib) html += `<span class="puce-filtre${col[0] === "!" ? " sauf" : ""}">${texte}<button type="button" data-retirer="${esc(col)}" title="Retirer ce filtre">✕</button></span>`;
@@ -285,7 +286,7 @@ function activerMenuFiltres(bouton, boite, e, m, surFiltres) {
     for (const c of criteresFiltre(e, m, !!p)) {
       if (p && !plier(`${c.libelle} ${c.theme}`).includes(p)) continue;
       if (!groupes.has(c.theme)) groupes.set(c.theme, []);
-      const pose = c.defs.some(({ def }) => Object.keys(m.filtres).some((k) => k.replace(/^[%^!~]/, "") === def.param.replace(/^[%^]/, "")));
+      const pose = c.defs.some(({ def }) => Object.keys(m.filtres).some((k) => k.replace(/^[%^!~:]/, "") === def.param.replace(/^[%^]/, "")));
       groupes.get(c.theme).push({ html: esc(c.libelle), pose, agir: () => choisirCritere(c) });
     }
     montrer([...groupes].map(([titre, items]) => ({ titre: groupes.size > 1 ? titre : "", items })), "Aucun critère de ce nom");

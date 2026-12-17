@@ -96,7 +96,7 @@ function preparerListe(nom, requete, ancien) {
     if (etat.memo[nom] && requeteListe(nom) === requete) return;  // retour sur la liste telle qu'on l'a laissée
     const p = new URLSearchParams(requete), tri = p.get("tri");
     etat.memo[nom] = { filtres: filtresAdresse(nom, requete), q: p.get("q") || "", vu: true, passage: true, etape: p.get("etape"),
-      tri: tri && etat.entites[nom].champs.some((c) => c.col === tri.replace("-", "")) ? { col: tri.replace("-", ""), sens: tri[0] === "-" ? -1 : 1 } : null };
+      tri: tri && champDe(etat.entites[nom], tri.replace("-", "")) ? { col: tri.replace("-", ""), sens: tri[0] === "-" ? -1 : 1 } : null };
   } else if (etat.memo[nom] && etat.memo[nom].passage) {
     const [avant, id] = (ancien || "").slice(1).split("?")[0].split("/");
     if (avant !== nom || !id) delete etat.memo[nom];

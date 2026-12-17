@@ -65,7 +65,7 @@ référentiels officiels dans [README.md](README.md).
 |---|---|
 | `src/main.rs` | CLI, liste `MIGRATIONS` (include_str!), routes, fuseau `Europe/Paris` |
 | `src/schema.rs` | Métadonnées des entités : tables et colonnes exposées, et dessin des pages |
-| `src/crud.rs` | API générique `/api/e/{entite}`, filtres spéciaux, traduction des erreurs SQL en français, journal |
+| `src/crud.rs` | API générique `/api/e/{entite}`, filtres par colonne (`%` contient, `^` commence, `!` sauf, `:` bornes ou vide ; colonnes liées `article_id.designation`, `_cols`), filtres spéciaux, traduction des erreurs SQL en français, journal |
 | `src/reception.rs` | Réception d'un colis et bons multi-articles (sortie, transfert, retour, destruction), en une seule transaction |
 | `src/commandes.rs` | Commandes fournisseurs : plan de réapprovisionnement (consommation ou seuils), création (une par fournisseur), envoi, livraisons attendues ; articles en rupture (ANSM) |
 | `src/tarifs.rs` | Tarifs d'un fournisseur : lecture, application en une fois, tarifs payés à un autre prix |
@@ -84,7 +84,7 @@ référentiels officiels dans [README.md](README.md).
 | `src/gs1.rs` | Lecture d'un code scanné : GS1 (parenthèses ou brut), HIBC, simple ; clé de contrôle |
 | `src/en_ligne.rs` | Identification d'un code (BDPM, EUDAMED, puis GUDID et Open Facts en ligne), répertoire des entreprises ; réponses gardées dans `ref_en_ligne` |
 | `web/app.js` | Cœur du front : menu, listes, fiches, combos, mouvements, onglets, impacts |
-| `web/ecran.js` | Largeur de l'écran : les infos cumulées des tableaux de fichiers redeviennent des colonnes quand la place le permet (paliers de mise en page : fin de `style.css`, « Écrans ») |
+| `web/grille.js` | La grille, commune à toutes les listes (fichiers, fiches liées, lignes de document) : colonnes d'origine de chaque fichier (`COLONNES`, « ?N » : si l'écran en a la place), largeurs, tri et filtre par colonne, bouton « Colonnes » ; `activerTableau` donne le même en-tête à un tableau déjà entier à l'écran |
 | `web/bons.js` | Fiches des réceptions et des bons numérotés, détail de leurs lignes |
 | `web/adresses.js` | Adresses lisibles, pages outils, liens internes |
 | `web/filtres.js` | Recherche des listes : mots cumulés, raccourcis `clé:valeur` (`labo:`, `nature:`, `-clé:` pour exclure), filtres d'un clic, pastilles (un clic inverse « est » / « sauf »), menu « Ajouter un filtre » des listes (critères tirés du schéma, `criteresFiltre`) |
@@ -266,8 +266,11 @@ référentiels officiels dans [README.md](README.md).
   noir et blanc pur). Pas de look « logiciel daté plein de champs ».
 - **Toutes les largeurs d'ordinateur**, de 1280 à 2560 : compact sur un portable, et la place utilisée sur un grand écran (infos en colonnes,
   fiche et tableaux liés côte à côte, champs qui ne s'étirent pas en bandes vides). La place d'un contenu se règle par `@container page`.
-- **Pas de défilement horizontal**, dès 1280 px. Regrouper plusieurs infos sur une ligne, listes
-  compactes.
+- **Pas de défilement horizontal**, dès 1280 px. Listes compactes.
+- **Une seule vue en liste, partout** (`creerGrille`, `web/grille.js`) : mêmes en-têtes, tri et filtre par colonne, qu'il s'agisse d'un fichier,
+  des fiches liées ou des lignes d'un document ; seuls le contenu et les colonnes changent. **Une information par colonne**, jamais deux
+  cumulées dans une cellule (elles ne se trient ni ne se filtrent). Un écran large montre plus de colonnes ; le choix de l'utilisateur prime.
+- En-tête d'une fiche article : code, abrégé du référentiel, désignation, dans cet ordre (le référentiel ne bouge pas d'un article à l'autre).
 - La **fiche est au centre** de l'écran, en page entière ; en-tête fixe avec le rattachement de l'objet ;
   liste latérale pour passer d'un élément à l'autre (‹ ›, Alt+↑/↓). Lecture par défaut, « Modifier » / F2 /
   double-clic pour saisir, Ctrl+S pour enregistrer.

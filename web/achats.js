@@ -875,7 +875,8 @@ async function dessinerCommande(id) {
   const total = c.lignes.reduce((n, l) => n + l.quantite * l.prix_unitaire, 0);
   // Nombre de conditionnements (« 2 boîtes »), avec les unités de stock dessous quand ce n'est pas l'unité.
   const unites = (l, q) => { const n = +(Number(q) / Number(l.contenance)).toFixed(2); return `${nf.format(n)} <span class="par-forme">${esc(nomForme(l, n, l.unite))}</span>`; };
-  const soit = (l, q) => `<div class="soit">${Number(l.contenance) === 1 ? "" : `= ${esc(enUnites(q, l.unite))}`}</div>`;
+  const soit = (l, q) => `<span class="soit">${esc(enUnites(q, l.unite))}</span>`;
+  const avecRef = c.lignes.some((l) => l.reference), actions = prepa || c.lignes.some((l) => (l.soldee && Number(l.recu) < Number(l.quantite)) || (attendue && Number(l.reste)));
   const prixCond = (l, p) => (p === null ? null : +(Number(p) * Number(l.contenance)).toFixed(4));
   const ecart = (l, p, connu, quoi) => ecartPrix(prixCond(l, p), prixCond(l, connu), l.contenance, quoi);
   const ecartRecu = (l) => ecart(l, l.valeur_recue, l.prix_unitaire, "Commandé à");
@@ -896,20 +897,24 @@ async function dessinerCommande(id) {
       ${commandeAEnvoyer(c) ? bouton("envoyer", "principal") : ""}
       ${c.lignes.length ? `<a class="bouton" href="#achats?copie=${c.code}" title="Nouvelle commande avec les mêmes articles et quantités, à modifier avant de commander">Commander la même chose</a>` : ""}
       ${attendue ? `<a class="bouton${commandeAEnvoyer(c) ? "" : " principal"}" href="#receptionner/${c.code}">${recu ? "Réceptionner le reste" : "Réceptionner"}</a>` : ""}</div>
-    ${c.lignes.length ? `<table class="cd-lignes"><thead><tr><th>Article</th><th>Conditionnement</th><th class="num">Commandé</th>${prepa ? "" : `<th class="num">Reçu</th><th class="num">Reste</th>`}
-      <th class="num">Prix HT</th><th class="num">Montant HT</th>${prepa ? "<th></th>" : ""}</tr></thead><tbody>${c.lignes.map((l) => `<tr data-ligne="${l.id}">
-      <td><a href="#article/${l.article_id}">${codeHtml(l.code)} ${esc(l.designation)}</a>${l.stupefiant ? ` <span class="badge petit alerte">stup.</span>` : ""}${l.reference ? ` <span class="discret">réf. ${esc(l.reference)}</span>` : ""}</td>
+    ${c.lignes.length ? `<table class="cd-lignes"><thead><tr><th>Article</th><th>Désignation</th>${avecRef ? "<th>Réf. fournisseur</th>" : ""}<th>Conditionnement</th><th class="num">Commandé</th><th class="num">En unités</th>${prepa ? "" : `<th class="num">Reçu</th><th class="num">Reste</th>`}
+      <th class="num">Prix HT</th><th class="num">Montant HT</th>${actions ? "<th data-fixe></th>" : ""}</tr></thead><tbody>${c.lignes.map((l) => `<tr data-ligne="${l.id}">
+      <td><a href="#article/${l.article_id}">${codeHtml(l.code)}</a></td><td><a href="#article/${l.article_id}">${esc(l.designation)}</a>${l.stupefiant ? ` <span class="badge petit alerte">stup.</span>` : ""}</td>
+      ${avecRef ? `<td>${esc(l.reference || "")}</td>` : ""}
       <td>${prepa && (l.niveaux || []).some((n) => n.conditionnement_id !== l.conditionnement_id) ? choixNiveau(l, "cd-niveau", l.unite, l.designation) : pastilleConditionnement(l, l.unite)}</td>
-      <td class="num">${prepa ? `<span class="ac-saisie"><input type="text" inputmode="decimal" class="cd-qte" value="${nf.format(+(Number(l.quantite) / Number(l.contenance)).toFixed(2))}" aria-label="Quantité"><span class="par-forme">${esc(nomForme(l, 2, l.unite))}</span></span>` : unites(l, l.quantite)}${soit(l, l.quantite)}</td>
-      ${prepa ? "" : `<td class="num">${Number(l.recu) ? `${unites(l, l.recu)}${soit(l, l.recu)}` : ""}${Number(l.renvoye_sans)
+      <td class="num">${prepa ? `<span class="ac-saisie"><input type="text" inputmode="decimal" class="cd-qte" value="${nf.format(+(Number(l.quantite) / Number(l.contenance)).toFixed(2))}" aria-label="Quantité"><span class="par-forme">${esc(nomForme(l, 2, l.unite))}</span></span>` : unites(l, l.quantite)}</td><td class="num">${soit(l, l.quantite)}</td>
+      ${prepa ? "" : `<td class="num">${Number(l.recu) ? unites(l, l.recu) : ""}${Number(l.renvoye_sans)
           ? `<div class="ac-bas" title="Renvoyé au fournisseur sans attendre de remplacement (avoir) : la commande le compte comme reçu, mais il n'est plus en stock">dont avoir : ${esc(enUnites(l.renvoye_sans, l.unite))}</div>` : ""}</td>
-        <td class="num">${l.soldee && Number(l.recu) < Number(l.quantite) ? `<span class="badge petit gris">n'arrivera pas</span><br><button type="button" class="petit" data-solder="non">Attendre de nouveau</button>`
-          : Number(l.reste) ? `<b class="ac-bas">${unites(l, l.reste)}</b>${soit(l, l.reste)}${attendue ? `<button type="button" class="petit" data-solder="oui" title="Cet article n'arrivera pas">Ne plus attendre</button>` : ""}` : "✓"}</td>`}
+        <td class="num">${l.soldee && Number(l.recu) < Number(l.quantite) ? `<span class="badge petit gris">n'arrivera pas</span>`
+          : Number(l.reste) ? `<b class="ac-bas">${unites(l, l.reste)}</b>` : "✓"}</td>`}
       <td class="num">${prepa ? `<span class="ac-saisie"><input type="text" inputmode="decimal" class="cd-prix" value="${prixSaisie(prixCond(l, l.prix_unitaire), l.contenance)}" aria-label="Prix HT"><span class="par-forme">/ ${esc(nomForme(l, 1, l.unite))}</span></span><div>${ecart(l, l.prix_unitaire, l.tarif)}</div>`
         : `${prixParForme(l.prix_unitaire, l.contenance, l, l.unite)}${ecartRecu(l) ? `<br><span class="discret" title="Prix constaté à la réception">reçu à ${euros(l.valeur_recue * l.contenance)}</span> ${ecartRecu(l)}` : ""}`}</td>
       <td class="num">${euros(l.quantite * l.prix_unitaire)}</td>
-      ${prepa ? `<td><button type="button" class="discret icone" title="Retirer de la commande">✕</button></td>` : ""}</tr>`).join("")}</tbody></table>`
+      ${actions ? `<td class="cd-actions">${prepa ? `<button type="button" class="discret icone" title="Retirer de la commande">✕</button>`
+        : l.soldee && Number(l.recu) < Number(l.quantite) ? `<button type="button" class="petit" data-solder="non">Attendre de nouveau</button>`
+        : attendue && Number(l.reste) ? `<button type="button" class="petit" data-solder="oui" title="Cet article n'arrivera pas">Ne plus attendre</button>` : ""}</td>` : ""}</tr>`).join("")}</tbody></table>`
     : `<p class="vide">Commande vide.</p>`}<div id="cd-message"></div>`;
+  activerTableau($(".cd-lignes", zone));
   // Historique sous les sections de la fiche (01, 02), pour qu'elles restent près des articles.
   const histo = $("#historique-commande"), h = historiqueCommande(c);
   if (histo) { histo.innerHTML = h; histo.hidden = !h; } else zone.insertAdjacentHTML("beforeend", h);
@@ -945,7 +950,7 @@ async function dessinerCommande(id) {
     if (entree) {
       entree.addEventListener("input", () => {
         const l = c.lignes.find((x) => String(x.id) === tr.dataset.ligne), n = nombreSaisi(entree.value);
-        $(".soit", tr).textContent = n && Number(l.contenance) !== 1 ? `= ${enUnites(n * l.contenance, l.unite)}` : "";
+        $(".soit", tr).textContent = n ? enUnites(n * l.contenance, l.unite) : "";
         $(".par-forme", tr).textContent = nomForme(l, n || 2, l.unite);
       });
       entree.addEventListener("change", () => faire(async () => {

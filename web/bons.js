@@ -39,6 +39,7 @@ async function detailLigne(m) {
 
 /** « Détail » déplie une ligne ; celle qu'on cherchait est dépliée et surlignée d'office. */
 function lierLignesDocument(zone, lignes) {
+  activerTableau($(".lignes-document", zone));
   for (const b of $$("[data-detail]", zone)) {
     b.addEventListener("click", async () => {
       const tr = b.closest("tr"), suite = tr.nextElementSibling;
@@ -57,12 +58,16 @@ function lierLignesDocument(zone, lignes) {
 
 /** Tableau des lignes d'un document ; `prix(m)`, s'il est donné, remplit une colonne « Prix HT ». */
 function lignesDocument(lignes, titreLieu, lieu, valeur, prix = null) {
-  return `<table><thead><tr><th>Article</th><th>Lot</th><th>Péremption</th><th>${titreLieu}</th><th class="num">Quantité</th>${prix ? `<th class="num">Prix HT</th>` : ""}<th class="num">Montant HT</th><th></th></tr></thead><tbody>
+  // Une information par colonne ; celles qui ne servent à aucune ligne de ce document n'y sont pas.
+  const serie = lignes.some((m) => m.numero_serie), saisi = lignes.some((m) => m.saisi_en), renvoye = lignes.some((m) => Number(m.renvoye));
+  return `<table class="lignes-document"><thead><tr><th>Article</th><th>Désignation</th><th>Lot</th>${serie ? "<th>N° de série</th>" : ""}<th>Péremption</th><th>${titreLieu}</th><th class="num">Quantité</th>${
+    saisi ? "<th>Saisi en</th>" : ""}${renvoye ? `<th class="num">Renvoyé</th>` : ""}${prix ? `<th class="num">Prix HT</th>` : ""}<th class="num">Montant HT</th><th data-fixe></th></tr></thead><tbody>
     ${lignes.sort((a, b) => a.id - b.id).map((m) => {
-      const [code, lib] = decouper(m._l_article_id);
-      return `<tr><td><a href="#article/${m.article_id}">${codeHtml(code)} ${esc(lib)}</a>${m.hors_regle ? ` <span class="badge petit alerte">Hors règle</span>` : ""}</td>
-        <td>${esc(m.lot || "")}${m.numero_serie ? ` n° ${esc(m.numero_serie)}` : ""}</td><td class="${classePeremption(m.peremption)}">${dateFr(m.peremption)}</td>
-        <td>${avecCodes(lieu(m) || "")}</td><td class="num">${m.type === "inventaire_moins" ? "−" : ""}${esc(enUnites(m.quantite, m.unite_stock))}${m.saisi_en ? `<div class="discret">${esc(m.saisi_en)}</div>` : ""}${Number(m.renvoye) ? `<div class="ac-bas">renvoyé : ${nf.format(Number(m.renvoye))}</div>` : ""}</td>
+      const a = lireArticle(m._l_article_id), [code, lib] = a ? [a.code, a.lib] : decouper(m._l_article_id);
+      return `<tr><td><a href="#article/${m.article_id}">${codeHtml(code)}</a></td><td><a href="#article/${m.article_id}">${esc(lib)}</a>${m.hors_regle ? ` <span class="badge petit alerte">Hors règle</span>` : ""}</td>
+        <td>${esc(m.lot || "")}</td>${serie ? `<td>${esc(m.numero_serie || "")}</td>` : ""}<td class="${classePeremption(m.peremption)}" data-v="${m.peremption || ""}">${dateFr(m.peremption)}</td>
+        <td class="texte">${avecCodes(lieu(m) || "")}</td><td class="num">${m.type === "inventaire_moins" ? "−" : ""}${esc(enUnites(m.quantite, m.unite_stock))}</td>${
+        saisi ? `<td class="texte">${esc(m.saisi_en || "")}</td>` : ""}${renvoye ? `<td class="num ac-bas">${Number(m.renvoye) ? nf.format(Number(m.renvoye)) : ""}</td>` : ""}
         ${prix ? `<td class="num">${prix(m)}</td>` : ""}<td class="num">${valeur(m) === null ? "" : euros(m.quantite * valeur(m))}</td><td><button type="button" class="petit discret" data-detail="${m.id}">Détail</button></td></tr>`;
     }).join("")}</tbody></table>`;
 }

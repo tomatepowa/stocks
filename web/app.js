@@ -125,6 +125,7 @@ async function chargerCodes() {
   const [tous, referentiels] = await Promise.all([api("/api/e/compteur?limit=2000"), api("/api/e/referentiel?limit=500")]);
   const compteurs = tous.filter((c) => c.prefixe);
   etat.referentiels = new Map(referentiels.map((r) => [r.code, r]));
+  etat.abreges = new Map(referentiels.map((r) => [r.abrege || r.code, `${r.code} – ${r.libelle}`]));
   etat.prefixes_articles = compteurs.filter((c) => c.entite === "article")
     .sort((a, b) => b.prefixe.length - a.prefixe.length).map((c) => [c.prefixe, c.variante || ""]);
   etat.prefixes_entites = compteurs.slice().sort((a, b) => b.prefixe.length - a.prefixe.length).map((c) => [c.prefixe, c.entite]);
@@ -132,8 +133,21 @@ async function chargerCodes() {
   etat.codes_connus = new RegExp(`(?<![\\w-])(${[...new Set(formes), "^[A-Z][A-Z0-9-]*\\d(?= – )"].join("|")})(?![\\w-])(?: – )?`, "g");
 }
 
+/** Étiquette d'un article, « CODE – désignation · RÉF » : { code, lib, ref }. L'abrégé du référentiel s'affiche contre le
+ *  code, à une place fixe, plutôt qu'au bout d'une désignation de longueur variable. Null : pas un article. */
+function lireArticle(texte) {
+  const m = /^([A-Z][\w-]*\d) – (.+) · ([^·]+)$/.exec(texte || "");
+  if (!m || natureDuCode(m[1]) === null || !etat.abreges || !etat.abreges.has(m[3])) return null;
+  return { code: m[1], lib: m[2], ref: m[3] };
+}
+const abregeHtml = (ref) => `<span class="abrege-ref" title="${esc(`Référentiel ${etat.abreges.get(ref)}`)}">${esc(ref)}</span>`;
+
 /** Texte échappé, codes en étiquettes : « MED000005 – Tramadol @ ETB001 » montre ses deux codes. */
-const avecCodes = (texte) => (etat.codes_connus
+const avecCodes = (texte) => {
+  const a = lireArticle(texte);
+  return a ? `${codeHtml(a.code)}${abregeHtml(a.ref)} ${esc(a.lib)}` : codesTexte(texte);
+};
+const codesTexte = (texte) => (etat.codes_connus
   ? esc(texte).replace(etat.codes_connus, (tout, code) => codeHtml(code) + (tout === code ? "" : " ")) : esc(texte));
 
 /** Le même, chaque code menant à sa fiche quand on sait de quel fichier il est (CDE… → commande). */
@@ -669,7 +683,6 @@ function router(demandee = lireAdresse()) {
     return;
   }
   fermerPanneau();
-  tableauxAffiches.clear();
   const ancien = etat.hash;
   poserAdresse(demandee);
   document.title = parametre("nom_installation", "Stocks pharmacie et économat");
@@ -758,6 +771,7 @@ async function pageListe() {
     <div class="barre-filtres">
       <span class="suite" id="rapides-liste"></span><span class="suite" id="puces-filtres"></span>
       ${criteresFiltre(e, m).length ? `<button type="button" class="ajouter-filtre" id="ajouter-filtre" aria-expanded="false">＋ Ajouter un filtre</button>` : ""}
+      <span class="espace"></span><span class="ancre-colonnes">${boutonColonnes()}</span>
       <div class="menu-filtres" id="menu-filtres" hidden></div>
     </div>
     <div id="liste"></div>`;
@@ -769,8 +783,15 @@ async function pageListe() {
     });
   }
 
-  const surFiltres = () => { dessinerBarreFiltres(); chargerListe(); };
-  activerRecherche($("#recherche"), e, m, { surTexte: chargerListe, surFiltres });
+  let grille = null;
+  const recharger = () => grille && grille.recharger();
+  const surFiltres = () => {
+    dessinerBarreFiltres();
+    for (const b of $$("[data-circuit]")) b.classList.toggle("actif", (m.filtres[colOnglets(e)] || "") === b.dataset.circuit);
+    recharger();
+  };
+  activerRecherche($("#recherche"), e, m, { surTexte: recharger, surFiltres });
+  $(".bouton-colonnes").addEventListener("click", (ev) => ouvrirColonnes(ev.currentTarget, e, grille));
   const menu = activerMenuFiltres($("#ajouter-filtre"), $("#menu-filtres"), e, m, surFiltres);
   $("#rapides-liste").addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-rapide]");
@@ -784,114 +805,22 @@ async function pageListe() {
     if (col) { if (col[0] === "_") pageListe(); else surFiltres(); }
   });
   if ($("#nouveau")) $("#nouveau").addEventListener("click", () => {
-    const f = Object.fromEntries(Object.entries(m.filtres).filter(([k]) => !/^[_%^!~]/.test(k)));
+    const f = Object.fromEntries(Object.entries(m.filtres).filter(([k]) => /^\w+$/.test(k) && k[0] !== "_"));
     const p = new URLSearchParams(f).toString();
     location.hash = `#${e.nom}/nouveau${p ? "?" + p : ""}`;
   });
   $("#recherche").focus();
   await dessinerBarreFiltres();
-  await chargerListe();
-}
-
-/** Lignes chargées par page : la suite vient en descendant (ou par le bouton du bas). */
-const PAGE_LISTE = 200;
-
-async function chargerListe() {
-  const e = etat.courant, m = memo(e);
-  noterListe(e.nom);
-  const p = parametresListe(m.filtres);
-  if (m.q.trim()) p.set("q", m.q.trim());
-  if (m.tri) p.set("tri", (m.tri.sens < 0 ? "-" : "") + m.tri.col);
-  p.set("limit", PAGE_LISTE);
-  const jeton = (etat.jetonListe = {});
-  let lignes, total;
-  try { ({ lignes, total } = await apiListe(`/api/e/${e.nom}?${p}`)); }
-  catch (err) { $("#liste").innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; return; }
-  if (etat.jetonListe !== jeton) return;  // une autre recherche est partie entre-temps
-  const filtre = !!m.q.trim() || Object.keys(m.filtres).length > 0;
-  let charges = lignes.length;
-  const compter = () => {
-    $("#compte").textContent = `${nf.format(total)} fiche${total > 1 ? "s" : ""}${total > charges ? ` · ${nf.format(charges)} affichées` : ""}`;
-  };
-  compter();
-  $("#liste").innerHTML = lignes.length
-    ? await tableau(e, lignes, null, m.tri, true) + `<div class="liste-suite"><button type="button" hidden></button></div>`
-    : `<p class="vide">Aucune fiche${filtre ? " pour ces critères" : ""}.</p>`;
-  lierLignes($("#liste"), e.nom);
-  $("#liste thead")?.addEventListener("click", (ev) => {
-    const th = ev.target.closest("th[data-col]");
-    if (!th) return;
-    m.tri = m.tri && m.tri.col === th.dataset.col ? { col: th.dataset.col, sens: -m.tri.sens } : { col: th.dataset.col, sens: 1 };
-    chargerListe();
+  if (etat.courant !== e || !$("#liste")) return;
+  grille = await creerGrille($("#liste"), e, m, {
+    principal: true, surFiltres,
+    avantLecture: () => noterListe(e.nom),
+    surCompte: (total, montrees) => {
+      if ($("#compte")) $("#compte").textContent = `${nf.format(total)} fiche${total > 1 ? "s" : ""}${total > montrees ? ` · ${nf.format(montrees)} affichées` : ""}`;
+    },
   });
-  // Pages suivantes : quand le bas de la liste approche, ou au clic sur le bouton.
-  const bouton = $("#liste .liste-suite button");
-  if (!bouton) return;
-  let enCours = false;
-  const montrerBouton = () => {
-    const reste = total - charges;
-    bouton.hidden = reste <= 0;
-    bouton.textContent = `Afficher ${nf.format(Math.min(reste, PAGE_LISTE))} de plus (${nf.format(reste)} restantes)`;
-  };
-  const affiche = tableauxAffiches.get($("#liste .tableau").dataset.tableau);
-  const suite = async () => {
-    if (enCours || charges >= total || etat.jetonListe !== jeton) return;
-    enCours = true;
-    p.set("offset", charges);
-    try {
-      const r = await apiListe(`/api/e/${e.nom}?${p}`);
-      if (etat.jetonListe !== jeton) return;
-      const t = document.createElement("template");
-      // Mêmes colonnes que les lignes déjà là : réparties d'après elles, pas d'après la suite.
-      t.innerHTML = await tableau(e, r.lignes, null, m.tri, true, affiche.lignes);
-      affiche.lignes = [...affiche.lignes, ...r.lignes];
-      const nouvelles = $$("tbody tr", t.content);
-      $("#liste tbody").append(...nouvelles);
-      for (const tr of nouvelles) tr.addEventListener("click", () => { location.hash = `#${e.nom}/${tr.dataset.id}`; });
-      charges += r.lignes.length;
-      if (!r.lignes.length) charges = total;
-      compter();
-      montrerBouton();
-    } catch (err) {
-      bouton.textContent = err.message;
-    } finally { enCours = false; }
-  };
-  montrerBouton();
-  bouton.addEventListener("click", suite);
-  const guet = new IntersectionObserver((v) => { if (v.some((x) => x.isIntersecting)) suite(); }, { rootMargin: "600px" });
-  guet.observe(bouton.parentElement);
 }
 
-/** Tableau des colonnes « liste » d'une entité ; `sauf` : colonne à taire (rattachement connu) ;
- *  `tri` : { col, sens } ; `principal` : liste de page (en-tête fixe, colonnes triables). */
-/** Colonnes qui se cumulent dans la cellule d'une autre (petite ligne grise dessous), pour que les
- *  listes tiennent dans un petit écran. Les cases à cocher deviennent des pastilles dans la cellule
- *  principale de la ligne. */
-const FUSIONS = {
-  bon: { type: ["fournisseur_id"], magasin_id: ["etablissement_id"], uf_id: ["magasin_destination_id"] },
-  reception: { fournisseur_id: ["document"], magasin_id: ["etablissement_id"], le: ["montant"] },
-  mouvement: { numero: ["le"], type: ["etablissement_id"], article_id: ["lot"], quantite: ["saisi_en"], magasin_source_id: ["proprietaire_id"], magasin_destination_id: ["proprietaire_destination_id"] },
-  stock: { magasin_id: ["emplacement_id"], etablissement_id: ["proprietaire_id"], lot: ["numero_serie", "peremption"] },
-  magasin: { libelle: ["speciaux"], etablissement_id: ["pui_id"], role: ["uf_id"], approvisionnement: ["magasin_source_id"] },
-  article: { referentiel_id: ["famille_id"], designation: ["dci", "references"], nature: ["liste"] },
-  reference: { designation: ["laboratoire", "reference_fabricant"], cip13: ["ucd13"] },
-  article_fournisseur: { fournisseur_id: ["reference_fournisseur", "etablissement_id"] },
-  article_magasin: { magasin_id: ["etablissement_id", "emplacement_principal_id"] },
-  commande_ligne: { commande_id: ["commande_statut", "livraison_prevue"], reference_id: ["conditionnement_id"] },
-  commande: { fournisseur_id: ["montant"], magasin_id: ["etablissement_id"], validee_le: ["livraison_prevue"] },
-  etablissement: { raison_sociale: ["commune"], entite_juridique_id: ["finess_geographique"] },
-  pui: { libelle: ["pharmacien_gerant"], controle_stupefiants: ["cadre"] },
-  emplacement: { magasin_id: ["etablissement_id"] },
-  risque_service: { service_id: ["etablissement_id"] },
-  dotation: { uf_id: ["etablissement_id"] },
-  uf: { libelle: ["centre_cout"] },
-  entite_juridique: { raison_sociale: ["code_societe_compta"], finess_ej: ["siren"] },
-  lot: { lot: ["gtin"] },
-  valorisation: { pump: ["maj_le"] },
-};
-const CELLULE_TITRE = ["designation", "libelle", "raison_sociale", "type", "lot"];
-
-/** Contenu d'une cellule : un lien sur deux lignes (code, puis libellé), le reste en texte. */
 /** Prix fournisseur avec son unité de stock : « 0,25 € HT / compresse » (le prix du conditionnement,
  *  « 15,00 € HT / carton de 6 boîtes de 10 », est déjà rédigé par la base). */
 function prixUnite(c, l) {
@@ -902,107 +831,6 @@ function prixUnite(c, l) {
 
 /** Colonnes comptées en unités de stock : l'unité est écrite à côté du nombre. */
 const EN_UNITES = ["quantite", "recu", "reste"];
-
-function celluleHtml(c, l) {
-  const pu = prixUnite(c, l);
-  if (pu) return esc(pu);
-  if (EN_UNITES.includes(c.col) && l.unite_stock && l[c.col] !== null) return esc(enUnites(l[c.col], l.unite_stock));
-  if (c.col === "statut" && "validee_le" in l) return avancementCommande(l);
-  if (c.col === "suivi" && "recu" in l) return suiviLigneCommande(l);
-  const v = afficher(c, l[c.col], l[`_l_${c.col}`]);
-  if (c.col === "code") return codeHtml(v, l.nature);
-  if ((c.col === "nature" || c.col === "nature_principale") && l[c.col]) return typeProduitHtml(l[c.col]);
-  return c.genre === "ref" && v ? `<span class="cell-ref" title="${esc(v)}">${avecCodes(v)}</span>` : avecCodes(v);
-}
-
-/** Où en est une ligne de commande : à livrer (tout ou le reste), reçue, ou le reste n'arrivera pas. */
-function suiviLigneCommande(l) {
-  const u = (q) => esc(enUnites(q, l.unite_stock)), recu = Number(l.recu), qte = Number(l.quantite);
-  const detail = (t) => `<span class="cell-sous">${t}</span>`;
-  switch (l.suivi) {
-    case "attendue": return recu > 0
-      ? `<b class="ac-bas">Reste ${u(l.reste)}</b>${detail(`reçu ${u(recu)} sur ${u(qte)}`)}`
-      : `<b class="ac-bas">À livrer : ${u(qte)}</b>${detail("rien de reçu")}`;
-    case "recue": return `<span class="suivi-ok">✓ Reçue</span>${detail(u(recu))}`;
-    case "soldee": return `<span class="badge petit gris">N'arrivera pas</span>${detail(`manque ${u(Math.max(qte - recu, 0))}`)}${detail(`reçu ${u(recu)} sur ${u(qte)}`)}`;
-    case "preparation": return `<span class="discret">En préparation</span>${detail(u(qte))}`;
-    case "annulee": return `<span class="discret">Annulée</span>`;
-    default: return esc(l.suivi || "");
-  }
-}
-
-async function tableau(e, lignes, sauf, tri = null, principal = false, repere = lignes) {
-  const visibles = e.champs.filter((c) => c.liste && c.col !== sauf);
-  // Cases à cocher : pastilles (et « Inactif » se lit déjà sur la ligne grisée).
-  const cases = visibles.filter((c) => c.genre === "booleen");
-  const fusions = FUSIONS[e.nom] || {};
-  const dessous = new Map();
-  for (const [col, autres] of Object.entries(fusions)) {
-    if (!visibles.some((c) => c.col === col)) continue;
-    dessous.set(col, autres.map((a) => visibles.find((c) => c.col === a)).filter(Boolean));
-  }
-  const absorbees = new Set([...dessous.values()].flat().map((c) => c.col));
-  let cols = visibles.filter((c) => c.genre !== "booleen" && !absorbees.has(c.col));
-  const titre = (cols.find((c) => CELLULE_TITRE.includes(c.col)) || cols[0] || {}).col;
-  // Le code, puis le nom : toujours les premières colonnes d'un fichier qui a des codes.
-  const place = (c) => (c.col === "code" ? 0 : c.col === titre ? 1 : 2);
-  if (cols.some((c) => c.col === "code")) cols.sort((a, b) => place(a) - place(b));
-  // Écran large : les informations cumulées redeviennent des colonnes (ecran.js).
-  const repartition = repartirColonnes(cols, dessous, repere, titre, principal);
-  cols = repartition.cols;
-  // Étiquette d'un lien : calculée par le serveur (_l_<col>).
-  const lien = (l, c) => l[`_l_${c.col}`];
-  // Liste de page : déjà triée par le serveur (elle arrive par pages).
-  if (tri && !principal) {
-    const c = e.champs.find((x) => x.col === tri.col);
-    const cle = (l) => {
-      const v = l[tri.col];
-      if (v === null || v === undefined || v === "") return null;
-      if (c.genre === "decimal" || c.genre === "entier") return Number(v);
-      return afficher(c, v, lien(l, c));
-    };
-    lignes = [...lignes].sort((a, b) => {
-      const x = cle(a), y = cle(b);
-      if (x === null) return 1;
-      if (y === null) return -1;
-      return (typeof x === "number" ? x - y : String(x).localeCompare(String(y), "fr", { numeric: true })) * tri.sens;
-    });
-  }
-  const entete = cols.map((c) => {
-    const fleche = tri && tri.col === c.col ? (tri.sens > 0 ? " ▲" : " ▼") : "";
-    const sous = (repartition.dessous.get(c.col) || []).map((x) => x.libelle).join(" · ");
-    const classes = [principal && "triable", ["decimal", "entier"].includes(c.genre) && "num"].filter(Boolean).join(" ");
-    return `<th${principal ? ` data-col="${c.col}"` : ""}${classes ? ` class="${classes}"` : ""}>${esc(c.libelle)}${fleche}${sous ? `<span class="th-sous">${esc(sous)}</span>` : ""}</th>`;
-  }).join("");
-  const numero = String(++numeroTableau);
-  tableauxAffiches.set(numero, { e, lignes, sauf, tri, principal, signature: repartition.signature });
-  let html = `<div class="tableau${principal ? " principal" : ""}${repartition.large ? " large" : ""}" data-tableau="${numero}"><table><thead><tr>${entete}</tr></thead><tbody>`;
-  for (const l of lignes) {
-    html += `<tr data-id="${l.id}" class="${l.actif === false ? "inactif" : ""}">`;
-    for (const c of cols) {
-      const classe = c.genre === "decimal" || c.genre === "entier" ? "num" : c.col === "code" ? "code"
-        : ["date", "horodatage", "choix"].includes(c.genre) ? "court" : "";
-      let contenu = celluleHtml(c, l);
-      const plus = (repartition.dessous.get(c.col) || []).map((x) => {
-        // « Aucun » ne dit rien de plus en petit sous une cellule : la ligne reste sur une seule hauteur.
-        const v = x.genre === "choix" && /^aucune?$/.test(l[x.col]) ? "" : afficher(x, l[x.col], lien(l, x));
-        const per = x.col === "peremption" ? ` ${classePeremption(l.peremption)}` : "";
-        return v ? `<span class="cell-sous${per}" title="${esc(x.libelle)}">${avecCodes(v)}</span>` : "";
-      }).join("");
-      if (e.nom === "valorisation" && c.col === "pump") contenu += ` ${minigraphe({ pump: { article_id: l.article_id, etablissement_id: l.etablissement_id } }, `PUMP · ${decouper(l._l_article_id)[1]} · ${decouper(l._l_etablissement_id)[1]}`, "€/unité")}`;
-      if (e.nom === "stock" && c.col === "quantite") contenu += ` ${minigraphe({ article_id: l.article_id, magasin_id: l.magasin_id }, `${decouper(l._l_article_id)[1]} · ${decouper(l._l_magasin_id)[1]}, tous lots`)}`;
-      if (c.col === titre) {
-        if (e.nom === "article") contenu += statutHtml(l);
-        contenu += cases.filter((x) => x.col === "actif" ? l.actif === false : l[x.col] === true)
-          .map((x) => ` <span class="badge petit${x.col === "actif" || e.nom === "statut_article" ? "" : " alerte"}">${esc(x.col === "actif" ? "Inactif" : x.badge || x.libelle)}</span>`).join("");
-      }
-      const per = c.col === "peremption" ? ` ${classePeremption(l.peremption)}` : "";
-      html += `<td class="${c.col === titre || plus ? classe.replace("court", "") : classe}${per}">${contenu}${plus}</td>`;
-    }
-    html += `</tr>`;
-  }
-  return html + `</tbody></table></div>`;
-}
 
 function lierLignes(conteneur, nom) {
   for (const tr of $$("tbody tr", conteneur)) tr.addEventListener("click", () => { location.hash = `#${nom}/${tr.dataset.id}`; });
@@ -1067,11 +895,11 @@ async function dessinerNavigation() {
     if (etat.nav.cle !== cle) return;  // une autre recherche est partie entre-temps
     Object.assign(etat.nav, { lignes: r.lignes, total: r.total });
     $(".nav-liste", nav).innerHTML = r.lignes.map((l) => {
-      const [code, lib] = decouper(l._etiquette);
+      const [code, lib] = decouper(l._etiquette), a = lireArticle(l._etiquette);
       // Fiche nommée par ses seuls codes (prix fournisseur : « DMI000007 / FRN00037 ») : la désignation de l'article dessous.
       const article = !code && l._l_article_id ? decouper(l._l_article_id)[1].replace(/ · [^·]*$/, "") : "";
       return `<a class="nav-item${l.actif === false ? " inactif" : ""}" href="#${e.nom}/${l.id}" data-id="${l.id}">
-        ${codeHtml(code, l.nature)}<span class="nav-lib" title="${esc(lib)}">${avecCodes(lib)}</span>${article ? `<span class="nav-lib nav-sous" title="${esc(article)}">${esc(article)}</span>` : ""}</a>`;
+        ${codeHtml(code, l.nature)}${a ? abregeHtml(a.ref) : ""}<span class="nav-lib" title="${esc(lib)}">${avecCodes(a ? a.lib : lib)}</span>${article ? `<span class="nav-lib nav-sous" title="${esc(article)}">${esc(article)}</span>` : ""}</a>`;
     }).join("") || `<p class="vide" style="padding: 8px">Aucune fiche${m.q.trim() || Object.keys(m.filtres).length ? " pour ces critères" : ""}.</p>`;
     const pied = $(".nav-pied", nav);
     pied.hidden = r.total <= r.lignes.length;
@@ -1082,9 +910,9 @@ async function dessinerNavigation() {
   const ancienne = $(".nav-item.hors-liste", nav);
   if (ancienne) ancienne.outerHTML = "";
   if (courant && !$(`.nav-item[data-id="${courant}"]`, nav)) {
-    const [code, lib] = decouper(etat.fiche._etiquette);
+    const [code, lib] = decouper(etat.fiche._etiquette), a = lireArticle(etat.fiche._etiquette);
     $(".nav-liste", nav).insertAdjacentHTML("afterbegin", `<a class="nav-item hors-liste" href="#${e.nom}/${courant}" data-id="${courant}"
-      title="Fiche ouverte, hors de la liste chargée">${codeHtml(code)}<span class="nav-lib">${avecCodes(lib)}</span></a>`);
+      title="Fiche ouverte, hors de la liste chargée">${codeHtml(code)}${a ? abregeHtml(a.ref) : ""}<span class="nav-lib">${avecCodes(a ? a.lib : lib)}</span></a>`);
   }
   for (const a of $$(".nav-item", nav)) {
     const actif = a.dataset.id === courant;
@@ -1275,7 +1103,8 @@ async function pageFiche(id, valeursInitiales = {}) {
     if (etat.hash !== adresse) return;  // une autre page a été demandée entre-temps
     // L'adresse montre le code de la fiche plutôt que son identifiant interne.
     if (ligne._adresse && !/^\d+$/.test(ligne._adresse)) poserAdresse(`#${e.nom}/${encodeURIComponent(ligne._adresse)}`);
-    document.title = ligne._etiquette;
+    // Le navigateur garde les titres dans son historique : jamais l'identité d'un patient.
+    document.title = ["patient", "sejour"].includes(e.nom) ? `${e.libelle} ${ligne.numero || ligne.ipp || ""}`.trim() : ligne._etiquette;
     noterRecent(e, ligne);
   }
   etat.fiche = ligne;
@@ -1284,7 +1113,8 @@ async function pageFiche(id, valeursInitiales = {}) {
   dessinerNavigation();
 
   const themes = await themesHtml(e, ligne, valeursInitiales, nouveau);
-  const [code, titre] = nouveau ? ["", `Nouvel élément : ${e.libelle.toLowerCase()}`] : decouper(ligne._etiquette);
+  const ficheArticle = !nouveau && e.nom === "article" ? lireArticle(ligne._etiquette) : null;
+  const [code, titre] = ficheArticle ? [ficheArticle.code, ficheArticle.lib] : nouveau ? ["", `Nouvel élément : ${e.libelle.toLowerCase()}`] : decouper(ligne._etiquette);
   // Fiche d'un article, même vu d'un site ou d'un magasin : commander, réceptionner, délivrer d'un clic.
   const article = nouveau || !MOUVEMENT_RAPIDE.includes(e.nom) || e.nom === "magasin" ? null
     : e.nom === "article" ? ligne : await api(`/api/e/article/${ligne.article_id}`);
@@ -1310,7 +1140,7 @@ async function pageFiche(id, valeursInitiales = {}) {
         <div class="titre">${pastille(e)}
           <div class="titre-texte">
             <div class="fil" id="fil"><a href="#${e.nom}">${esc(e.pluriel)}</a></div>
-            <div class="titre-ligne"><h1>${code ? titreCodeHtml(code, ligne && ligne.nature) : ""}<span id="titre-texte">${avecCodes(titre)}</span></h1>
+            <div class="titre-ligne"><h1>${code ? titreCodeHtml(code, ligne && ligne.nature) : ""}${ficheArticle ? `<a class="titre-ref" href="#referentiel/${ligne.referentiel_id}">${abregeHtml(ficheArticle.ref)}</a>` : ""}<span id="titre-texte">${avecCodes(titre)}</span></h1>
               <div class="badges" id="badges"></div><div class="puces" id="puces"></div></div>
             <div class="sous-titre-fiche" id="sous-titre" hidden></div></div></div>
         <div class="actions-tete">
@@ -1841,7 +1671,7 @@ async function dessinerRattachement() {
   for (const c of e.champs) {
     // Lien vers le même fichier (ex. : magasin d'approvisionnement) : toujours montré.
     if (c.genre !== "ref" || c.col === premier || valeurs[c.col] === undefined || (vus.has(c.extra) && c.extra !== e.nom)) continue;
-    if (e.nom === "article" && c.extra === "conditionnement") continue;  // dans les cartes et la section Logistique
+    if (e.nom === "article" && ["conditionnement", "referentiel"].includes(c.extra)) continue;  // dans les cartes ; contre le code
     const lib = await etiquette(c.extra, valeurs[c.col]);
     puces += `<a class="puce" href="#${c.extra}/${valeurs[c.col]}"><span>${esc(c.libelle)}</span> ${avecCodes(lib)}</a>`;
   }
@@ -2458,8 +2288,8 @@ async function pageAdminPui() {
   const magasins = await api(`/api/e/magasin?pui_id=${pui.id}&limit=2000`);
   const ici = new Set(magasins.map((m) => m.id));
   const coffres = (await api("/api/e/emplacement?limit=5000")).filter((x) => ici.has(x.magasin_id) && typeEmplacement(x.type)?.securise_stupefiants);
-  const hors = (await api("/api/e/mouvement?hors_regle=true&limit=1000"))
-    .filter((m) => ici.has(m.magasin_source_id) || ici.has(m.magasin_destination_id));
+  const horsRegle = { hors_regle: "true", _pui: String(pui.id) };
+  const { total: hors } = await apiListe(`/api/e/mouvement?${new URLSearchParams({ ...horsRegle, limit: "0" })}`);
   const champ = (col) => etat.entites.pui.champs.find((c) => c.col === col);
   $("#page").innerHTML = `
     <div class="tete-liste"><h1>Administration de la PUI</h1>
@@ -2487,9 +2317,9 @@ async function pageAdminPui() {
       ${coffres.map((x) => `<tr class="${x.actif === false ? "inactif" : ""}"><td>${avecCodes(x._l_etablissement_id)}</td><td><a href="#magasin/${x.magasin_id}">${avecCodes(x._l_magasin_id)}</a></td>
         <td><a href="#emplacement/${x.id}">${avecCodes(`${x.code}${x.libelle ? ` – ${x.libelle}` : ""}`)}</a></td></tr>`).join("")}
     </tbody></table></div>` : `<p class="vide">Aucun coffre : les stupéfiants ne peuvent entrer dans aucun magasin de cette PUI.</p>`}
-    <h2 class="sous-titre-page">Mouvements hors règle à régulariser <span class="compte">${hors.length}</span></h2>
-    <div id="admin-hors">${hors.length ? await tableau(etat.entites.mouvement, hors, null) : `<p class="vide">Aucun écart.</p>`}</div>`;
-  lierLignes($("#admin-hors"), "mouvement");
+    <h2 class="sous-titre-page">Mouvements hors règle à régulariser <span class="compte">${hors}</span></h2>
+    <div id="admin-hors">${hors ? "" : `<p class="vide">Aucun écart.</p>`}</div>`;
+  if (hors) creerGrille($("#admin-hors"), etat.entites.mouvement, { filtres: {}, q: "", tri: null }, { base: horsRegle });
   $("#admin-pui").addEventListener("change", (ev) => { noterReglages("admin_pui", { pui: ev.target.value }, { pui: "" }); pageAdminPui(); });
   const enregistrer = async (corps, ok) => {
     try {
@@ -2692,18 +2522,19 @@ async function dessinerRappel() {
         <td class="${classePeremption(l.peremption)}">${l.peremption ? date(l.peremption) : ""}</td><td class="num">${nf.format(Number(l.en_stock))} ${esc(l.unite)}</td><td class="num">${nf.format(Number(l.delivre))}</td></tr>`).join("")}
     </tbody></table></div>
     <h2 class="sous-titre-page">Encore en stock</h2>
-    ${d.stock.length ? `<div class="tableau"><table><thead><tr><th>Établissement</th><th>Magasin</th><th>Emplacement</th><th>Propriétaire</th><th>Article</th><th>Lot</th><th>N° de série</th><th class="num">Quantité</th><th class="sans-impression"></th></tr></thead><tbody>
+    ${d.stock.length ? `<div class="tableau"><table><thead><tr><th>Établissement</th><th>Magasin</th><th>Emplacement</th><th>Propriétaire</th><th>Article</th><th>Lot</th><th>N° de série</th><th class="num">Quantité</th><th class="sans-impression" data-fixe></th></tr></thead><tbody>
       ${d.stock.map((s) => `<tr><td>${avecCodes(s.etablissement)}</td><td><a href="#magasin/${s.magasin_id}">${avecCodes(s.magasin)}</a></td><td>${avecCodes(s.emplacement || "")}</td>
         <td>${avecCodes(s.proprietaire)}</td><td>${avecCodes(s.article)}</td><td>${esc(s.lot)}</td><td>${esc(s.numero_serie || "")}</td><td class="num">${nf.format(Number(s.quantite))}</td>
         <td class="sans-impression"><a class="petit" href="#preparer?type=destruction&article=${s.article_id}&depuis=${s.magasin_id}">Détruire</a> <a class="petit" href="#preparer?type=retour_fournisseur&article=${s.article_id}&depuis=${s.magasin_id}">Renvoyer</a></td></tr>`).join("")}
     </tbody></table></div>` : `<p class="vide">Plus aucune unité en stock.</p>`}
     <h2 class="sous-titre-page">Mouvements du lot</h2>
     <div class="tableau"><table><thead><tr><th>Date</th><th>Mouvement</th><th>Article</th><th class="num">Quantité</th><th>Origine</th><th>Destination</th><th>Séjour ou IPP</th><th>Prescripteur</th></tr></thead><tbody>
-      ${d.mouvements.map((m) => `<tr class="${m.type === "sortie" ? "a-retrouver" : ""}"><td>${esc(new Date(m.le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }))}</td>
+      ${d.mouvements.map((m) => `<tr class="${m.type === "sortie" ? "a-retrouver" : ""}"><td data-v="${m.le}">${esc(new Date(m.le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }))}</td>
         <td><a href="#mouvement/${m.id}">${esc(type(m.type))}</a>${m.cession ? ` <span class="badge">Cession</span>` : ""}</td><td>${avecCodes(m.article)}</td>
         <td class="num">${nf.format(Number(m.quantite))}</td><td>${avecCodes(m.origine || m.fournisseur || "")}</td><td>${avecCodes(m.destination || m.uf || "")}</td>
         <td>${esc(m.sejour || "")}</td><td>${esc(m.prescripteur || "")}</td></tr>`).join("")}
     </tbody></table></div>`;
+  $$(".tableau table", zone).forEach(activerTableau);
 }
 
 // ------------------------------------------------------------------ Cessions entre établissements
@@ -2758,11 +2589,12 @@ async function dessinerCessions() {
     </tbody></table></div>
     <h2 class="sous-titre-page">Détail</h2>
     <div class="tableau"><table><thead><tr><th>Date</th><th>Mouvement</th><th>Article</th><th>Lot</th><th class="num">Quantité</th><th class="num">PUMP</th><th class="num">Montant</th><th>Cédant</th><th>Cessionnaire</th><th>Vers</th></tr></thead><tbody>
-      ${d.lignes.map((l) => `<tr><td>${esc(new Date(l.le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }))}</td>
+      ${d.lignes.map((l) => `<tr><td data-v="${l.le}">${esc(new Date(l.le).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }))}</td>
         <td><a href="#mouvement/${l.id}">${esc(type(l.type))}</a></td><td>${avecCodes(l.article)}</td><td>${esc(l.lot || "")}</td>
         <td class="num">${nf.format(Number(l.quantite))}</td><td class="num">${nf.format(Number(l.valeur_unitaire || 0))}</td><td class="num">${eur(l.montant)}</td>
         <td>${avecCodes(l.cedant)}</td><td>${avecCodes(l.cessionnaire)}</td><td>${avecCodes(l.destination || "")}</td></tr>`).join("")}
     </tbody></table></div>`;
+  $$(".tableau table", zone).forEach(activerTableau);
 }
 
 async function exporterCessions() {
@@ -2882,7 +2714,7 @@ async function chargerLies(ligne) {
     }
   }
   const resultats = await Promise.all(liens.map(({ autre, col }) =>
-    apiListe(`/api/e/${autre.nom}?${col}=${ligne.id}&limit=50`).catch(() => ({ lignes: [], total: 0 }))));
+    apiListe(`/api/e/${autre.nom}?${new URLSearchParams({ [col]: ligne.id, limit: PAGE_LIEE, _cols: colonnesDemandees(colonnesDe(autre, col)) })}`).catch(() => ({ lignes: [], total: 0 }))));
   if (etat.fiche !== ligne) return;
   etat.blocs = liens.map(({ autre, col }, i) => {
     // Plusieurs liens vers cette fiche, ou lien vers le même fichier : on précise lequel.
@@ -2910,14 +2742,13 @@ async function chargerLies(ligne) {
       <h2>Structure</h2><span class="compte">pôles, services, UF et magasins</span></header><div class="lie-corps" id="lie-structure"><p class="vide">…</p></div></section>`;
   }
   for (const b of e.nom === "article" ? [] : pleins) {
-    const plus = b.total > b.lignes.length;
     html += `<section class="lie" id="${idSection(b)}" data-sommaire="${esc(b.titre)}" data-nombre="${b.total}" data-teinte="${teinte(b.autre)}" style="--teinte: ${teinte(b.autre)}">
       <header class="lie-tete">${pastille(b.autre, "petite")}<h2>${esc(b.titre)}</h2><span class="lie-nombre">${nf.format(b.total)}</span>
         <span class="espace"></span>
-        ${b.lignes.length > LIGNES_VISIBLES ? `<button type="button" class="petit discret deplier">Afficher ${plus ? "les " + b.lignes.length + " premières" : "les " + b.lignes.length}</button>` : ""}
-        ${plus ? `<a class="bouton petit voir-tout" href="#${b.autre.nom}" data-cle="${b.cle}">Ouvrir les ${nf.format(b.total)} dans la liste</a>` : ""}
+        <span class="ancre-colonnes">${boutonColonnes("petit discret")}</span>
+        ${b.total > LIGNES_VISIBLES ? `<a class="bouton petit voir-tout" href="#${b.autre.nom}" data-cle="${b.cle}" title="Avec le tri et les filtres posés ici">Ouvrir la liste</a>` : ""}
         ${b.autre.mode === "lecture" || b.autre.nom === "mouvement" || calcule(b) || (e.nom === "article" && b.autre.nom === "commande_ligne") ? "" : `<a class="bouton petit ajout-lie" href="#${b.autre.nom}/nouveau?${b.col}=${ligne.id}" title="S'ouvre par-dessus (Ctrl+clic : nouvel onglet)">＋ Ajouter</a>`}</header>
-      <div class="lie-corps" data-cle="${b.cle}">${await tableau(b.autre, b.lignes.slice(0, LIGNES_VISIBLES), b.col)}</div></section>`;
+      <div class="lie-corps" data-cle="${b.cle}"></div></section>`;
   }
   if (e.nom === "article") {
     html += resteArticleHtml(etat.blocs.filter((b) => !regroupe(b)), ligne);
@@ -2947,20 +2778,16 @@ async function chargerLies(ligne) {
     if (!h.hidden) h.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
-  const filtrer = (b) => { etat.memo[b.autre.nom] = { filtres: { [b.col]: String(ligne.id) }, q: "", tri: null }; };
+  // La liste ouverte depuis ici, et la liste latérale d'une fiche ouverte depuis ici, reprennent le filtre et le tri.
+  const filtrer = (b) => { etat.memo[b.autre.nom] = { filtres: { [b.col]: String(ligne.id), ...(b.memo ? b.memo.filtres : {}) }, q: "", tri: b.memo ? b.memo.tri : null }; };
   for (const corps of $$(".lie-corps[data-cle]", zone)) {
     const b = etat.blocs.find((x) => x.cle === corps.dataset.cle);
-    lierLignes(corps, b.autre.nom);
-    // La liste latérale de la fiche ouverte depuis ici reprend ce filtre.
-    corps.addEventListener("click", () => filtrer(b), { capture: true });
-    const deplier = $(".deplier", corps.closest("section"));
-    if (deplier) {
-      deplier.addEventListener("click", async () => {
-        corps.innerHTML = await tableau(b.autre, b.lignes, b.col);
-        lierLignes(corps, b.autre.nom);
-        deplier.remove();
-      });
-    }
+    b.memo = { filtres: {}, q: "", tri: null };
+    const section = corps.closest("section"), nombre = $(".lie-nombre", section);
+    creerGrille(corps, b.autre, b.memo, {
+      sauf: b.col, base: { [b.col]: String(ligne.id) }, visibles: LIGNES_VISIBLES, depart: { lignes: b.lignes, total: b.total }, surOuverture: () => filtrer(b),
+      surCompte: (total) => { nombre.textContent = total === b.total ? nf.format(total) : `${nf.format(total)} sur ${nf.format(b.total)}`; },
+    }).then((g) => $(".bouton-colonnes", section).addEventListener("click", (ev) => ouvrirColonnes(ev.currentTarget, b.autre, g)));
   }
   for (const a of $$(".voir-tout", zone)) a.addEventListener("click", () => filtrer(etat.blocs.find((x) => x.cle === a.dataset.cle)));
 

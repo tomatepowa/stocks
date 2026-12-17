@@ -72,10 +72,12 @@ function noterReglages(page, reglages, defauts) {
   noterRequete(p.toString());
 }
 
-/** Filtres, recherche et tri d'une liste, tels qu'ils s'écrivent dans l'adresse (vide : liste d'origine). */
+/** Filtres, recherche et tri d'une liste, tels qu'ils s'écrivent dans l'adresse (vide : liste d'origine).
+ *  Ce qui pourrait nommer un patient (nom cherché, n° de séjour, IPP) n'y va jamais : gardé le temps de la visite. */
 function requeteListe(nom) {
+  if (["patient", "sejour", "sejour_mouvement"].includes(nom)) return "";
   const m = etat.memo[nom], defauts = filtresAdresse(nom), p = new URLSearchParams();
-  const cles = [...new Set([...Object.keys(defauts), ...Object.keys(m.filtres)])];
+  const cles = [...new Set([...Object.keys(defauts), ...Object.keys(m.filtres)])].filter((k) => !/sejour|patient|ipp/.test(k));
   const change = cles.some((k) => String(defauts[k] ?? "") !== String(m.filtres[k] ?? ""));
   if (!change && !m.q.trim() && !m.tri && !m.etape) return "";
   if (m.etape) p.set("etape", m.etape);

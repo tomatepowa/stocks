@@ -151,11 +151,9 @@ td { color: var(--fg); }
 tbody tr:hover td { background: #f6f3ed; }
 tbody tr:last-child td { border-bottom: 0; }
 td.num { text-align: right; font-variant-numeric: tabular-nums; }
-/* Listes compactes : les cellules passent à la ligne ; un lien tient sur deux lignes (code, libellé) ;
-   les informations cumulées s'affichent en petit dessous. */
+/* Tableaux des pages outils : les cellules passent à la ligne. Listes et lignes liées : « Grille », plus bas. */
 .tableau td { white-space: normal; vertical-align: top; overflow-wrap: break-word; padding-top: 5px; padding-bottom: 5px; }
 .tableau td.num, .tableau td.court, .tableau td.code { white-space: nowrap; overflow-wrap: normal; }
-.cell-ref { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-width: 14ch; max-width: 46ch; }
 /* Code d'un objet : la même étiquette partout (codeHtml, avecCodes). */
 .cell-code, .titre-code {
   display: inline-block; padding: 0 5px; border: 1px solid #dbe5ee; border-radius: 4px; background: #f0f5f9;
@@ -176,7 +174,7 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
   border: 1px solid color-mix(in srgb, var(--type, #8a867d) 32%, #fff);
 }
 .choix-couleur { border-left: 6px solid var(--type, #c9c5bd) !important; }
-.cell-sous .cell-code, .th-sous .cell-code, small .cell-code, .plan-sous .cell-code, .plan-noeud .cell-code { font-size: 12px; padding: 0 4px; }
+.cell-sous .cell-code, small .cell-code, .plan-sous .cell-code, .plan-noeud .cell-code { font-size: 12px; padding: 0 4px; }
 /* Rattachements cités en petit : sans cadre, pour laisser ressortir le code de l'objet lui-même. */
 .cell-sous .cell-code, .fil .cell-code { border: 0; padding: 0; background: none; line-height: inherit; }
 .nav-item .cell-code { line-height: 1.2; }
@@ -185,11 +183,8 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .nav-item.actif .cell-code[class*="type-"] { border-left-color: var(--type); }
 .tableau th { white-space: normal; vertical-align: bottom; }
 .cell-sous { display: block; font-size: 11.5px; color: var(--fg-pale); max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.th-sous { display: block; font-weight: 400; font-size: 11px; color: var(--fg-pale); text-transform: none; letter-spacing: 0; }
 .badge.petit { font-size: 10.5px; padding: 0 6px; vertical-align: 1px; }
 .inactif td { color: var(--fg-pale); }
-th.triable { cursor: pointer; user-select: none; }
-th.triable:hover { color: var(--fg); }
 
 /* ------------------------------------------------------------------ Fiche */
 
@@ -590,10 +585,11 @@ td.exemples { color: var(--fg-doux); white-space: normal; font-size: 12px; }
 }
 .titre { display: flex; align-items: center; gap: 10px; }
 .titre-ligne h1 { font-size: 18px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.titre-ligne .titre-code { font-size: 16px; padding: 0 7px; background: var(--teinte); border-color: var(--teinte); color: #fff; }
-.titre-ligne .titre-code[class*="type-"] { border-left: 5px solid var(--type); }
-.titre-ligne h1 .abrege-ref { font-size: 12px; margin-left: -2px; align-self: center; }
-.titre-ligne h1 .cell-code { font-size: 15px; }
+/* Le code (et le référentiel d'un article) toujours au même endroit, avant le nom, à la taille des codes des listes : le nom domine. */
+.titre-ligne .titre-code, .titre-ligne h1 .cell-code { font-size: 13px; align-self: center; }
+.titre-ligne h1 .abrege-ref { font-size: 12px; margin-left: -3px; align-self: center; }
+.titre-ref { text-decoration: none; align-self: center; line-height: 1; }
+.titre-ref:hover .abrege-ref { background: var(--accent-fond); color: var(--accent); }
 .tete { padding-top: 6px; }
 .tete-ligne { align-items: center; }
 /* Structure d'un établissement. */
@@ -849,7 +845,9 @@ a.bouton.principal:hover { background: var(--accent-fonce); }
 .pb-indication .badge { white-space: nowrap; flex: none; }
 .pb-indication:empty { display: none; }
 select.indication { width: 100%; max-width: 420px; min-width: 0; }
-.es-indication { width: 30%; white-space: normal; }
+.es-indication { width: 24%; white-space: normal; }
+tr:has(.es-indication) td:nth-child(7) { min-width: 190px; }
+tr:has(.es-indication) td:nth-child(4) { min-width: 130px; }
 .es-libelle { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; }
 .pb-risque { font-size: 12px; color: var(--alerte); }
 .bon-signature { margin-top: 10px; min-height: 56px; padding: 6px 10px; border: 1px dashed var(--trait-fort); border-radius: var(--rayon-petit); font-size: 12px; color: var(--fg-doux); }
@@ -1079,7 +1077,7 @@ a.maillon:hover { background: color-mix(in srgb, var(--teinte) 12%, #fff); }
 
 /* Fiches liées : sous la feuille, une section par fichier, à la couleur du fichier. */
 .lies { margin-top: 18px; display: grid; gap: 14px; }
-.lies:empty { margin-top: 0; }  /* affichée même vide : ecran.js y mesure la largeur des colonnes */
+.lies:empty { margin-top: 0; }  /* affichée même vide : grille.js y mesure la largeur des colonnes */
 .lie { min-width: 0; }
 .lie-tete { display: flex; align-items: center; gap: 8px; padding: 0 2px 6px; }
 .lie-tete h2 { margin: 0; font-size: 15px; font-weight: 700; }
@@ -1298,7 +1296,9 @@ dialog.question.ev-fenetre { width: min(clamp(880px, 60vw, 1280px), calc(100% - 
 .ct-lignes .ct-autre td { padding: 2px 6px 6px; }
 
 /* Lignes d'un document : le détail se déplie dessous. */
-#bloc-reception td:first-child, #bloc-bon td:first-child, #bloc-reception td:nth-child(4), #bloc-bon td:nth-child(4) { white-space: normal; }
+.lignes-document td:nth-child(2), .lignes-document td.texte { white-space: normal; }
+.lignes-document td:nth-child(2) { min-width: 150px; }
+.lignes-document td.texte { min-width: 110px; }
 .prix-connus .ligne-detail td { background: var(--fond-doux); font-size: 12.5px; }
 .ligne-detail span { display: inline-block; margin: 2px 18px 2px 0; }
 .ligne-detail em { color: var(--fg-doux); font-style: normal; }
@@ -1664,7 +1664,7 @@ dialog.question.sel-fenetre { width: min(clamp(1080px, 72vw, 1480px), calc(100% 
    - large      dès 1800 px : 1920 × 1080, 1920 × 1200 ;
    - très large dès 2300 px : 2560 × 1440, 3840 à 150 %.
    Les paliers de la fenêtre (@media) règlent la liste latérale, les marges et la barre ; ceux de la page (@container page)
-   règlent ce qu'elle contient, selon la place laissée par la liste latérale. Les colonnes des tableaux : ecran.js. */
+   règlent ce qu'elle contient, selon la place laissée par la liste latérale. La largeur des colonnes : grille.js. */
 
 @media (max-width: 1399px) {
   :root { --nav-l: 218px; --marge: 16px; }
@@ -1706,7 +1706,7 @@ th.num { text-align: right; }
 .ac-tete .filtre, .rc-tete .filtre, .ligne-champs .filtre { max-width: 440px; }
 .vs-filtres .filtre { max-width: clamp(165px, 10.5vw, 260px); }
 
-/* Fiches liées : autant de colonnes que la page en contient ; un tableau trop large (ecran.js) ou une synthèse prend tout. */
+/* Fiches liées : autant de colonnes que la page en contient ; un tableau trop large (grille.js) ou une synthèse prend tout. */
 .lies { grid-template-columns: repeat(auto-fill, minmax(min(100%, 680px), 1fr)); gap: 16px; grid-auto-flow: dense; align-items: start; }
 .lies > .fa-bloc, .lies > .mg-synthese, .lies > #s-structure, .lies > .lie-vides, .lies > .fa-reste,
 .lies > .lie:has(> .lie-corps > .tableau.large) { grid-column: 1 / -1; }
@@ -1715,7 +1715,6 @@ th.num { text-align: right; }
   /* Document (commande, réception, bon) : ses lignes, et à côté son identité et ses modifications. */
   .fiche-corps.document { display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 24%, 440px); gap: 16px; align-items: start; }
   .fiche-corps.document .prix-connus:last-child { margin-bottom: 0; }
-  .cell-ref { max-width: 64ch; }
   /* Thèmes d'une fiche : deux par rangée. */
   .feuille { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 600px), 1fr)); }
 }
@@ -1764,3 +1763,78 @@ th.num { text-align: right; }
   .cadre, body.mode-fiche .cadre, body.nav-repliee.mode-fiche .cadre { grid-template-columns: minmax(0, 1fr); }
   #navigation { display: none; }
 }
+
+/* ================================================================== Grille (grille.js) : la même vue pour toutes les listes
+   Une ligne par fiche, une information par colonne, coupée si elle dépasse ; l'en-tête trie et filtre. */
+.grille { overflow: visible; }
+.grille table { table-layout: fixed; }
+.grille td { padding: 0 9px; height: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; font-size: 13px; }
+.grille.tableau.principal td, .grille.tableau.principal th { padding-left: 9px; padding-right: 9px; }
+.grille td.code { width: auto; }
+.grille td + td, .grille th + th { border-left: 1px solid #efebe3; }
+.grille td.oui { text-align: center; }
+.grille .abrege-ref:first-child { margin-left: 0; }
+.grille tbody tr:nth-child(even) td { background: #fcfbf8; }
+.grille tbody tr:hover td { background: #f1ede4; }
+.grille th, .grille-fixe thead th { vertical-align: bottom; padding-top: 4px; padding-bottom: 4px; white-space: normal; }
+.grille th:has(.g-filtre), .grille-fixe th:has(.g-filtre) { vertical-align: top; }
+button.g-titre { display: flex; align-items: flex-end; gap: 3px; width: 100%; height: auto; min-height: 18px; padding: 0; border: 0; background: none; color: inherit;
+  font: inherit; line-height: 1.2; text-align: left; white-space: normal; cursor: pointer; }
+button.g-titre:hover { color: var(--fg); background: none; }
+button.g-titre span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+th.num button.g-titre { justify-content: flex-end; text-align: right; }
+th.oui button.g-titre { justify-content: center; }
+button.g-titre i { flex: 0 0 9px; font-style: normal; font-size: 9px; line-height: 14px; color: transparent; }
+button.g-titre i::before { content: "▲"; }
+button.g-titre:hover i { color: var(--trait-fort); }
+th[aria-sort=ascending] button.g-titre, th[aria-sort=descending] button.g-titre { color: var(--accent); }
+th[aria-sort=ascending] button.g-titre i, th[aria-sort=descending] button.g-titre i { color: var(--accent); }
+th[aria-sort=descending] button.g-titre i::before { content: "▼"; }
+.g-filtre { display: block; width: 100%; min-width: 0; height: 22px; min-height: 22px; margin-top: 3px; padding: 0 5px; font: 400 12px/20px var(--police); color: var(--fg);
+  background: #fff; border: 1px solid #ddd7cb; border-radius: 4px; }
+select.g-filtre { padding: 0 1px; }
+.g-filtre:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.g-filtre.pose { border-color: var(--accent); background: var(--accent-fond); font-weight: 600; }
+.g-filtre.refus { border-color: var(--alerte); background: var(--alerte-fond); }
+/* Alignés en haut, titres d'une et de deux lignes gardent leurs cases de filtre sur la même ligne. */
+.grille thead tr:has(.g-filtre) button.g-titre { min-height: 30px; }
+.grille.deborde { overflow: auto; }
+.grille.deborde.principal th { top: 0; }
+.grille.deborde th:first-child, .grille.deborde td:first-child { position: sticky; left: 0; z-index: 1; border-right: 1px solid var(--trait); }
+.grille.deborde th:first-child { z-index: 3; }
+.grille.deborde tbody td:first-child { background: #fff; }
+.g-vide { margin: 10px 2px; }
+.lie .liste-suite { padding: 6px 0 2px; }
+.liste-suite[hidden] { display: none; }
+.lie .liste-suite button { height: 26px; font-size: 12.5px; }
+
+/* Choix des colonnes */
+.ancre-colonnes { position: relative; }
+.barre-filtres .espace { flex: 1; }
+.barre-filtres .bouton-colonnes { height: 26px; padding: 0 10px; font-size: 12px; }
+.menu-colonnes { position: absolute; z-index: 12; top: calc(100% + 4px); right: 0; width: min(760px, 70vw); display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 14px; padding: 12px;
+  background: #fff; border: 1px solid var(--trait-fort); border-radius: var(--rayon); box-shadow: var(--ombre); font-size: 13px; }
+.menu-colonnes h4 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--fg-doux); }
+.menu-colonnes ol { list-style: none; margin: 0 0 8px; padding: 0; max-height: min(330px, 52vh); overflow-y: auto; }
+.menu-colonnes li { display: flex; align-items: center; gap: 2px; padding-left: 6px; border-radius: 4px; }
+.menu-colonnes li:hover { background: var(--fond-doux); }
+.menu-colonnes li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-colonnes li button.icone { width: 22px; height: 24px; padding: 0; font-size: 12px; }
+.mc-droite input { width: 100%; min-height: 30px; margin-bottom: 6px; }
+.mc-choix { max-height: min(330px, 52vh); overflow-y: auto; }
+.mc-choix .mf-groupe { columns: 2 170px; column-gap: 10px; }
+.mc-choix .mf-groupe h4 { column-span: all; }
+.mc-choix .mf-groupe { break-inside: auto; }
+.mc-choix .mf-groupe h4 { padding: 0 8px; }
+.mc-choix .mf-groupe button { min-height: 24px; padding: 2px 8px; font-size: 12.5px; }
+
+/* Lignes d'un document : même en-tête, mêmes filets ; elles se modifient sur place, donc leur hauteur reste libre. */
+.grille-fixe td { vertical-align: middle; }
+.grille-fixe td.num { white-space: nowrap; }
+.grille-fixe td + td, .grille-fixe th + th { border-left: 1px solid #efebe3; }
+.grille-fixe th:has(.g-titre) { background: #f3f0ea; }
+.grille-fixe td a { color: inherit; text-decoration: none; }
+.grille-fixe td a:hover { text-decoration: underline; }
+.grille-fixe td .soit { font-weight: 400; }
+.cd-actions { width: 1%; white-space: nowrap; }
+@media print { .g-filtre, .bouton-colonnes, button.g-titre i { display: none; } }

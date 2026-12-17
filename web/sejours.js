@@ -121,12 +121,14 @@ const horsSejour = (s, m) => m.type === "sortie" && !!s.entree_le && (m.le.slice
 /** Fiche d'un séjour : ce qui lui a été délivré, et une sortie à préparer pour lui. */
 async function dessinerSejour(s) {
   const zone = $("#bloc-sejour");
-  const lignes = s.etablissement_id ? await api(`/api/e/mouvement?${new URLSearchParams({ sejour: s.numero, limit: 500 })}`) : [];
+  const lignes = s.etablissement_id ? await api(`/api/e/mouvement?${new URLSearchParams({ sejour: s.numero, limit: 500, _cols: "bon_id" })}`) : [];
   if (!zone || !zone.isConnected) return;
+  const serie = lignes.some((m) => m.numero_serie);
   zone.innerHTML = `<div class="prix-connus-tete cd-tete"><strong>${lignes.length ? pluriel(lignes.length, "ligne délivrée ou rendue").replace("délivrée ou rendues", "délivrées ou rendues") : "Rien de délivré à ce séjour"}</strong><span class="espace"></span>
       ${s.statut === "annule" ? "" : `<a class="bouton" href="#preparer?type=sortie&amp;sejour_id=${s.id}">Délivrer</a><a class="bouton" href="#preparer?type=retour_service&amp;sejour_id=${s.id}">Reprendre</a>`}</div>
-    ${lignes.length ? `<div class="tableau"><table><thead><tr><th>Date · bon</th><th>Article</th><th>Lot</th><th>UF</th><th class="num">Quantité</th></tr></thead><tbody>
-      ${lignes.map((m) => `<tr><td>${dateFr(m.le)} <a href="#bon/${m.bon_id}">${codeHtml(decouper(m._l_bon_id || "")[0] || `bon ${m.bon_id}`)}</a>${m.type === "retour_service" ? ` <span class="badge petit">Retour</span>` : ""}${horsSejour(s, m) ? ` <span class="badge petit attention">Hors dates</span>` : ""}</td>
-        <td><a href="#article/${m.article_id}">${avecCodes(m._l_article_id || "")}</a></td><td>${esc([m.lot, m.numero_serie && `n° ${m.numero_serie}`].filter(Boolean).join(" · "))}</td>
+    ${lignes.length ? `<div class="tableau"><table><thead><tr><th>Date</th><th>Bon</th><th>Article</th><th>Désignation</th><th>Lot</th>${serie ? "<th>N° de série</th>" : ""}<th>UF</th><th class="num">Quantité</th></tr></thead><tbody>
+      ${lignes.map((m) => `<tr><td data-v="${m.le}">${dateFr(m.le)}${horsSejour(s, m) ? ` <span class="badge petit attention">Hors dates</span>` : ""}</td><td><a href="#bon/${m.bon_id}">${codeHtml(decouper(m._l_bon_id || "")[0] || `bon ${m.bon_id}`)}</a>${m.type === "retour_service" ? ` <span class="badge petit">Retour</span>` : ""}</td>
+        <td><a href="#article/${m.article_id}">${codeHtml(decouper(m._l_article_id)[0])}</a></td><td>${esc((lireArticle(m._l_article_id) || { lib: decouper(m._l_article_id)[1] }).lib)}</td><td>${esc(m.lot || "")}</td>${serie ? `<td>${esc(m.numero_serie || "")}</td>` : ""}
         <td>${avecCodes(m._l_uf_id || "")}</td><td class="num">${m.type === "retour_service" ? "−" : ""}${esc(enUnites(m.quantite, m.unite_stock))}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
+  activerTableau($(".tableau table", zone));
 }

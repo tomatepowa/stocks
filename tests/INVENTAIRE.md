@@ -257,6 +257,10 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ INV01 Inventaire : écarts en plus et en moins, motif obligatoire (bon INV).
 - ✅ INV02 Comptage d'un magasin : lots attendus (ceux du frigo de la pharmacie compris), pas ceux d'un autre magasin.
 
+## Listes : LST
+
+- ✅ LST01 Grille des listes : tri et filtre de chaque colonne, y compris celles des fiches liées ; contient, valeur, bornes (« 2030 », « >10 », « 10..20 »), vide ; filtre illisible refusé.
+
 ## Paramètres : PAR
 
 Les réglages globaux sont changés, vérifiés, puis remis en place.

@@ -14,7 +14,7 @@ use serde_json::{json, Map, Value};
 use tokio_postgres::error::SqlState;
 use tokio_postgres::types::ToSql;
 
-use crate::schema::{self, Entite, Genre};
+use crate::schema::{self, Champ, Entite, Genre};
 use crate::Etat;
 
 pub struct Erreur(pub StatusCode, pub String);
@@ -254,6 +254,80 @@ fn colonnes_derivees(e: &Entite) -> String {
         .collect()
 }
 
+/// Colonne d'une liste : un champ du fichier, ou celui d'une fiche qu'il relie (« article_id.designation »).
+/// Rend le champ et son expression SQL, lue sur la ligne `alias`.
+fn colonne(e: &'static Entite, nom: &str, alias: &str) -> Option<(&'static Champ, String)> {
+    // Un champ déduit s'écrit avec l'alias `t` ; dans la page déjà choisie (`x`), il est devenu une colonne.
+    let sur_ligne = |c: &Champ| if c.derive.is_empty() || alias != "t" { format!("{alias}.{}", c.col) } else { format!("({})", c.derive) };
+    let Some((lien, sous)) = nom.split_once('.') else {
+        return e.champ(nom).map(|c| (c, sur_ligne(c)));
+    };
+    let (lien, Genre::Ref(cible)) = e.champ(lien).map(|c| (c, &c.genre))? else { return None };
+    let cible = schema::trouver(cible)?;
+    let c = cible.champ(sous)?;
+    let valeur = if c.derive.is_empty() { format!("t.{}", c.col) } else { format!("({})", c.derive) };
+    // Le lien est lu avant d'entrer dans la fiche liée, qui s'appelle `t` elle aussi.
+    Some((c, format!(
+        "(select _cible.v from (select {} as id) _lien cross join lateral (select {valeur} as v from {} t where t.id = _lien.id) _cible)",
+        sur_ligne(lien), cible.table
+    )))
+}
+
+/// Étiquette de la fiche que désigne `valeur`.
+fn etiquette_de(cible: &Entite, valeur: &str) -> String {
+    format!(
+        "(select _cible.v from (select {valeur} as id) _lien cross join lateral (select {} as v from {} t where t.id = _lien.id) _cible)",
+        cible.etiquette, cible.table
+    )
+}
+
+/// Filtre `:col` : « vide », « rempli », ou des bornes (« >=2026-12-01 <2027-01-01 », « >10 », « =5 ») sur une date ou un nombre.
+fn condition_bornes(c: &Champ, valeur: &str, bornes: &str) -> Result<String, Erreur> {
+    match bornes.trim() {
+        "vide" => return Ok(format!("coalesce({valeur}::text, '') = ''")),
+        "rempli" => return Ok(format!("coalesce({valeur}::text, '') <> ''")),
+        _ => {}
+    }
+    let refus = || Erreur(StatusCode::BAD_REQUEST, format!("Filtre illisible pour « {} » : {bornes}", c.libelle));
+    let date = matches!(c.genre, Genre::Date | Genre::Horodatage);
+    if !date && !matches!(c.genre, Genre::Entier | Genre::Decimal) {
+        return Err(refus());
+    }
+    let mut conds = Vec::new();
+    for b in bornes.split_whitespace() {
+        let op = [">=", "<=", ">", "<", "="].into_iter().find(|op| b.starts_with(op)).ok_or_else(refus)?;
+        let v = &b[op.len()..];
+        // Seuls des chiffres passent dans la requête ; une date impossible est refusée ici plutôt que par la base.
+        let lu = if date { date_sql(v) } else { nombre_sql(v) };
+        conds.push(format!("{valeur} {op} {}", lu.ok_or_else(refus)?));
+    }
+    if conds.is_empty() { Err(refus()) } else { Ok(format!("({})", conds.join(" and "))) }
+}
+
+/// Date « 2026-12-31 » qui existe au calendrier.
+fn date_sql(v: &str) -> Option<String> {
+    let n: Vec<u32> = v.split('-').map(|x| x.parse().ok().filter(|_| x.chars().all(|c| c.is_ascii_digit()))).collect::<Option<_>>()?;
+    let &[a, m, j] = n.as_slice() else { return None };
+    let jours = match m {
+        2 if (a % 4 == 0 && a % 100 != 0) || a % 400 == 0 => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => return None,
+    };
+    ((1..=9999).contains(&a) && (1..=jours).contains(&j)).then(|| format!("date '{a:04}-{m:02}-{j:02}'"))
+}
+
+fn nombre_sql(v: &str) -> Option<String> {
+    let chiffres = v.strip_prefix('-').unwrap_or(v);
+    let valide = chiffres.len() <= 20
+        && chiffres.starts_with(|c: char| c.is_ascii_digit())
+        && chiffres.ends_with(|c: char| c.is_ascii_digit())
+        && chiffres.chars().all(|c| c.is_ascii_digit() || c == '.')
+        && chiffres.matches('.').count() <= 1;
+    valide.then(|| format!("({v})"))
+}
+
 /// `GET /api/e/{entite}?q=texte&col=valeur&~col=valeur&limit=n&_utilisable_par=etab` : lignes triées par
 /// étiquette (5 000 au plus), avec l'étiquette de chaque lien affiché en colonne (`_l_<col>`).
 /// `~col` : la valeur, ou vide (ex. : familles d'un référentiel et familles communes).
@@ -262,6 +336,9 @@ fn colonnes_derivees(e: &Entite) -> String {
 /// `_en_stock` (articles) : articles en stock dans ce magasin.
 /// `_lieu` : lignes d'une pharmacie ou d'un économat (magasins commandés ensemble) ; `_attendue`, `_peremption`,
 /// `_rupture`, `_a_remplir`, `_depuis` : travail en attente (accueil).
+/// `%col`, `^col`, `!col`, `:col` : contient (chaque mot ; sur un lien, dans son étiquette), commence par, sauf, bornes
+/// (voir `condition_bornes`). Une colonne peut être celle d'une fiche liée : `article_id.designation`.
+/// `_cols=a,b.c` : colonnes affichées en plus (fiches liées, étiquettes des liens hors des colonnes d'origine).
 /// `tri=col` / `tri=-col` : ordre d'une colonne ; `offset=n` : page suivante (avec `limit`).
 /// En-tête `X-Total` : nombre de lignes sans la limite (`limit=0` : seulement ce nombre).
 pub async fn lister(
@@ -314,18 +391,36 @@ pub async fn lister(
         }
     }
     for (k, v) in &params {
-        // `%col` : le texte contient ; `^col` : commence par ; `!col` : tout sauf cette valeur.
-        if let Some(op) = k.chars().next().filter(|c| matches!(c, '%' | '^' | '!')) {
-            if let Some(c) = e.champ(&k[1..]) {
-                // Lien déduit : comparé sur son expression.
-                let valeur = if c.derive.is_empty() { format!("t.{}", c.col) } else { format!("({})", c.derive) };
+        // `%col` : contient ; `^col` : commence par ; `!col` : tout sauf cette valeur ; `:col` : bornes, vide ou rempli.
+        if let Some(op) = k.chars().next().filter(|c| matches!(c, '%' | '^' | '!' | ':')) {
+            let Some((c, valeur)) = colonne(e, &k[1..], "t") else { continue };
+            if op == ':' {
+                conds.push(condition_bornes(c, &valeur, v)?);
+                continue;
+            }
+            if op == '%' {
+                let cible = match c.genre { Genre::Ref(cible) => schema::trouver(cible), _ => None };
+                // Chaque mot, dans n'importe quel ordre ; sur un lien, dans l'étiquette de la fiche liée.
+                for mot in v.split_whitespace().take(8) {
+                    vals.push(mot.to_string());
+                    let n = vals.len();
+                    conds.push(match cible {
+                        Some(ce) => format!("{valeur} in (select t.id from {} t where ({}) ilike '%' || ${n} || '%')", ce.table, ce.etiquette),
+                        None => format!("{valeur}::text ilike '%' || ${n} || '%'"),
+                    });
+                }
+                continue;
+            }
+            vals.push(v.clone());
+            let n = vals.len();
+            conds.push(if op == '^' { format!("{valeur}::text ilike ${n} || '%'") } else { format!("{valeur}::text is distinct from ${n}") });
+            continue;
+        }
+        // Valeur exacte d'une colonne de fiche liée (type de l'article d'une ligne de stock).
+        if k.contains('.') {
+            if let Some((_, valeur)) = colonne(e, k, "t") {
                 vals.push(v.clone());
-                let n = vals.len();
-                conds.push(match op {
-                    '%' => format!("{valeur}::text ilike '%' || ${n} || '%'"),
-                    '^' => format!("{valeur}::text ilike ${n} || '%'"),
-                    _ => format!("{valeur}::text is distinct from ${n}"),
-                });
+                conds.push(format!("{valeur}::text = ${}", vals.len()));
             }
             continue;
         }
@@ -412,6 +507,9 @@ pub async fn lister(
             ),
             // Articles que leur statut laisse commander, réceptionner ou délivrer (« commandable », « receptionnable », « delivrable »).
             ("_permet", "article") => Some("refus_statut(t.id, $::text) is null"),
+            ("_pui", "mouvement") => Some(
+                "exists (select 1 from magasin m where m.id in (t.magasin_source_id, t.magasin_destination_id) and m.pui_id = $::text::bigint)",
+            ),
             ("_depuis", "mouvement") => Some("t.le >= $::text::date"),
             // Articles dont une référence porte ce code (CIP, UCD, GTIN, code-barres) ou ce code LPP ; ou ce laboratoire.
             ("_code", "article") => Some(
@@ -467,16 +565,27 @@ pub async fn lister(
     }
     let filtre = if conds.is_empty() { String::new() } else { format!("where {}", conds.join(" and ")) };
     // Étiquettes des liens affichés en colonne : calculées ici, sans charger les fichiers liés.
-    let liens: String = e
+    let demandees: Vec<&str> = params.get("_cols").map(|v| v.split(',').take(60).collect()).unwrap_or_default();
+    let mut liens: String = e
         .champs
         .iter()
         .filter_map(|c| match c.genre {
-            Genre::Ref(cible) if c.liste => schema::trouver(cible).map(|ce| {
+            Genre::Ref(cible) if c.liste || demandees.contains(&c.col) => schema::trouver(cible).map(|ce| {
                 format!(", (select {} from {} t where t.id = x.{}) as _l_{}", ce.etiquette, ce.table, c.col, c.col)
             }),
             _ => None,
         })
         .collect();
+    // Colonnes des fiches liées, sous leur nom entier (« article_id.designation »).
+    for nom in demandees.iter().filter(|n| n.contains('.')) {
+        let Some((c, valeur)) = colonne(e, nom, "x") else { continue };
+        liens += &format!(", {valeur} as \"{nom}\"");
+        if let Genre::Ref(cible) = c.genre {
+            if let Some(ce) = schema::trouver(cible) {
+                liens += &format!(", {} as \"_l_{nom}\"", etiquette_de(ce, &valeur));
+            }
+        }
+    }
     let derives = colonnes_derivees(e);
     // Fichier avec un ordre d'affichage (formes, rôles…) : dans cet ordre, sinon par étiquette.
     // (L'expression de l'étiquette, pas son alias : le tri sert aussi au rang, où l'alias n'existe pas.)
@@ -511,17 +620,11 @@ pub async fn lister(
     };
     // `tri=col` ou `tri=-col` : colonne choisie dans la liste, triée ici pour que les pages se suivent.
     // Un lien se trie sur l'étiquette de la fiche liée, un choix sur son libellé ; les vides en dernier.
-    let mut lateral = String::new();
     let tri_col = params.get("tri").and_then(|v| {
         let (sens, col) = match v.strip_prefix('-') { Some(c) => ("desc", c), None => ("asc", v.as_str()) };
-        let c = e.champ(col)?;
-        let valeur = if c.derive.is_empty() { format!("t.{}", c.col) } else { format!("({})", c.derive) };
+        let (c, valeur) = colonne(e, col, "t")?;
         let expr = match c.genre {
-            Genre::Ref(cible) => {
-                let ce = schema::trouver(cible)?;
-                lateral = format!(" cross join lateral (select {valeur} as id) _tri_lien");
-                format!("(select {} from {} t where t.id = _tri_lien.id)", ce.etiquette, ce.table)
-            }
+            Genre::Ref(cible) => etiquette_de(schema::trouver(cible)?, &valeur),
             Genre::Choix(v) => format!(
                 "(case {valeur}::text {} else {valeur}::text end)",
                 v.iter().map(|(k, l)| format!("when '{}' then '{}'", k.replace('\'', "''"), l.replace('\'', "''"))).collect::<String>()
@@ -543,7 +646,7 @@ pub async fn lister(
             select x.* {liens} from (
                 select t.*, {etiq} as _etiquette, {d_abord} as _d_abord {derives}, p._rang
                   from (select t.id, row_number() over (order by {d_abord} desc, {tri_t}) as _rang
-                          from {table} t{lateral} {filtre}
+                          from {table} t {filtre}
                          order by {d_abord} desc, {tri_t} limit {limite} offset {decalage}) p
                   join {table} t on t.id = p.id) x) y",
         etiq = e.etiquette,

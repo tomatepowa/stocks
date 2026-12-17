@@ -46,9 +46,9 @@ function enregistrerTexte(nom, contenu, type) {
 }
 
 /** Délivrances écartées ou à vérifier : ce qu'elles sont, et pourquoi. */
-const tableauFichcomp = (lignes) => `<div class="tableau"><table><thead><tr><th>Date · bon</th><th>Séjour</th><th>UF</th><th>Produit</th><th class="num">Quantité</th><th>Motif</th></tr></thead><tbody>
-  ${lignes.slice(0, 200).map((l) => `<tr><td>${dateFr(l.le)} <a href="#bon/${esc(l.bon)}">${codeHtml(l.bon)}</a>${l.type === "retour_service" ? ` <span class="badge petit">Retour</span>` : ""}</td><td>${esc(l.sejour)}</td>
-    <td>${codeHtml(l.uf)} <span class="discret">${esc(l.activite)}</span></td><td><a href="#article/${l.article_id}">${avecCodes(l.article)}</a></td>
+const tableauFichcomp = (lignes) => `<div class="tableau"><table class="fc-lignes"><thead><tr><th>Date</th><th>Bon</th><th>Séjour</th><th>UF</th><th>Activité</th><th>Article</th><th class="num">Quantité</th><th>Motif</th></tr></thead><tbody>
+  ${lignes.slice(0, 200).map((l) => `<tr><td data-v="${l.le}">${dateFr(l.le)}</td><td><a href="#bon/${esc(l.bon)}">${codeHtml(l.bon)}</a>${l.type === "retour_service" ? ` <span class="badge petit">Retour</span>` : ""}</td><td>${esc(l.sejour)}</td>
+    <td>${codeHtml(l.uf)}</td><td>${esc(l.activite)}</td><td><a href="#article/${l.article_id}">${avecCodes(l.article)}</a></td>
     <td class="num">${esc(enUnites(l.quantite, l.unite))}</td><td>${esc(l.motifs.join(" ; "))}</td></tr>`).join("")}</tbody></table></div>
   ${lignes.length > 200 ? `<p class="discret">200 premières lignes sur ${lignes.length}.</p>` : ""}`;
 
@@ -90,6 +90,7 @@ async function dessinerFichcomp() {
       $("#fc-envoi-message").innerHTML = `<p class="message ${f.en_attente ? "attention" : "ok"}">${pluriel(f.messages, "message")}, un par séjour${f.en_attente ? ` ; pas encore accepté${f.en_attente > 1 ? "s" : ""} : ${f.en_attente}, voir <a href="#echanges">Échanges</a>` : ` : accepté${f.messages > 1 ? "s" : ""}`}.</p>`;
     } catch (err) { $("#fc-envoi-message").innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; envoyer.disabled = false; }
   });
+  $$(".fc-lignes", zone).forEach(activerTableau);
   for (const b of $$("[data-telecharger]", zone)) {
     const f = fichiers[b.dataset.telecharger];
     b.addEventListener("click", () => enregistrerTexte(f.nom, (f.marque || "") + f.contenu, f.mime));
