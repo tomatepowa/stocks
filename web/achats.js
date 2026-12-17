@@ -90,11 +90,11 @@ async function pageAchats() {
       <div class="filtre"><span>Fournisseur</span>${await comboHtml("ac-fournisseur", "fournisseur", a.fournisseur, { placeholder: "Tous les fournisseurs" })}</div>`}
       <div class="filtre ac-vue"><span>Articles</span><div class="segments"><button type="button" data-vue="besoins">À commander</button><button type="button" data-vue="catalogue">Tout le catalogue</button></div></div>
       <button type="button" id="ac-charger" title="Tous ses articles, avec la quantité à commander d'après la consommation ou les seuils" hidden>Charger tous ses articles</button>
-      <label class="filtre ac-court" title="Jours de consommation que couvre la commande, en plus du délai de livraison et de la sécurité. Vide : ceux de l'article dans le magasin, sinon du fournisseur, sinon le réglage général"><span>Couvrir</span><span class="ac-saisie"><input type="text" inputmode="numeric" id="ac-jours" value="${esc(a.jours)}" placeholder="auto" autocomplete="off"><span class="ac-forme">jours</span></span></label>
+      <label class="filtre ac-court" title="Jours de consommation que couvre la commande, en plus du délai de livraison et de la sécurité, même pour un article qui a des seuils. Vide : les seuils de l'article s'il en a, sinon les jours réglés pour l'article dans le magasin, le fournisseur ou en général"><span>Couvrir</span><span class="ac-saisie"><input type="text" inputmode="numeric" id="ac-jours" value="${esc(a.jours)}" placeholder="auto" autocomplete="off"><span class="ac-forme">jours</span></span></label>
       <label class="filtre ac-court" title="Période sur laquelle se calcule la consommation moyenne par jour"><span>Consommation sur</span><select id="ac-periode">${["", "30", "60", "90", "180", "365"].map((j) => `<option value="${j}" ${String(a.periode) === j ? "selected" : ""}>${j ? `${j} jours` : "réglage général"}</option>`).join("")}</select></label>
       <label class="filtre"><span>Rechercher</span><input type="search" id="ac-q" value="${esc(a.q)}" placeholder="Nom, code, CIP, référence…" autocomplete="off"></label>
     </div>
-    ${fixe ? "" : `<p class="discret ac-aide">Quantité proposée = consommation par jour × (jours à couvrir + sécurité + livraison) − stock − déjà commandé, arrondie à la boîte, dès que le stock ne tient plus sécurité + livraison (jours tapés ici : dès qu'il ne les tient pas).</p>`}
+    ${fixe ? "" : `<p class="discret ac-aide">Quantité proposée = consommation par jour × (jours à couvrir + sécurité + livraison) − stock − déjà commandé, arrondie à la boîte, dès que le stock ne tient plus sécurité + livraison. Article qui a des seuils : jusqu'au maxi, dès le point de commande. Jours tapés ici : ils s'appliquent à tous les articles consommés, seuils compris.</p>`}
     <div id="message"></div>
     <div id="ac-liste"></div>
     <div class="ac-panier" id="ac-panier" hidden></div>`;
@@ -344,7 +344,11 @@ function tenirAchat(l, x) {
   const cj = Number(l.conso_jour);
   if (!x || !(cj > 0)) return "";
   const jours = Math.floor((Number(l.stock) + Number(l.en_commande) + x.nombre * Number(x.offre.contenance)) / cj + 1e-9);
-  return `<div class="ac-tenir" title="${esc(l.methode === "seuils" ? "Article commandé d'après ses seuils (point de commande, maxi)." : objectifTexte(l, x.offre))}">pour tenir ${jours >= 365 ? "plus d'un an" : pluriel(jours, "jour")}</div>`;
+  // Au-delà du maxi de l'article (l'arrondi au conditionnement ne compte pas) : signalé, pas empêché.
+  const avant = Number(l.stock) + Number(l.en_commande) + (x.nombre - 1) * Number(x.offre.contenance);
+  const trop = l.a_seuils && l.maxi !== null && x.nombre > 0 && avant >= Number(l.maxi)
+    ? `<div class="ac-trop" title="Avec le stock et ce qui est déjà commandé, cette quantité dépasse le stock maxi réglé pour cet article dans ce magasin">dépasse le maxi (${nf.format(Number(l.maxi))})</div>` : "";
+  return `<div class="ac-tenir" title="${esc(l.methode === "seuils" ? "Article commandé d'après ses seuils (point de commande, maxi)." : objectifTexte(l, x.offre))}">pour tenir ${jours >= 365 ? "plus d'un an" : pluriel(jours, "jour")}</div>${trop}`;
 }
 
 /** Unités de stock comptées dans un conditionnement (`o` : { contenance }), arrondies au-dessus. */
@@ -371,7 +375,8 @@ function pastilleCouverture(l) {
   const classe = j < b.delai || j < 1 ? "alerte" : aCommander ? "attention" : "ok";
   const texte = j >= 365 ? "tient plus d'un an" : `tient ${pluriel(Math.floor(j), "jour")}`;
   const titre = `Au rythme de ${nf.format(cj)} ${esc(nomForme({}, cj, l.unite))} par jour, le stock${Number(l.en_commande) ? " et ce qui est déjà commandé" : ""} tient ${nf.format(Math.floor(j))} jours.`
-    + (l.methode === "seuils" ? " Article commandé d'après ses seuils." : ` À commander dès qu'il ne tient plus ${b.delai} jour${b.delai > 1 ? "s" : ""} de livraison + ${b.secu} jours de sécurité.`);
+    + (l.methode === "seuils" ? " Article commandé d'après ses seuils." : etat.achats.jours ? ` À commander s'il ne tient pas ${b.total} jours (${b.couv} tapés en haut de l'écran + ${b.secu} de sécurité + ${b.delai} de livraison).`
+      : ` À commander dès qu'il ne tient plus ${b.delai} jour${b.delai > 1 ? "s" : ""} de livraison + ${b.secu} jours de sécurité.`);
   return `<span class="badge petit couv ${classe}" title="${esc(titre)}">${texte}</span>`;
 }
 
@@ -445,7 +450,7 @@ function choixFournisseurAchat(l, offres) {
 
 function ligneAchat(l) {
   const a = etat.achats, x = a.panier.get(l.id);
-  const seuils = l.methode === "seuils"
+  const seuils = l.a_seuils
     ? [l.point !== null ? `commander à ${nf.format(Number(l.point))}` : l.mini !== null ? `mini ${nf.format(Number(l.mini))}` : "",
       l.maxi !== null ? `maxi ${nf.format(Number(l.maxi))}` : ""].filter(Boolean).join(" · ")
     : "";

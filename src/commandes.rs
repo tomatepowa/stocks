@@ -33,6 +33,8 @@ fn entier(params: &HashMap<String, String>, cle: &str) -> Option<i64> {
 /// - consommation : quand le stock et ce qui est commandé ne couvrent plus délai + sécurité, de quoi couvrir
 ///   délai + jours à couvrir + sécurité. Jours à couvrir : `jours`, sinon l'article dans le magasin, le fournisseur, le
 ///   réglage général. Le fournisseur retenu d'office : le premier dont le produit n'est ni en rupture ni arrêté.
+/// `jours` imposés : tout article qui a une consommation se compte sur elle, même réglé aux seuils (`a_seuils`) ; sans
+/// consommation, il garde ses seuils.
 ///
 /// `compte` : seulement leur nombre. `panier=1,2,3` : articles déjà dans le panier, toujours montrés (sauf recherche).
 pub async fn a_commander(
@@ -88,7 +90,7 @@ pub async fn a_commander(
                        coalesce(conso.jours, (select periode from regle)) as jours_conso,
                        coalesce(conso.quantite / conso.jours, 0) as conso_jour,
                        seuil.mini, seuil.maxi, seuil.point, seuil.declenche as s_declenche, seuil.cible as s_cible,
-                       coalesce(seuil.methode, case when seuil.declenche is not null or seuil.maxi is not null then 'seuils' else 'consommation' end) as methode,
+                       coalesce(seuil.methode, case when seuil.declenche is not null or seuil.maxi is not null then 'seuils' else 'consommation' end) as methode_reglee,
                        seuil.couverture as couverture_article,
                        coalesce(seuil.securite, (select securite from regle)) as securite,
                        coalesce($8::int, seuil.couverture, p1.couverture_four, (select couverture from regle)) as couverture_visee,
@@ -108,6 +110,10 @@ pub async fn a_commander(
                         (select string_agg(concat_ws(' ', r.laboratoire, r.cip13), ' ') from reference r where r.article_id = a.id and r.actif),
                         (select string_agg(b.valeur, ' ') from code_barre b where b.article_id = a.id and b.actif),
                         (select string_agg(o.reference_fournisseur, ' ') from offre o where o.article_id = a.id)) ilike '%' || $4 || '%')),
+            -- Jours imposés à l'écran : ils l'emportent sur les seuils, dès qu'il y a une consommation.
+            methode as (
+                select b.*, case when $8::int is not null and b.conso_jour > 0 then 'consommation' else b.methode_reglee end as methode
+                  from base b),
             calcul as (
                 select b.*, b.stock + b.en_commande as dispo,
                        -- Jours imposés à l'écran : tout ce qui ne tient pas ces jours-là est à commander.
@@ -115,7 +121,7 @@ pub async fn a_commander(
                             when $8::int is not null then b.conso_jour * (b.delai + b.couverture_visee + b.securite)
                             else b.conso_jour * (b.delai + b.securite) end as declenche,
                        case when b.methode = 'seuils' then b.s_cible else b.conso_jour * (b.delai + b.couverture_visee + b.securite) end as cible
-                  from base b),
+                  from methode b),
             lignes as (
                 select c.*,
                        case when c.conso_jour > 0 then round((c.dispo / c.conso_jour)::numeric, 1) end as couverture,
@@ -146,7 +152,7 @@ pub async fn a_commander(
                     'stupefiant', l.liste in ('stupefiant', 'assimile_stupefiant'),
                     'stock', l.stock, 'en_commande', l.en_commande, 'sorties', l.sorties, 'jours_conso', l.jours_conso,
                     'conso_jour', round(l.conso_jour::numeric, 3), 'couverture', l.couverture,
-                    'methode', l.methode, 'securite', l.securite, 'couverture_article', l.couverture_article,
+                    'methode', l.methode, 'a_seuils', l.methode_reglee = 'seuils', 'securite', l.securite, 'couverture_article', l.couverture_article,
                     'delai', l.delai, 'couverture_visee', l.couverture_visee,
                     'mini', l.mini, 'maxi', l.maxi, 'point', l.point, 'besoin', l.besoin, 'place', l.place,
                     'cible', round(l.cible::numeric, 3), 'declenche', round(l.declenche::numeric, 3),

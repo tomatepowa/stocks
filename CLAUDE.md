@@ -156,7 +156,8 @@ référentiels officiels dans [README.md](README.md).
   **Besoin** (`article_magasin.methode`, vide : seuils s'il y en a, sinon consommation) : seuils (sous le point de commande,
   jusqu'au maxi) ou consommation moyenne par jour (`consommations()`, période `reappro_periode_jours`) : déclenché sous
   délai de livraison + sécurité, de quoi couvrir délai + jours à couvrir + sécurité. Jours à couvrir : écran, sinon
-  article-magasin, fournisseur (`couverture_jours`), réglage `reappro_couverture_jours`. Fournisseur retenu d'office : le premier
+  article-magasin, fournisseur (`couverture_jours`), réglage `reappro_couverture_jours`. Tapés à l'écran, ils l'emportent sur les seuils
+  pour tout article consommé (dépassement du maxi signalé, pas empêché). Fournisseur retenu d'office : le premier
   dont le produit n'est ni en rupture ni arrêté (`disponibilite_bdpm`, `disponibilite_article`). Pas d'achat groupé : les
   commandes passées ensemble s'impriment ensemble.
 - **Dossier patient** (`connexion`, `patient`, `sejour`, `sejour_mouvement`) : reçu par messages, jamais saisi ni modifié à l'écran. Une connexion naît inactive ; un établissement
