@@ -12,24 +12,57 @@
 const MORCEAUX_ARTICLE = { reference: "s-produits", article_fournisseur: "s-produits", conditionnement: "s-produits", code_barre: "s-produits",
   article_site: "s-sites", article_magasin: "s-sites", valorisation: "s-sites" };
 
+/** Lieu de travail, puis les autres lieux du même établissement (l'économat pour un article qui n'est pas de pharmacie). */
+const lieuxVoisins = () => [etat.lieu, ...(etat.lieux || []).filter((l) => l !== etat.lieu && l.etablissement_id === (etat.lieu || {}).etablissement_id)].filter(Boolean);
+
+/** Magasins comptés ensemble pour un lieu : même règle que la base (`magasins_commandes_ensemble`). */
+async function magasinsDuLieu(lieu) {
+  const r = await api(`/api/e/magasin?etablissement_id=${lieu.etablissement_id}&type=${lieu.type}&actif=true`);
+  return r.filter((m) => m.pui_id === lieu.pui_id).map((m) => m.id);
+}
+
+/** Lignes de stock d'un article réparties par produit, dans le lieu (`ici`) et dans tout le groupe : la somme des produits et
+ *  de `sansProduit` fait toujours le total. Le produit se lit dans le lot ; un stock sans lot, ou un n° de lot porté par
+ *  deux produits que la péremption ne départage pas, reste sans produit (sauf si l'article n'en a qu'un). */
+function repartirStock(stock, lots, refs, magasinsIci) {
+  const jour = aujourdhuiIso(), ici = new Set(magasinsIci), vide = () => ({ ici: 0, groupe: 0 });
+  const r = { total: vide(), perimesIci: 0, parProduit: {}, sansProduit: vide() };
+  const produitDe = (s) => {
+    if (refs.length === 1) return refs[0].id;
+    const memes = lots.filter((l) => s.lot && l.lot === s.lot && l.reference_id);
+    const choix = [memes, memes.filter((l) => l.peremption === s.peremption)].map((ls) => [...new Set(ls.map((l) => l.reference_id))]);
+    return (choix.find((c) => c.length === 1) || [null])[0];
+  };
+  for (const s of stock) {
+    const q = Number(s.quantite), p = produitDe(s), la = ici.has(s.magasin_id);
+    for (const t of [r.total, p ? (r.parProduit[p] ??= vide()) : r.sansProduit]) { t.groupe += q; if (la) t.ici += q; }
+    if (la && s.peremption && s.peremption < jour) r.perimesIci += q;
+  }
+  return r;
+}
+
 /** Parcours de l'article dans le lieu de travail (ou l'économat, la pharmacie du même établissement s'il n'y est pas géré). */
 async function dessinerParcoursArticle(a) {
   const zone = $("#parcours-article");
-  const voisins = [etat.lieu, ...(etat.lieux || []).filter((l) => l !== etat.lieu && l.etablissement_id === (etat.lieu || {}).etablissement_id)].filter(Boolean);
+  const voisins = lieuxVoisins();
   let x, lieu;
   for (lieu of voisins) {
     const r = await api(`/api/achats?${new URLSearchParams({ magasin_id: lieu.id, etablissement_id: lieu.etablissement_id, catalogue: "oui", q: a.code })}`).catch(() => ({ lignes: [] }));
     x = r.lignes.find((l) => l.id === a.id);
     if (x) break;
   }
-  if (!x || !zone || !zone.isConnected || etat.fiche !== a) return;
+  if (!x) return;
+  // Tout ce qui est présent, périmés compris, comme dans le reste de la fiche ; `x.stock`, le disponible, sert aux alertes.
+  const [lignes, magasins] = await Promise.all([api(`/api/e/stock?article_id=${a.id}`), magasinsDuLieu(lieu)]);
+  const present = repartirStock(lignes, [], [], magasins);
+  if (!zone || !zone.isConnected || etat.fiche !== a) return;
   const o = x.offres[0], u = x.unite, q = (n) => enUnites(n, u), stock = Number(x.stock), sorties = Number(x.sorties);
   const jours = sorties > 0 ? Math.floor(stock / (sorties / 30)) : null;
-  const carte = (lien, titre, fort, detail, alerte) => `<a href="${esc(lien)}" class="${alerte ? "alerte" : ""}"><span>${titre}</span><b>${fort}</b><small>${detail}</small></a>`;
+  const carte = (lien, titre, fort, detail, alerte) => `<a href="${esc(lien)}" class="${alerte ? "alerte" : ""}"><span>${titre}</span><b>${fort}</b><small title="${detail}">${detail}</small></a>`;
   zone.innerHTML = carte("#s-produits", "Acheter", o ? (o.prix === null ? "Prix à saisir" : prixVendu(o.prix * o.contenance, o.contenance)) : "Aucun fournisseur",
       o ? `${esc(o.conditionnement || u)} · ${esc(o.fournisseur)}${x.offres.length > 1 ? ` et ${x.offres.length - 1} autre${x.offres.length > 2 ? "s" : ""}` : ""}` : "à ajouter ci-dessous", !o)
     + carte(`#commande_ligne?article_id=${a.id}`, "En commande", Number(x.en_commande) ? q(x.en_commande) : "Rien d'attendu", Number(x.besoin) > 0 ? `à commander : ${q(x.besoin)}` : "pas de besoin d'après les seuils", Number(x.besoin) > 0)
-    + carte("#s-sites", `En stock · ${esc(lieu.nom)}`, `${q(stock)} ${minigraphe({ article_id: a.id, lieu_id: lieu.id }, `${a.designation} · ${lieu.nom}`, u)}`, [x.mini !== null ? `mini ${nf.format(Number(x.mini))}` : "", x.point !== null ? `commander à ${nf.format(Number(x.point))}` : "", x.maxi !== null ? `maxi ${nf.format(Number(x.maxi))}` : ""].filter(Boolean).join(" · ") || "aucun seuil",
+    + carte("#s-sites", `En stock · ${esc(lieu.nom)}`, `${q(present.total.ici)} ${minigraphe({ article_id: a.id, lieu_id: lieu.id }, `${a.designation} · ${lieu.nom}`, u)}`, [present.total.groupe !== present.total.ici ? `groupe ${nf.format(present.total.groupe)}` : "", present.perimesIci ? `dont périmés ${nf.format(present.perimesIci)}` : "", x.mini !== null ? `mini ${nf.format(Number(x.mini))}` : "", x.point !== null ? `commander à ${nf.format(Number(x.point))}` : "", x.maxi !== null ? `maxi ${nf.format(Number(x.maxi))}` : ""].filter(Boolean).join(" · ") || "aucun seuil",
       x.mini !== null && stock <= Number(x.mini))
     + carte(`#mouvement?article_id=${a.id}&circuit=distribution`, "Distribué en 30 jours", q(sorties), jours === null ? "aucune sortie" : `reste ${pluriel(jours, "jour")} de stock`);
   zone.title = lieu.nom;
@@ -160,6 +193,9 @@ async function sectionsArticle(a) {
   const lire = (nom, plus = "") => api(`/api/e/${nom}?article_id=${a.id}&limit=500${plus}`);
   const [refs, prix, conds, codes, sites, seuils, stock, pump, lots] = await Promise.all([lire("reference"), lire("article_fournisseur"), lire("conditionnement"),
     lire("code_barre"), lire("article_site"), lire("article_magasin"), lire("stock"), lire("valorisation"), lire("lot")]);
+  // Le lieu de la case « En stock » : pharmacie ou économat selon le circuit du type de produit.
+  const circuit = ((etat.natures || []).find((n) => n.code === a.nature) || {}).circuit === "economat" ? "economat" : "pui";
+  const lieu = lieuxVoisins().find((l) => l.type === circuit), reparti = repartirStock(stock, lots, refs, lieu ? await magasinsDuLieu(lieu) : []);
   const u = a.unite_stock || "unité", jour = aujourdhuiIso();
   const nombre = (v) => (v === null || v === undefined ? "" : nf.format(Number(v)));
   const badge = (t, cls = "") => ` <span class="badge petit ${cls}">${t}</span>`;
@@ -172,9 +208,13 @@ async function sectionsArticle(a) {
   const refsTriees = [...refs].sort((x, y) => y.actif - x.actif || x.rang - y.rang || x.id - y.id);
   const actives = refsTriees.filter((r) => r.actif);
   const masquerProduit = actives.length === 1 && refsTriees.length === 1 && produitVierge(actives[0]);
-  const refLot = new Map(lots.filter((l) => l.reference_id).map((l) => [l.lot, l.reference_id]));
-  const stockRef = new Map();
-  for (const s of stock) { const r = refLot.get(s.lot); if (r) stockRef.set(r, (stockRef.get(r) || 0) + Number(s.quantite)); }
+  // Même périmètre que la case « En stock » d'abord (le lieu), puis tout le groupe s'il y en a ailleurs.
+  const texteStock = (t) => {
+    if (!t || !t.groupe) return "";
+    const n = (v) => `${nombre(v)} ${esc(v > 1 ? pluriel_(u) : u)}`;
+    if (!lieu || t.ici === t.groupe) return `<b>${n(t.groupe)}</b> en stock${lieu ? "" : " dans le groupe"}`;
+    return `<span title="${esc(lieu.nom)} : ${nombre(t.ici)} · tout le groupe : ${nombre(t.groupe)}"><b>${n(t.ici)}</b> en stock · groupe ${nombre(t.groupe)}</span>`;
+  };
   const codeOff = (lib, v) => (v ? `<span class="discret">${lib}</span> <span class="code-officiel">${esc(v)}</span>` : "");
   // Code-barres d'un niveau : le CIP du produit s'écrit « = CIP » (il est déjà affiché sur la ligne du produit).
   const scansDe = (refId, condId) => codes.filter((c) => c.reference_id === refId && (c.conditionnement_id || null) === condId);
@@ -224,7 +264,7 @@ async function sectionsArticle(a) {
     const scanUnite = scans(r, null), prixUnite = sesPrix.filter((p) => !p.conditionnement_id).sort(triPrix);
     const uniteRepliee = !scanUnite && !prixUnite.length && sesBoites.length > 0;
     if (uniteRepliee) uniteCachee = true;
-    const enStock = stockRef.has(r.id) ? `${nombre(stockRef.get(r.id))} ${esc(stockRef.get(r.id) > 1 ? pluriel_(u) : u)} en stock` : "";
+    const enStock = texteStock(reparti.parProduit[r.id]);
     let html = masquerProduit ? "" : `<tr class="fa-produit${r.actif ? "" : " inactif"}" data-lien="reference/${r.id}">
         <td>${codeHtml(r.code)} <b>${esc(r.designation || a.designation)}</b>${r.rang === 1 && r.actif && actives.length > 1 ? badge("Retenu") : ""}${r.actif ? "" : badge("Inactif", "gris")}${produitVierge(r) ? badge("produit non précisé", "gris") : ""}</td>
         <td>${esc(r.laboratoire || "")}${r.reference_fabricant ? ` <span class="discret">réf. ${esc(r.reference_fabricant)}</span>` : ""}</td>
@@ -253,7 +293,8 @@ async function sectionsArticle(a) {
       html += `<tr class="fa-rien"><td class="${n1} discret" colspan="6">aucun prix : ${masquerProduit ? "l'article" : "ce produit"} ne peut pas être commandé${sesBoites.length ? "" : " (ajoutez sa boîte, ou un prix à l'unité)"}</td></tr>`;
     }
     return html;
-  }).join("");
+  }).join("") + (reparti.sansProduit.groupe ? `<tr class="fa-produit"><td colspan="3"><b>Produit non identifié</b> <span class="discret">stock sans lot, ou n° de lot commun à plusieurs produits</span></td>
+        <td class="num discret" colspan="2">${texteStock(reparti.sansProduit)}</td><td></td></tr>` : "");
   const enTete = `<thead><tr><th>${masquerProduit ? "" : "Produit › "}conditionnement › fournisseur</th><th>${masquerProduit ? "Contenu" : "Fabricant · contenu"}</th><th>${masquerProduit ? "Code-barres" : "Codes officiels · code-barres"}</th>
       <th class="num">Prix / ${esc(u)}</th><th class="num">Prix du conditionnement</th><th></th></tr></thead>`;
   const med = natureCorrespond(["@medicament"], a.nature);

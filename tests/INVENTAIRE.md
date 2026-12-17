@@ -236,6 +236,7 @@ Chaque cas porte son code dans tout ce qu'il crée.
 ## Évolution du stock : EVO
 
 - ✅ EVO01 Stock consolidé de tout le groupe (toutes PUI) : courbe et valeur ; un transfert interne ne compte ni en entrée ni en sortie.
+- ✅ EVO02 Fiche article : la case « En stock » est la somme des produits, dans le lieu et dans le groupe ; stock sans lot montré à part, périmés signalés.
 
 ## Valorisation : VAL
 
