@@ -821,7 +821,7 @@ pub static ENTITES: &[Entite] = &[
         nom: "stock",
         table: "stock",
         libelle: "Ligne de stock",
-        pluriel: "Stock",
+        pluriel: "Stock détaillé par lot",
         groupe: "Stock",
         etiquette: "(select a.code || ' – ' || a.designation from article a where a.id = t.article_id) \
                     || coalesce(' · lot ' || t.lot, '') || ' @ ' || (select m.code from magasin m where m.id = t.magasin_id)",
