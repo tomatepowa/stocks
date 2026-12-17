@@ -437,6 +437,8 @@ async function demarrer() {
     etat.typesEmplacement = schema.types_emplacement;
     etat.statuts = schema.statuts_article;
     etat.parametres = schema.parametres;
+    etat.metiers = schema.metiers || [];
+    choisirMetier();
     document.title = parametre("nom_installation", "Stocks pharmacie et économat");
     await Promise.all([chargerLieux(), chargerCodes()]);
     $("#etat-serveur").textContent = "connecté";
@@ -447,6 +449,7 @@ async function demarrer() {
     return;
   }
   dessinerMenu();
+  dessinerMetier();
   dessinerLieu();
   activerDateReference();
   document.body.classList.toggle("nav-repliee", prefs.lire("navRepliee", false));
@@ -519,7 +522,7 @@ const entreeOutil = (nom) => ({ nom, pluriel: OUTILS[nom][0], outil: true, lien:
 const lienEntree = (e) => esc(e.lien || `#${e.nom}`);
 
 /** Toutes les destinations du menu, à plat (pour la recherche). */
-const destinations = () => [...etat.groupes].flatMap(([g, l]) => l.map((e) => ({ ...e, groupe: g })));
+const destinations = () => [...etat.groupesTout].flatMap(([g, l]) => l.map((e) => ({ ...e, groupe: g })));
 const descDestination = (e) => (e.outil ? OUTILS[e.nom][2] : description(e) || "");
 
 function tuileHtml(e) {
@@ -536,8 +539,10 @@ function plansHtml(liste) {
 }
 
 function dessinerMenu() {
-  etat.groupes = groupesMenu();
-  $("#espaces").innerHTML = `<button type="button" class="espace-tout" data-groupe="*" title="Tout le menu">☰</button>`
+  etat.groupesTout = groupesMenu();
+  etat.groupes = groupesMetier(etat.groupesTout);
+  document.body.classList.toggle("menu-metier", etat.groupes !== etat.groupesTout);
+  $("#espaces").innerHTML = `<button type="button" class="espace-tout" data-groupe="*" title="${etat.groupes !== etat.groupesTout ? "Tout le menu, au-delà du métier" : "Tout le menu"}">☰</button>`
     + [...etat.groupes.keys()].map((g) => `<button type="button" data-groupe="${esc(g)}" class="${ETAPES[g] ? "pas" : "hors-parcours"}">${esc(g)}</button>`).join("");
   for (const b of $$("#espaces button")) {
     b.addEventListener("click", () => (etat.panneau === b.dataset.groupe ? fermerPanneau() : ouvrirPanneau(b.dataset.groupe)));
@@ -556,7 +561,7 @@ function dessinerMenu() {
 function ouvrirPanneau(g) {
   const p = $("#panneau-menu");
   etat.panneau = g;
-  const liste = g === "*" ? [...etat.groupes] : [[g, etat.groupes.get(g)]];
+  const liste = g === "*" ? [...etat.groupesTout] : [[g, etat.groupes.get(g)]];
   p.className = `panneau-menu${g === "*" || liste[0][1].some((e) => e.rubrique) ? " rubriques" : ""}${g === "*" ? " tout" : ""}`;
   p.innerHTML = `<div class="panneau-dedans">${plansHtml(liste)}
     <div class="panneau-pied"><button type="button" class="lien-aller">⌕ Chercher une fiche ou une page… <kbd>Ctrl K</kbd></button></div></div>`;
@@ -575,7 +580,7 @@ function fermerPanneau() {
 /** Étape en cours : celle du lien suivi, sinon celle où la page est rangée. */
 function marquerMenu(nom, etape) {
   etat.nomCourant = nom;
-  const g = etape || HORS_MENU[nom] || (nom && ([...(etat.groupes || [])].find(([, l]) => l.some((e) => e.nom === nom)) || [])[0]);
+  const g = etape || HORS_MENU[nom] || (nom && ([...(etat.groupesTout || [])].find(([, l]) => l.some((e) => e.nom === nom)) || [])[0]);
   for (const b of $$("#espaces button")) b.classList.toggle("actif", !!g && b.dataset.groupe === g);
 }
 

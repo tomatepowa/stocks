@@ -128,6 +128,17 @@ pub async fn schema_json(State(etat): State<Arc<Etat>>) -> Result<Json<Value>, E
         .query_one("select coalesce(json_agg(r order by r.ordre, r.libelle), '[]')::text from statut_article r", &[])
         .await?
         .get(0));
+    // Métiers actifs, avec leurs types de produits et les rôles de leurs lieux de travail.
+    let metiers = lire(c
+        .query_one(
+            "select coalesce(json_agg(x order by x.ordre, x.libelle), '[]')::text from (
+                select m.*, array(select n.nature from metier_nature n where n.metier_id = m.id order by n.nature) natures,
+                       array(select r.role from metier_role r where r.metier_id = m.id order by r.role) roles
+                  from metier m where m.actif) x",
+            &[],
+        )
+        .await?
+        .get(0));
     let parametres = lire(c
         .query_one("select coalesce(json_object_agg(cle, valeur), '{}')::text from parametre", &[])
         .await?
@@ -151,7 +162,7 @@ pub async fn schema_json(State(etat): State<Arc<Etat>>) -> Result<Json<Value>, E
         .unwrap_or_default();
     let mut d = schema::description();
     for e in d["entites"].as_array_mut().into_iter().flatten() {
-        let (magasin, emplacement) = (e["nom"] == "magasin", e["nom"] == "emplacement");
+        let (magasin, emplacement) = (e["nom"] == "magasin" || e["nom"] == "metier_role", e["nom"] == "emplacement");
         let article = e["nom"] == "article";
         for champ in e["champs"].as_array_mut().into_iter().flatten() {
             if champ["col"] == "nature" && champ["genre"] == "choix" {
@@ -172,6 +183,7 @@ pub async fn schema_json(State(etat): State<Arc<Etat>>) -> Result<Json<Value>, E
     d["roles_magasin"] = roles;
     d["types_emplacement"] = types_emplacement;
     d["statuts_article"] = statuts;
+    d["metiers"] = metiers;
     d["parametres"] = parametres;
     Ok(Json(d))
 }
@@ -512,6 +524,11 @@ pub async fn lister(
             ),
             // Articles que leur statut laisse commander, réceptionner ou délivrer (« commandable », « receptionnable », « delivrable »).
             ("_permet", "article") => Some("refus_statut(t.id, $::text) is null"),
+            // Types de produits d'un métier (« dm,dmi ») : articles, et ce qui désigne un article.
+            ("_natures", "article") => Some("t.nature = any(string_to_array($::text, ','))"),
+            ("_natures", "stock" | "lot" | "mouvement" | "article_magasin" | "dotation" | "reference" | "article_site" | "commande_ligne") => Some(
+                "t.article_id in (select a.id from article a where a.nature = any(string_to_array($::text, ',')))",
+            ),
             ("_pui", "mouvement") => Some(
                 "exists (select 1 from magasin m where m.id in (t.magasin_source_id, t.magasin_destination_id) and m.pui_id = $::text::bigint)",
             ),

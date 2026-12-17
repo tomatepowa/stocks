@@ -879,8 +879,11 @@ tr:has(.es-indication) td:nth-child(4) { min-width: 130px; }
 .espaces .pas + .pas::before { content: "›"; position: absolute; left: -3px; top: 50%; transform: translateY(-54%); color: var(--trait-fort); font-size: 17px; }
 .espaces .pas + .hors-parcours { margin-left: 8px; border-left: 1px solid var(--trait); }
 .espaces .hors-parcours { font-weight: 400; }
+.metier { width: 150px; min-height: 30px; padding: 3px 6px; font-weight: 600; text-overflow: ellipsis; }
 .lieu { width: 210px; min-height: 30px; padding: 3px 6px; font-weight: 600; background: var(--accent-fond); border-color: #c4d6e6; text-overflow: ellipsis; }
 .espaces .espace-tout { display: none; font-size: 16px; }
+/* Menu trié par métier : le reste du logiciel est à un clic. */
+.menu-metier .espaces .espace-tout { display: inline-flex; }
 .aller { height: 30px; min-width: 250px; margin-left: 8px; border: 1px solid var(--trait); border-radius: 999px; background: #f6f4ef;
   color: var(--fg-pale); justify-content: flex-start; gap: 8px; padding: 0 6px 0 12px; }
 .aller:hover { background: #fff; border-color: var(--accent); color: var(--fg-doux); }

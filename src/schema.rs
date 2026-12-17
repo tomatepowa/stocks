@@ -1016,6 +1016,46 @@ pub static ENTITES: &[Entite] = &[
         ],
     },
     Entite {
+        nom: "metier",
+        table: "metier",
+        libelle: "Métier",
+        pluriel: "Métiers",
+        groupe: "Paramètres",
+        etiquette: "t.libelle",
+        champs: &[
+            c("code", "Code", Texte).l().aide("Clé technique ; attribuée à la création, ne change jamais."),
+            c("libelle", "Libellé", Texte).req().l(),
+            c("description", "Ce que fait ce métier", TexteLong).l(),
+            c("menu", "Menu proposé", Choix(&[("complet", "Complet"), ("pharmacie", "Pharmacie"), ("economat", "Économat"), ("bloc", "Bloc opératoire"), ("comptabilite", "Comptabilité et audit")])).req().l().badge("*").aide("Pages mises en avant dans le menu et l'accueil. Les autres restent accessibles par « Tout le menu » (☰) et Ctrl K : ce n'est pas un droit."),
+            c("ordre", "Ordre d'affichage", Entier).l(),
+            c("actif", "Actif", Booleen).l(),
+        ],
+    },
+    Entite {
+        nom: "metier_nature",
+        table: "metier_nature",
+        libelle: "Type de produit du métier",
+        pluriel: "Types de produits des métiers",
+        groupe: "Paramètres",
+        etiquette: "(select m.libelle from metier m where m.id = t.metier_id) || ' : ' || coalesce((select n.libelle from nature n where n.code = t.nature), t.nature)",
+        champs: &[
+            c("metier_id", "Métier", Ref("metier")).req().l().p(1),
+            c("nature", "Type de produit", Choix(&[])).req().l().aide("Les listes d'articles, de stock et de mouvements s'ouvrent sur ces types (filtre à retirer d'un clic). Un métier sans type de produit les voit tous."),
+        ],
+    },
+    Entite {
+        nom: "metier_role",
+        table: "metier_role",
+        libelle: "Lieu de travail du métier",
+        pluriel: "Lieux de travail des métiers",
+        groupe: "Paramètres",
+        etiquette: "(select m.libelle from metier m where m.id = t.metier_id) || ' : ' || coalesce((select r.libelle from role_magasin r where r.code = t.role), t.role)",
+        champs: &[
+            c("metier_id", "Métier", Ref("metier")).req().l().p(1),
+            c("role", "Rôle de magasin", Choix(&[])).req().l().aide("Magasins proposés comme lieu de travail (réserve de pharmacie, économat, arsenal du bloc…). Un métier sans rôle travaille dans les pharmacies et les économats."),
+        ],
+    },
+    Entite {
         nom: "type_emplacement",
         table: "type_emplacement",
         libelle: "Type d'emplacement",
@@ -1057,7 +1097,7 @@ pub static ENTITES: &[Entite] = &[
                     || coalesce(' / ' || (select e.code from etablissement e where e.id = t.etablissement_id), '') \
                     || ' : ' || t.prefixe || lpad(t.prochain::text, t.longueur, '0')",
         champs: &[
-            c("entite", "Fichier", Choix(&[("article", "Articles"), ("fournisseur", "Fournisseurs"), ("commande", "Commandes"), ("reception", "Réceptions"), ("bon", "Bons"), ("mouvement", "Mouvements"), ("famille", "Familles"), ("etablissement", "Établissements"), ("entite_juridique", "Entités juridiques"), ("pui", "PUI"), ("referentiel", "Référentiels"), ("pole", "Pôles"), ("service", "Services"), ("uf", "UF"), ("magasin", "Magasins"), ("emplacement", "Emplacements"), ("source_externe", "Sources externes"), ("nature", "Types de produits"), ("role_magasin", "Rôles des magasins"), ("type_emplacement", "Types d'emplacement"), ("statut_article", "Statuts des articles"), ("connexion", "Connexions")])).req().l(),
+            c("entite", "Fichier", Choix(&[("article", "Articles"), ("fournisseur", "Fournisseurs"), ("commande", "Commandes"), ("reception", "Réceptions"), ("bon", "Bons"), ("mouvement", "Mouvements"), ("famille", "Familles"), ("etablissement", "Établissements"), ("entite_juridique", "Entités juridiques"), ("pui", "PUI"), ("referentiel", "Référentiels"), ("pole", "Pôles"), ("service", "Services"), ("uf", "UF"), ("magasin", "Magasins"), ("emplacement", "Emplacements"), ("source_externe", "Sources externes"), ("nature", "Types de produits"), ("role_magasin", "Rôles des magasins"), ("type_emplacement", "Types d'emplacement"), ("statut_article", "Statuts des articles"), ("metier", "Métiers"), ("connexion", "Connexions")])).req().l(),
             c("variante", "Variante", Texte).l().aide("Nature (articles) ou type (magasins, fournisseurs…) concerné ; vide : toutes les fiches du fichier."),
             c("prefixe", "Préfixe", Texte).l(),
             c("longueur", "Nombre de chiffres", Entier).req().l(),

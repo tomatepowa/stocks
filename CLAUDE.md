@@ -233,6 +233,10 @@ référentiels officiels dans [README.md](README.md).
 - **Types de produits** (médicament, DM, DMI, économat…) : table `nature`, paramétrable dans le
   menu « Réglages », jamais codés en dur. Côté schéma, les conditions passent par `@medicament`, `@dm`,
   `@pharmacie`. Tout réglage global va dans les paramètres généraux (table `parametre`) ; le reste se règle fiche par fiche, sans page « back-office » qui rassemblerait tout.
+- **Métiers** (table `metier`, paramétrable : pharmacie, économat, bloc, comptabilité, commissaire aux comptes) : choisis sur le poste comme le lieu de
+  travail ; chacun a un modèle de menu (`metier.menu`, `MENUS` dans `etapes.js`), ses types de produits (`metier_nature`, filtre `_natures` des listes) et
+  les rôles des magasins où il travaille (`metier_role` : lieux proposés ; un arsenal ou une armoire est un lieu à lui seul). **Ergonomie, pas un droit** :
+  tout reste accessible (☰, Ctrl K). Plus tard, chaque profil d'utilisateur recevra ses métiers, puis ses droits.
 - **Statut d'un article** (table `statut_article`, paramétrable : se commande, se réceptionne, se délivre, demande un remplaçant, archive) : les règles
   suivent ces propriétés, jamais un code (`refus_statut`, filtre `_permet`). `article.actif` en est déduit, jamais saisi ; `remplace_par_id` : le remplaçant.
 - **Rôles des magasins** (réserve de pharmacie, dépôt, armoire de service, économat…) : table `role_magasin`, paramétrable,

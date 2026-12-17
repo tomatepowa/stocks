@@ -2,26 +2,81 @@
 // Un compteur de l'accueil est le nombre de lignes de la liste qu'il ouvre : même adresse, mêmes filtres.
 "use strict";
 
+// ------------------------------------------------------------------ Métier (pharmacie, économat, bloc, comptabilité…)
+
+/** Métier choisi sur ce poste (table `metier`) : menu à sa mesure, types de produits et lieux de travail. Ce n'est pas un
+ *  droit : tout reste accessible par « Tout le menu » (☰) et Ctrl K. Plus tard, chaque profil d'utilisateur aura ses métiers. */
+function choisirMetier() {
+  const voulu = prefs.lire("metier", null);
+  etat.metier = etat.metiers.find((m) => m.code === voulu) || etat.metiers[0] || null;
+}
+
+/** Menus proposés (`metier.menu`) : pages gardées, ou retirées du menu complet. Un espace vidé disparaît. */
+const MENUS = {
+  complet: null,
+  pharmacie: { retirer: [] },
+  economat: { retirer: ["ruptures", "registre", "admin_pui", "rappel", "en_sus", "fichcomp", "sejour", "risque_service",
+    "carte_referentiels", "referentiel", "source_externe", "mises_a_jour", "import", "codes", "societes", "echanges", "connexion", "uf_externe"] },
+  bloc: { garder: ["receptionner", "reception", "vue_stock", "stock", "lot", "mouvement", "inventaire", "deplacement", "destruction",
+    "sortie", "retour_service", "transfert", "distributions", "sejour", "rappel", "article", "reference", "fournisseur"] },
+  comptabilite: { garder: ["commande", "tarifs", "reception", "vue_stock", "stock", "mouvement", "distributions", "valorisation", "cessions",
+    "article", "famille", "fournisseur", "etablissement", "entite_juridique", "compte_entite"] },
+};
+
+/** Menu du métier : le menu complet, trié selon son modèle. */
+function groupesMetier(tout) {
+  const modele = etat.metier && MENUS[etat.metier.menu];
+  if (!modele) return tout;
+  const garde = (nom) => (modele.garder ? modele.garder.includes(nom) : !modele.retirer.includes(nom));
+  return new Map([...tout].map(([g, l]) => [g, l.filter((e) => garde(e.nom))]).filter(([, l]) => l.length));
+}
+
+/** Listes ouvertes sur les types de produits du métier (filtre « Métier », à retirer d'un clic). */
+const LISTES_DU_METIER = new Set(["article", "reference", "stock", "lot", "mouvement", "article_magasin", "dotation"]);
+const naturesMetier = () => {
+  const n = (etat.metier && etat.metier.natures) || [];
+  return n.length && etat.natures.some((x) => x.actif && !n.includes(x.code)) ? n : [];
+};
+
+function dessinerMetier() {
+  const el = $("#metier");
+  el.innerHTML = etat.metiers.map((m) => `<option value="${esc(m.code)}" ${m === etat.metier ? "selected" : ""}>${esc(m.libelle)}</option>`).join("");
+  el.hidden = etat.metiers.length < 2;
+  el.title = `Mon métier : menu, accueil, types de produits et lieux de travail à sa mesure${etat.metier && etat.metier.description ? `\n${etat.metier.description}` : ""}`;
+  el.onchange = async () => {
+    if (etat.modifie && !(await demander("Abandonner la saisie en cours ?\nElle n'est pas enregistrée.", "Abandonner"))) { el.value = etat.metier.code; return; }
+    etat.modifie = false;
+    prefs.ecrire("metier", el.value);
+    location.assign("/");  // tout repart du métier choisi : menu, lieux, listes
+  };
+}
+
 // ------------------------------------------------------------------ Lieu de travail
 
 /** Listes ouvertes d'office sur le lieu de travail (filtre « Lieu », à retirer d'un clic). */
 const LISTES_DU_LIEU = new Set(["commande", "reception", "bon", "stock", "mouvement", "article_magasin", "magasin"]);
 
 /** Lieux de travail : les magasins livrés par les fournisseurs, regroupés comme pour les commandes (réserve,
- *  frigo et coffre d'une même pharmacie font un seul lieu). `id` : magasin qui représente le lieu. */
+ *  frigo et coffre d'une même pharmacie font un seul lieu), et les armoires ou arsenaux des rôles du métier (bloc),
+ *  chacun à part. Le métier ne garde que les magasins de ses rôles. `id` : magasin qui représente le lieu. */
 async function chargerLieux() {
-  const magasins = (await api("/api/e/magasin?_livrable=oui&actif=true")).sort((a, b) => a.id - b.id);
+  const roles = (etat.metier && etat.metier.roles) || [];
+  let magasins = await api("/api/e/magasin?_livrable=oui&actif=true");
+  const services = roles.filter((r) => (etat.roles.find((x) => x.code === r) || {}).type === "service");
+  if (services.length) magasins = magasins.concat((await api("/api/e/magasin?actif=true&type=service")).filter((m) => services.includes(m.role)));
+  if (roles.length) magasins = magasins.filter((m) => roles.includes(m.role));
+  magasins.sort((a, b) => a.id - b.id);
   const lieux = new Map();
   for (const m of magasins) {
-    const cle = [m.type, m.etablissement_id, m.pui_id].join("/");
+    const cle = m.type === "service" ? `service/${m.id}` : [m.type, m.etablissement_id, m.pui_id].join("/");
     if (!lieux.has(cle)) lieux.set(cle, { id: m.id, type: m.type, pui_id: m.pui_id, etablissement_id: m.etablissement_id,
-      site: decouper(m._l_etablissement_id)[1], pui: decouper(m._l_pui_id)[1], magasins: new Set() });
+      site: decouper(m._l_etablissement_id)[1], pui: decouper(m._l_pui_id)[1], libelle: m.libelle, magasins: new Set() });
     lieux.get(cle).magasins.add(m.id);
   }
   etat.lieux = [...lieux.values()];
   for (const l of etat.lieux) {
     const seul = etat.lieux.filter((x) => x.pui_id === l.pui_id).length === 1;
-    l.nom = l.type === "economat" ? `Économat ${l.site}` : seul ? l.pui : `${l.pui} (${l.site})`;
+    l.nom = l.type === "service" ? `${l.libelle} (${l.site})` : l.type === "economat" ? `Économat ${l.site}` : seul ? l.pui : `${l.pui} (${l.site})`;
   }
   const voulu = prefs.lire("lieu", null);
   etat.lieu = etat.lieux.find((l) => l.id === voulu) || etat.lieux[0] || null;
@@ -35,7 +90,7 @@ function dessinerLieu() {
     const l = etat.lieux.filter((x) => x.type === type).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
     return l.length ? `<optgroup label="${titre}">${l.map((x) => `<option value="${x.id}" ${x === etat.lieu ? "selected" : ""}>${esc(x.nom)}</option>`).join("")}</optgroup>` : "";
   };
-  el.innerHTML = options("Pharmacies", "pui") + options("Économats", "economat");
+  el.innerHTML = options("Pharmacies", "pui") + options("Économats", "economat") + options("Blocs et services", "service");
   el.hidden = !etat.lieu;
   el.onchange = async () => {
     if (etat.modifie && !(await demander("Abandonner la saisie en cours ?\nElle n'est pas enregistrée.", "Abandonner"))) { el.value = etat.lieu.id; return; }
@@ -68,11 +123,13 @@ const FILTRES_SPECIAUX = {
   _rupture: (v) => `En rupture : ${(lieuDuMagasin(v) || {}).nom || v}`,
   _a_remplir: (v) => `À réapprovisionner par : ${(lieuDuMagasin(v) || {}).nom || v}`,
   _depuis: () => "Ce mois-ci",
+  _natures: (v) => `Métier : ${v.split(",").map((c) => (etat.natures.find((n) => n.code === c) || {}).libelle || c).join(", ")}`,
 };
 
 /** Filtres d'une liste ouverte par une adresse. Le lieu de travail s'ajoute, sauf « _lieu= » vide. */
 function filtresAdresse(nom, requete = "") {
   const f = LISTES_DU_LIEU.has(nom) && etat.lieu ? { _lieu: String(etat.lieu.id) } : {};
+  if (LISTES_DU_METIER.has(nom) && naturesMetier().length) f._natures = naturesMetier().join(",");
   Object.assign(f, Object.fromEntries(new URLSearchParams(requete)));
   delete f.etape; delete f.q; delete f.tri;
   for (const k of Object.keys(f)) if (f[k] === "lieu") f[k] = etat.lieu ? String(etat.lieu.id) : "";
@@ -159,6 +216,7 @@ const HORS_MENU = { bon: null, commande_ligne: "Commander", patient: "Distribuer
   etablissement_referentiel: "Référentiels", article_fournisseur: "Référentiels", article_site: "Référentiels",
   conditionnement: "Référentiels", code_barre: "Référentiels", article_code_externe: "Référentiels" };
 
+/** Menu complet : toutes les pages, rangées par espace. */
 function groupesMenu() {
   const entree = (nom) => etat.entites[nom] || entreeOutil(nom);
   const groupes = new Map(Object.entries({ ...ETAPES, ...HORS_PARCOURS }).map(([g, rubriques]) =>
@@ -174,8 +232,28 @@ function groupesMenu() {
 
 // ------------------------------------------------------------------ Accueil : ce qui attend, étape par étape
 
-/** Pour chaque étape : des compteurs [libellé au singulier, au pluriel, adresse, à surveiller], puis des actions. */
+/** Pour chaque étape : des compteurs [libellé au singulier, au pluriel, adresse, à surveiller], puis des actions.
+ *  Le métier ne garde que les étapes de son menu ; la comptabilité regarde la valeur du stock et les cessions. */
 function travailDuLieu(l) {
+  const metier = etat.metier ? etat.metier.menu : "complet";
+  if (metier === "comptabilite") return {
+    Stocker: {
+      compteurs: [["lot périmé (à déprécier)", "lots périmés (à déprécier)", "#stock?etape=Stocker&_peremption=perime", true],
+        ["lot bientôt périmé", "lots bientôt périmés", "#stock?etape=Stocker&_peremption=proche"]],
+      actions: [["Vue du stock", "#vue_stock"], ["Valorisation", "#valorisation"]],
+    },
+    "Contrôler": {
+      compteurs: [["cession ce mois-ci", "cessions ce mois-ci", "#mouvement?etape=Contrôler&cession=true&_depuis=mois"],
+        ["commande reçue en partie", "commandes reçues en partie", "#commande?etape=Contrôler&statut=partielle"]],
+      actions: [["Cessions à facturer", "#cessions"]],
+    },
+  };
+  const travail = travailComplet(l);
+  if (l.type === "service") travail["Contrôler"] = { compteurs: [], actions: [["Rappel de lot", "#rappel"]] };
+  return Object.fromEntries(Object.entries(travail).filter(([etape]) => etat.groupes.has(etape)));
+}
+
+function travailComplet(l) {
   const pui = l.type === "pui";
   return {
     Commander: {
