@@ -29,6 +29,16 @@ fn attente(table: &str) -> String {
     format!("_attente_{table}")
 }
 
+/// Table des lignes qu'une version en attente ajoute, modifie ou retire (voir `lister_ecarts`).
+fn ecarts(table: &str) -> String {
+    format!("_ecarts_{table}")
+}
+
+async fn effacer_attente(tx: &Transaction<'_>, table: &str) -> Result<(), Erreur> {
+    tx.batch_execute(&format!("drop table if exists {}; drop table if exists {}", attente(table), ecarts(table))).await?;
+    Ok(())
+}
+
 // ------------------------------------------------------------------ Ce qui change pour nos produits
 
 /// Pour un référentiel : la fiche officielle d'un produit (`{t}` : la table, `r` la référence, `a` l'article), en textes,
@@ -229,6 +239,74 @@ async fn compter(c: &impl GenericClient, table: &str, neuve: &str) -> Result<(i6
     Ok((l.get(0), l.get(1), l.get(2)))
 }
 
+/// Au-delà (premier chargement, refonte d'un très gros référentiel), les lignes ne sont pas listées une à une.
+const ECARTS_MAX: i64 = 200_000;
+
+/// Code et désignation d'une ligne, lus dans `j` (la ligne en JSON) : certains référentiels n'ont qu'un code CIS ou UCD.
+fn designation(table: &str) -> (&'static str, &'static str) {
+    const PAR_CIS: &str = "(select min(x.specialite) from ref_cip x where x.cis = j->>'cis')";
+    const PAR_UCD: &str = "(select x.libelle from ref_ucd x where x.ucd7 = j->>'ucd7')";
+    match table {
+        "ref_cip" => ("j->>'cip13'", "concat_ws(' · ', j->>'specialite', nullif(j->>'presentation', j->>'specialite'))"),
+        "ref_ucd" | "ref_couteux_had" => ("j->>'ucd7'", "j->>'libelle'"),
+        "ref_indication" => ("j->>'ucd7'", PAR_UCD),
+        "ref_acces_derogatoire" => ("j->>'ucd7'", "coalesce(j->>'produit', j->>'libelle')"),
+        "ref_lpp_arbo" => ("j->>'chemin'", "j->>'libelle'"),
+        "ref_mitm" => ("j->>'cis'", "j->>'denomination'"),
+        "ref_eudamed" => ("j->>'primary_di'", "coalesce(j->>'nom_commercial', j->>'designation')"),
+        "ref_disponibilite" | "ref_cpd" | "ref_generique" | "ref_composition" | "ref_avis_has" => ("j->>'cis'", PAR_CIS),
+        _ => ("j->>'code'", "j->>'libelle'"),
+    }
+}
+
+/// Garde de côté les lignes qu'apporte, change ou retire la version en attente, pour les montrer avant de l'appliquer.
+/// Faux si elles sont trop nombreuses. Sans clé primaire, une ligne changée est une ligne retirée et une ajoutée.
+async fn lister_ecarts(tx: &Transaction<'_>, table: &str, total: i64) -> Result<bool, Erreur> {
+    if total > ECARTS_MAX {
+        return Ok(false);
+    }
+    let liste = ecarts(table);
+    if tx.query_one("select to_regclass($1) is not null", &[&liste]).await?.get(0) {
+        return Ok(true);
+    }
+    let neuve = attente(table);
+    let (cle, donnees) = officiel::cle_et_donnees(tx, table).await?;
+    let json = |p: &str| format!("to_jsonb({p}) - '{{recherche,chapitres,cles,ajoute_le,modifie_le}}'::text[]");
+    let source = match &cle {
+        Some(cle) => {
+            let premier = cle.split(", ").next().unwrap_or_default();
+            let de = |p: &str| donnees.iter().map(|x| format!("{p}.{x}")).collect::<Vec<_>>().join(", ");
+            let change = if donnees.is_empty() { "false".to_string() } else { format!("row({}) is distinct from row({})", de("t"), de("n")) };
+            format!(
+                "select case when t.{premier} is null then 'ajoutee' when n.{premier} is null then 'retiree' else 'modifiee' end as genre,
+                        case when t.{premier} is not null then {} end as avant, case when n.{premier} is not null then {} end as apres
+                   from {table} t full join {neuve} n using ({cle})
+                  where t.{premier} is null or n.{premier} is null or {change}",
+                json("t"), json("n")
+            )
+        }
+        None => {
+            let cols = donnees.join(", ");
+            format!(
+                "select 'ajoutee' as genre, null::jsonb as avant, {} as apres from (select {cols} from {neuve} except all select {cols} from {table}) x
+                 union all
+                 select 'retiree', {}, null from (select {cols} from {table} except all select {cols} from {neuve}) x",
+                json("x"), json("x")
+            )
+        }
+    };
+    let (code, nom) = designation(table);
+    tx.batch_execute(&format!(
+        "create table {liste} as
+         select row_number() over (order by d.nom, d.code, d.genre desc, d.j::text) as rang, d.genre, d.code, d.nom, d.avant, d.apres,
+                sans_accent(concat_ws(' ', d.nom, (select string_agg(v.value, ' ') from jsonb_each_text(d.j) v))) as recherche
+           from (select e.*, {code} as code, {nom} as nom
+                   from (select s.*, coalesce(s.apres, s.avant) as j from ({source}) s) e) d"
+    ))
+    .await?;
+    Ok(true)
+}
+
 /// Dernier paquet reçu du collecteur : la version est comparée à celle en place, puis appliquée d'office (rien de
 /// changé, ou référentiel réglé ainsi) ou mise en attente.
 pub async fn cloturer(c: &mut Object, table: &str, recu: &str, corps: &Value) -> Result<Response, Erreur> {
@@ -274,14 +352,17 @@ pub async fn cloturer(c: &mut Object, table: &str, recu: &str, corps: &Value) ->
         .await?
         .get(0);
     noter_changements(&tx, table, id).await?;
+    let changees = ajoutees + modifiees + retirees;
     let auto: bool = tx
         .query_one("select application = 'auto' from collecte_referentiel where referentiel = $1", &[&table])
         .await?
         .get(0);
+    let appliquee = alerte.is_none() && (auto || changees == 0);
+    if !appliquee {
+        lister_ecarts(&tx, table, changees).await?;
+    }
     tx.commit().await?;
 
-    let rien = ajoutees + modifiees + retirees == 0;
-    let appliquee = alerte.is_none() && (auto || rien);
     if appliquee {
         appliquer_version(c, id, "automatique").await?;
     }
@@ -306,8 +387,7 @@ async fn remplacer_attente(tx: &Transaction<'_>, table: &str) -> Result<(), Erre
         &[&table],
     )
     .await?;
-    tx.batch_execute(&format!("drop table if exists {}", attente(table))).await?;
-    Ok(())
+    effacer_attente(tx, table).await
 }
 
 /// Référentiel importé directement (outils/import_officiel.py) : noté dans l'historique, la version qui attendait n'a
@@ -345,6 +425,7 @@ async fn appliquer_version(c: &mut Object, id: i64, par: &str) -> Result<(), Err
         // version est perdue mais l'ancienne reste en place ; la prochaine vérification la renverra.
         let recu = format!("_import_{table}");
         tx.batch_execute(&format!("drop table if exists {recu}; alter table {neuve} rename to {recu}")).await?;
+        effacer_attente(&tx, &table).await?;
         tx.commit().await?;
         let r = officiel::appliquer_differences(c, &table, &recu, &libelle, &version, &fichier).await;
         if r.is_err() {
@@ -355,7 +436,7 @@ async fn appliquer_version(c: &mut Object, id: i64, par: &str) -> Result<(), Err
     let lignes = officiel::remplacer(&tx, &table, &format!("from {neuve}"), &[]).await?;
     officiel::noter_import(&tx, &table, &libelle, &version, &fichier, lignes as i64,
         l.get::<_, Option<i32>>(4).map(i64::from), l.get::<_, Option<i32>>(5).map(i64::from), l.get::<_, Option<i32>>(6).map(i64::from)).await?;
-    tx.batch_execute(&format!("drop table {neuve}")).await?;
+    effacer_attente(&tx, &table).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -444,6 +525,50 @@ pub async fn version(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Resu
     t.map(|t| json_brut(t, StatusCode::OK)).ok_or_else(|| Erreur(StatusCode::NOT_FOUND, "Version introuvable".into()))
 }
 
+/// `GET /api/collecte/version/{id}/lignes?genre=modifiee&q=…&depart=0` : les lignes qu'une version en attente ajoute,
+/// modifie ou retire, par cent ; `total` : celles qui répondent à la recherche, dans chaque genre.
+pub async fn lignes(
+    State(etat): State<Arc<Etat>>, Path(id): Path<i64>, Query(p): Query<HashMap<String, String>>,
+) -> Result<Response, Erreur> {
+    let mut c = etat.pool.get().await?;
+    let tx = c.transaction().await?;
+    let table: String = tx
+        .query_opt("select referentiel from collecte_version where id = $1", &[&id])
+        .await?
+        .ok_or_else(|| Erreur(StatusCode::NOT_FOUND, "Version introuvable".into()))?
+        .get(0);
+    verrouiller(&tx, &table).await?;
+    let l = tx
+        .query_one("select statut, (coalesce(ajoutees, 0) + coalesce(modifiees, 0) + coalesce(retirees, 0))::bigint from collecte_version where id = $1", &[&id])
+        .await?;
+    if l.get::<_, String>(0) != "en_attente" {
+        return Err(Erreur(StatusCode::CONFLICT, "Cette version a déjà été traitée".into()));
+    }
+    if !lister_ecarts(&tx, &table, l.get(1)).await? {
+        return Ok(json_brut(json!({"trop": true, "lignes": [], "total": {}}).to_string(), StatusCode::OK));
+    }
+    let genre = p.get("genre").map(String::as_str).unwrap_or("modifiee");
+    let depart: i64 = p.get("depart").and_then(|d| d.parse().ok()).unwrap_or(0).max(0);
+    let t: String = tx
+        .query_one(
+            &format!(
+                "with mots as (select coalesce(array_agg('%' || replace(replace(replace(m, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%'), '{{}}') as m
+                                 from regexp_split_to_table(sans_accent($2), '\\s+') m where m <> ''),
+                      trouvees as (select e.* from {} e, mots where e.recherche like all (mots.m))
+                 select json_build_object(
+                    'total', (select coalesce(json_object_agg(genre, n), '{{}}') from (select genre, count(*) as n from trouvees group by genre) x),
+                    'lignes', (select coalesce(json_agg(json_build_object('code', x.code, 'nom', x.nom, 'avant', x.avant, 'apres', x.apres) order by x.rang), '[]')
+                                 from (select * from trouvees where genre = $1 order by rang limit 100 offset $3) x))::text",
+                ecarts(&table)
+            ),
+            &[&genre, &p.get("q").map(String::as_str).unwrap_or_default(), &depart],
+        )
+        .await?
+        .get(0);
+    tx.commit().await?;
+    Ok(json_brut(t, StatusCode::OK))
+}
+
 /// `POST /api/collecte/version/{id}/{action}` : `appliquer` (confirmer si le fichier a anormalement baissé) ou `ecarter`.
 pub async fn decider(
     State(etat): State<Arc<Etat>>, Path((id, action)): Path<(i64, String)>, Json(corps): Json<Value>,
@@ -473,7 +598,7 @@ pub async fn decider(
                 &[&id],
             )
             .await?;
-            tx.batch_execute(&format!("drop table if exists {}", attente(&table))).await?;
+            effacer_attente(&tx, &table).await?;
             tx.commit().await?;
         }
         _ => return Err(requete(format!("Action inconnue : {action}"))),

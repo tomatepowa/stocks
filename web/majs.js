@@ -57,6 +57,128 @@ function avancerBarreMaj(el, s, repond) {
   $(".mj-pourcent", el).textContent = `${v.pourcent} %`;
 }
 
+// Colonnes des référentiels, telles que la fenêtre des modifications les nomme.
+const CHAMPS_MAJ = {
+  tarif: "Tarif", tarif_depuis: "Tarif depuis le", prix: "Prix public", prix_ht: "Prix HT", date_fin: "Fin de prise en charge", en_sus: "Liste en sus",
+  en_sus_depuis: "En sus depuis le", libelle: "Libellé", chemin: "Branche", type_prestation: "Type de prestation", indication: "Indication",
+  specialite: "Spécialité", presentation: "Présentation", libelle_atih: "Libellé ATIH", forme: "Forme", voies: "Voies", titulaire: "Titulaire",
+  etat: "Autorisation", commercialise: "Commercialisation", taux: "Remboursement", agrement_collectivites: "Agrément collectivités",
+  surveillance_renforcee: "Surveillance renforcée", cis: "CIS", cip7: "CIP7", cip13: "CIP13", ucd7: "UCD7", ucd13: "UCD13", code: "Code",
+  laboratoire: "Laboratoire", listes: "Listes", inscrit_le: "Inscrit le", radie_le: "Radié le", motif_fin: "Motif de fin", dci: "DCI", code_atc: "Classe ATC",
+  niveau: "Niveau", parent: "Classe du dessus", statut: "Statut", debut: "Début", fin: "Fin", mise_a_jour: "Mis à jour le", remise_dispo: "Remise à disposition le",
+  lien: "Lien", condition: "Condition", groupe: "Groupe générique", type: "Type", ordre: "Ordre", element: "Élément", code_substance: "Code de la substance",
+  substance: "Substance", dosage: "Dosage", reference_dosage: "Pour", nature: "Nature", liaison: "Liaison", avis: "Avis", dossier: "Dossier", motif: "Motif",
+  date_avis: "Date de l'avis", valeur: "Valeur", champ: "Champ", classe: "Classe", inscription: "Inscription", produit: "Produit", denomination: "Dénomination",
+  exploitant: "Exploitant", publie_le: "Publié le", basic_udi: "IUD-ID de base", nom_commercial: "Nom commercial", designation: "Désignation", modele: "Modèle",
+  reference_fabricant: "Réf. fabricant", fabricant: "Fabricant", srn: "SRN", mandataire: "Mandataire", classe_dm: "Classe de DM", legislation: "Législation",
+  emdn: "EMDN", sterile: "Stérile", implantable: "Implantable", reutilisable: "Réutilisable", latex: "Latex", actif: "Actif", sur_le_marche: "Sur le marché",
+  unite_utilisation: "Unité d'utilisation", conditionnements: "Conditionnements",
+};
+
+function valeurMaj(champ, v) {
+  if (v === null || v === undefined || v === "") return "—";
+  if (typeof v === "boolean") return v ? "oui" : "non";
+  if (["tarif", "prix", "prix_ht"].includes(champ)) return `${Number(v).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 4 })} €`;
+  if (Array.isArray(v)) return v.join(", ");
+  const d = /^(\d{4})-(\d\d)-(\d\d)$/.exec(v);
+  return d ? `${d[3]}/${d[2]}/${d[1]}` : String(v);
+}
+
+/** Ce qui change sur une ligne du référentiel : [{ champ, avant, apres }], sans les champs restés les mêmes. Ligne
+ *  ajoutée ou retirée : ses champs remplis, hors code et désignation (déjà affichés). */
+function champsChanges({ avant, apres, code, nom }) {
+  const tous = Object.keys(apres || avant);
+  if (avant && apres) {
+    return tous.filter((k) => JSON.stringify(avant[k]) !== JSON.stringify(apres[k]))
+      .map((k) => ({ champ: CHAMPS_MAJ[k] || k, avant: valeurMaj(k, avant[k]), apres: valeurMaj(k, apres[k]) }));
+  }
+  const ligne = apres || avant, vus = [code, ...String(nom || "").split(" · "), nom];
+  return tous.filter((k) => ligne[k] !== null && ligne[k] !== "" && !vus.includes(String(ligne[k])))
+    .map((k) => ({ champ: CHAMPS_MAJ[k] || k, avant: null, apres: valeurMaj(k, ligne[k]) }));
+}
+
+/** Nos articles touchés par une version, avant → après ; un produit changé sur plusieurs points n'est nommé qu'une fois. */
+function tableauArticlesMaj(changements, lien) {
+  let dernier = null;
+  return `<table><thead><tr><th>Article</th><th>Produit</th><th>Ce qui change</th><th>En place</th><th>Nouvelle version</th></tr></thead>
+    <tbody>${changements.map((c) => {
+      const meme = dernier === c.reference_id;
+      dernier = c.reference_id;
+      return `<tr><td>${meme ? "" : `<a href="#article/${c.article_id}" ${lien}>${codeHtml(c.article)} ${esc(c.designation)}</a>`}</td>
+        <td>${meme ? "" : `${codeHtml(c.produit)} ${esc(c.laboratoire || "")}`}</td><td>${esc(c.champ)}</td>
+        <td>${esc(c.avant || "—")}</td><td><b>${esc(c.apres || "—")}</b></td></tr>`;
+    }).join("")}</tbody></table>`;
+}
+
+/** Fenêtre des modifications d'une version en attente : nos articles touchés, puis toutes les lignes modifiées, ajoutées et
+ *  retirées. Rien n'est appliqué avant son bouton ; rend "appliquer", "ecarter", "passer" ou "" (Retour). `rang` : « 1 sur 3 ». */
+async function fenetreMaj(id, rang = "") {
+  const { version: v, libelle, changements } = await api(`/api/collecte/version/${id}`);
+  if (v.statut !== "en_attente") throw new Error("Cette version a déjà été traitée");
+  for (const x of $$("dialog.question")) x.close("");
+  const d = document.createElement("dialog"), articles = new Set(changements.map((c) => c.article_id)).size;
+  const onglets = [["articles", "Nos articles", articles], ["modifiee", "Modifiées", v.modifiees], ["ajoutee", "Ajoutées", v.ajoutees], ["retiree", "Retirées", v.retirees]];
+  let onglet = (onglets.find(([, , n]) => n) || onglets[0])[0], q = "", appel = 0;
+  d.className = "question mj-fenetre";
+  d.innerHTML = `<div class="mj-cadre"><div class="mj-entete"><h2>${esc(libelle)}${rang ? ` <span class="discret">${esc(rang)}</span>` : ""}</h2>
+      <div class="discret">${esc(v.version || "")} · ${nf.format(v.lignes)} lignes</div></div>
+    ${v.alerte ? `<p class="recap-alerte">${esc(v.alerte)}</p>` : ""}
+    <div class="mj-outils"><div class="onglets-circuit">${onglets.map(([o, nom, n]) =>
+      `<button type="button" data-onglet="${o}">${nom} <span class="mj-n">${n === null ? "" : nf.format(n)}</span></button>`).join("")}</div>
+      <input type="search" placeholder="Code, désignation…" aria-label="Rechercher dans les modifications"></div>
+    <div class="recap-table mj-lignes" tabindex="-1"></div>
+    <div class="actions"><button type="button" data-rendre="" autofocus>Retour</button><button type="button" data-rendre="ecarter">Écarter</button>
+      ${rang ? `<button type="button" data-rendre="passer">Passer</button>` : ""}
+      <button type="button" data-rendre="appliquer" class="principal">${v.alerte ? "Appliquer quand même" : "Appliquer cette version"}</button></div></div>`;
+  const zone = $(".mj-lignes", d), recherche = $("input", d);
+  const ligne = (l) => `<tr><td><b class="mj-code">${esc(l.code)}</b></td><td>${esc(l.nom || "")}</td><td>${champsChanges(l).map((c) =>
+    `<div><span class="discret">${esc(c.champ)}</span> ${c.avant === null ? esc(c.apres) : `${esc(c.avant)} → <b>${esc(c.apres)}</b>`}</div>`).join("")}</td></tr>`;
+  const montrer = async (depart = 0) => {
+    const moi = ++appel;
+    for (const b of $$("[data-onglet]", d)) { b.classList.toggle("actif", b.dataset.onglet === onglet); b.setAttribute("aria-pressed", b.dataset.onglet === onglet); }
+    recherche.hidden = onglet === "articles";
+    if (onglet === "articles") {
+      zone.innerHTML = changements.length ? tableauArticlesMaj(changements, `target="_blank" title="Ouvrir la fiche dans un nouvel onglet"`) : `<p class="vide">Aucun de nos articles n'est touché par cette version.</p>`;
+      zone.scrollTop = 0;
+      return;
+    }
+    if (!depart) zone.innerHTML = `<p class="vide">Chargement…</p>`;
+    let r;
+    try { r = await api(`/api/collecte/version/${id}/lignes?genre=${onglet}&depart=${depart}&q=${encodeURIComponent(q)}`); } catch (err) {
+      if (moi === appel) zone.innerHTML = `<p class="message erreur">${esc(err.message)}</p>`;
+      return;
+    }
+    if (moi !== appel) return;  // onglet ou recherche changés entre-temps
+    if (r.trop) { zone.innerHTML = `<p class="vide">Trop de changements pour les montrer un à un. Seuls nos articles touchés sont détaillés.</p>`; return; }
+    for (const [o, , n] of onglets.slice(1)) $(`[data-onglet="${o}"] .mj-n`, d).textContent = q ? `${nf.format(r.total[o] || 0)} sur ${nf.format(n)}` : nf.format(n);
+    const total = r.total[onglet] || 0, vues = depart + r.lignes.length;
+    if (!total) { zone.innerHTML = `<p class="vide">${q ? "Aucune ligne ne répond à cette recherche." : "Aucune ligne."}</p>`; return; }
+    if (!depart) {
+      zone.innerHTML = `<table><thead><tr><th>Code</th><th>Désignation</th><th>${{ modifiee: "Ce qui change", ajoutee: "Nouvelle ligne", retiree: "Ligne retirée" }[onglet]}</th></tr></thead><tbody></tbody></table>`;
+      zone.scrollTop = 0;
+    }
+    const suite = $(".mj-suite", zone);
+    if (suite) suite.remove();
+    $("tbody", zone).insertAdjacentHTML("beforeend", r.lignes.map(ligne).join(""));
+    if (vues < total) zone.insertAdjacentHTML("beforeend", `<button type="button" class="petit mj-suite" data-depart="${vues}">Afficher la suite (${nf.format(total - vues)})</button>`);
+  };
+  d.addEventListener("click", (ev) => {
+    const b = ev.target.closest("button");
+    if (!b) return;
+    if (b.dataset.rendre !== undefined) d.close(b.dataset.rendre);
+    else if (b.dataset.onglet) { onglet = b.dataset.onglet; montrer(); } else if (b.dataset.depart) { b.disabled = true; montrer(Number(b.dataset.depart)); }
+  });
+  let attendre;
+  recherche.addEventListener("input", () => { clearTimeout(attendre); attendre = setTimeout(() => { q = recherche.value.trim(); montrer(); }, 250); });
+  d.addEventListener("keydown", (ev) => ev.stopPropagation());  // pas de raccourci de la page derrière
+  document.body.append(d);
+  montrer();
+  return new Promise((rendre) => {
+    d.addEventListener("close", () => { clearTimeout(attendre); d.remove(); rendre(d.returnValue); });
+    d.showModal();
+  });
+}
+
 async function pageMisesAJour() {
   $("#page").innerHTML = `<div class="tete-liste"><h1>Mises à jour des référentiels</h1><span class="compte" id="mj-etat"></span><span class="espace"></span>
       <label class="interrupteur" title="Le collecteur vérifie chaque source à son rythme ; sinon, seulement à la demande"><input type="checkbox" id="mj-active"> Vérification automatique</label>
@@ -84,17 +206,34 @@ async function pageMisesAJour() {
     const id = b.dataset.id;
     if (b.dataset.agir === "verifier") return agir(() => poster("/api/collecte/verifier", { source: id }));
     if (b.dataset.agir === "voir") return voirChangements(b, id);
+    const ecarter = async (i) => {
+      if (!(await demander("Écarter cette version ?\nElle ne sera plus proposée ; la prochaine version publiée le sera.", "Écarter"))) return false;
+      await poster(`/api/collecte/version/${i}/ecarter`);
+      return true;
+    };
     if (b.dataset.agir === "ecarter") {
-      if (!(await demander("Écarter cette version ?\nElle ne sera plus proposée ; la prochaine version publiée le sera.", "Écarter"))) return;
-      return agir(() => poster(`/api/collecte/version/${id}/ecarter`), "Version écartée.");
+      let fait = false;
+      await agir(async () => { fait = await ecarter(id); });
+      if (fait) message("Version écartée.", "ok");
+      return;
     }
-    b.disabled = true;
-    if (b.dataset.agir === "tout") {
-      return agir(async () => { for (const i of id.split(",")) await poster(`/api/collecte/version/${i}/appliquer`); }, "Nouvelles versions appliquées.");
-    }
-    let fait = false;
-    await agir(async () => { fait = await apiConfirme(`/api/collecte/version/${id}/appliquer`, "POST", {}); });
-    if (fait) message("Nouvelle version appliquée.", "ok");
+    // Rien ne s'applique sans être passé par la fenêtre des modifications ; à la suite s'il y en a plusieurs.
+    const ids = id.split(","), bilan = { appliquer: 0, ecarter: 0 };
+    await agir(async () => {
+      for (const [n, i] of ids.entries()) {
+        const choix = await fenetreMaj(i, ids.length > 1 ? `${n + 1} sur ${ids.length}` : "");
+        if (!choix) break;
+        if (choix === "appliquer") {
+          message("Mise en place de la nouvelle version…", "ok");
+          for (const x of $$(".mj-attente button, [data-agir=relire]")) x.disabled = true;  // rendus quand la page se redessine
+          await poster(`/api/collecte/version/${i}/appliquer`, { _confirme: true });  // l'alerte était dans la fenêtre
+          bilan.appliquer++;
+        }
+        if (choix === "ecarter" && await ecarter(i)) bilan.ecarter++;
+      }
+    });
+    const s = (n) => (n > 1 ? "s" : ""), dit = [[bilan.appliquer, "appliquée"], [bilan.ecarter, "écartée"]].filter(([n]) => n).map(([n, m]) => `${n} version${s(n)} ${m}${s(n)}`);
+    if (dit.length) message(`${dit.join(", ")}.`, "ok");
   });
   $("#mj-corps").addEventListener("change", (ev) => {
     const s = ev.target;
@@ -137,16 +276,15 @@ async function dessinerMaj(tout) {
 
   const attente = d.sources.flatMap((s) => s.referentiels.filter((r) => r.attente).map((r) => ({ ...r.attente, nom: r.libelle })));
   attente.sort((a, b) => b.articles - a.articles);
-  const simples = attente.filter((v) => !v.alerte);
   const ouverts = new Set($$("tr.mj-detail", zone).map((x) => x.dataset.version));
   const aValider = attente.length ? `<div class="mj-titre"><h2>À valider</h2>
-      ${simples.length > 1 ? `<button type="button" class="petit" data-agir="tout" data-id="${simples.map((v) => v.id).join(",")}">Tout appliquer (${simples.length})</button>` : ""}</div>
+      ${attente.length > 1 ? `<button type="button" class="petit" data-agir="relire" data-id="${attente.map((v) => v.id).join(",")}" title="Une fenêtre après l'autre, chacune à appliquer, passer ou écarter">Tout relire (${attente.length})</button>` : ""}</div>
     <div class="tableau"><table class="mj-attente"><thead><tr><th>Référentiel</th><th>Nouvelle version</th><th>Lignes</th><th>Nos articles</th><th></th></tr></thead>
     <tbody>${attente.map((v) => `<tr data-version="${v.id}"><td><b>${esc(v.nom)}</b></td>
       <td>${esc(v.version || "")}<div class="discret">reçue le ${quandMaj(v.recue_le)}</div></td>
       <td>${esc(ecartsMaj(v))}<div class="discret">sur ${nf.format(v.lignes)}</div>${v.alerte ? `<div class="badge petit alerte">${esc(v.alerte)}</div>` : ""}</td>
-      <td>${v.articles ? `<button type="button" class="petit" data-agir="voir" data-id="${v.id}">${nf.format(v.articles)} article${v.articles > 1 ? "s" : ""} touché${v.articles > 1 ? "s" : ""}</button>` : `<span class="discret">aucun touché</span>`}</td>
-      <td class="mj-actions"><button type="button" class="petit principal" data-agir="appliquer" data-id="${v.id}">Appliquer</button>
+      <td>${v.articles ? `<b>${nf.format(v.articles)}</b> article${v.articles > 1 ? "s" : ""} touché${v.articles > 1 ? "s" : ""}` : `<span class="discret">aucun touché</span>`}</td>
+      <td class="mj-actions"><button type="button" class="petit principal" data-agir="relire" data-id="${v.id}">Voir et appliquer…</button>
         <button type="button" class="petit" data-agir="ecarter" data-id="${v.id}">Écarter</button></td></tr>`).join("")}</tbody></table></div>`
     : `<p class="mj-rien">Aucune nouvelle version à valider.</p>`;
 
@@ -197,13 +335,5 @@ async function voirChangements(bouton, id) {
   let d;
   try { d = await api(`/api/collecte/version/${id}`); } catch (err) { message(err.message, "erreur"); return; }
   if (!ligne.isConnected) return;
-  let dernier = null;
-  ligne.insertAdjacentHTML("afterend", `<tr class="mj-detail" data-version="${esc(id)}"><td colspan="${ligne.children.length}"><table><thead><tr><th>Article</th><th>Produit</th><th>Ce qui change</th><th>En place</th><th>Nouvelle version</th></tr></thead>
-    <tbody>${d.changements.map((c) => {
-      const meme = dernier === c.reference_id;
-      dernier = c.reference_id;
-      return `<tr><td>${meme ? "" : `<a href="#article/${c.article_id}" data-tunnel="1">${codeHtml(c.article)} ${esc(c.designation)}</a>`}</td>
-        <td>${meme ? "" : `${codeHtml(c.produit)} ${esc(c.laboratoire || "")}`}</td><td>${esc(c.champ)}</td>
-        <td>${esc(c.avant || "—")}</td><td><b>${esc(c.apres || "—")}</b></td></tr>`;
-    }).join("")}</tbody></table></td></tr>`);
+  ligne.insertAdjacentHTML("afterend", `<tr class="mj-detail" data-version="${esc(id)}"><td colspan="${ligne.children.length}">${tableauArticlesMaj(d.changements, `data-tunnel="1"`)}</td></tr>`);
 }

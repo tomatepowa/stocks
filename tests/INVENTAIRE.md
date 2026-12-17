@@ -118,7 +118,8 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ COD04 BDPM complète : classement (listes, stupéfiants) et prescription restreinte (dont la prescription hospitalière) proposés d'après les conditions de
   délivrance, écart avec l'article signalé ; tension d'approvisionnement de l'ANSM sur l'article, son produit et la
   présentation à choisir ; derniers SMR et ASMR de la HAS avec le lien vers l'avis ; MITM ; agrément aux collectivités.
-- ✅ COD05 Mises à jour des référentiels : une nouvelle version attend la validation, ses effets sur nos articles sont listés ;
+- ✅ COD05 Mises à jour des référentiels : une nouvelle version attend la validation, ses effets sur nos articles sont listés,
+  et chaque ligne modifiée, ajoutée ou retirée se lit dans une fenêtre avant de l'appliquer ;
   écartée, elle ne revient pas ; appliquée, elle remplace celle en place ; un fichier amputé ne s'applique jamais d'office.
   Lecture des listes en sus de l'ATIH (suppressions, radiations partielles, dates) : `test_outils.py`.
 - ✅ COD06 Avancement de la vérification d'une source : pourcentage et temps restant, sans faux pourcentage pendant les calculs de la

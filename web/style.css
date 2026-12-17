@@ -1575,6 +1575,19 @@ body.en-tunnel.mode-fiche .cadre { grid-template-columns: minmax(0, 1fr); }
 .mj-sources td:nth-child(4) { width: 150px; }
 .mj-sources .mj-tete td { background: var(--fond-doux); border-top: 1px solid var(--trait-fort); }
 .mj-ref { padding-left: 20px !important; }
+/* Fenêtre des modifications d'une version, avant de l'appliquer. */
+dialog.question.mj-fenetre { width: min(1180px, calc(100% - 32px)); max-width: none; max-height: calc(100vh - 16px); padding: 14px 18px; }
+.mj-cadre { display: flex; flex-direction: column; gap: 8px; height: calc(100vh - 60px); }
+.mj-outils { display: flex; align-items: center; gap: 12px; }
+.mj-outils .onglets-circuit { margin: 0; }
+.mj-outils input { margin-left: auto; width: 260px; }
+.mj-n { font-variant-numeric: tabular-nums; }
+.mj-lignes { flex: 1 1 0; min-height: 0; max-height: none; overflow: auto; }
+.mj-lignes td { vertical-align: top; overflow-wrap: anywhere; }
+.mj-lignes td:nth-child(3):last-child { width: 48%; }
+.mj-code { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
+.mj-suite { display: block; margin: 8px auto; }
+.mj-cadre .actions { margin: 0; }
 /* Avancement d'une vérification ; « inconnue » : la base calcule sans dire où elle en est. */
 .mj-avance { display: grid; grid-template-columns: minmax(80px, 320px) 44px 1fr; align-items: center; column-gap: 8px; row-gap: 2px; }
 .mj-jauge { height: 8px; border-radius: 4px; background: var(--trait-fort); overflow: hidden; }

@@ -205,6 +205,7 @@ async fn main() -> Result<()> {
         .route("/api/collecte/source/{source}/avancement", post(collecte::avancer))
         .route("/api/collecte/referentiel/{table}", put(collecte::regler_referentiel))
         .route("/api/collecte/version/{id}", get(collecte::version))
+        .route("/api/collecte/version/{id}/lignes", get(collecte::lignes))
         .route("/api/collecte/version/{id}/{action}", post(collecte::decider))
         .route("/api/collecte/depot", post(collecte::deposer).layer(DefaultBodyLimit::max(200 * 1024 * 1024)))
         .route("/api/collecte/depot/{id}", get(collecte::depot).delete(collecte::depot_range))

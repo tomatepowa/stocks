@@ -4,13 +4,14 @@ import gzip
 import json
 import pathlib
 
+import front
 from api import ok, refuse
 
 CODE = "COD05"
 TITRE = "Nouvelle version d'un référentiel : comparée à celle en place, elle attend la validation ; ses effets sur nos articles sont listés"
 THEME = "Codes"
 A_VOIR = ["Référentiels › Mises à jour des référentiels : une version « Essai COD05 » de la LPP à valider, avec le tarif qui change pour un DMI ; "
-          "« Écarter » ou « Appliquer »"]
+          "« Voir et appliquer… » montre nos articles touchés et chaque ligne modifiée, ajoutée ou retirée avant d'appliquer"]
 
 ICI = pathlib.Path(__file__).resolve().parents[1] / "referentiels"
 DMI = "8133835"  # tête de hanche du socle
@@ -57,12 +58,22 @@ def verifier(S, R):
     assert c and all((x["champ"], x["apres"]) == ("Tarif LPP", "1300,00 €") for x in c), c
     assert ok("/collecte?compte=oui")["total"] >= 1
 
+    # Avant d'appliquer, chaque ligne changée se lit (avant et après), se cherche, et l'écran n'en montre que les écarts.
+    l = ok(f"/collecte/version/{b['version_id']}/lignes")
+    assert l["total"] == {"modifiee": 1} and [x["code"] for x in l["lignes"]] == [DMI], l
+    assert (float(l["lignes"][0]["avant"]["tarif"]), l["lignes"][0]["apres"]["tarif"]) == (origine, 1300), l
+    vus = front.executer("majs.js", "champsChanges", l["lignes"][0], avec=["CHAMPS_MAJ", "valeurMaj"])
+    assert [(x["champ"], x["apres"].replace("\u202f", " ")) for x in vus] == [("Tarif", "1 300,00 €")], vus
+    assert ok(f"/collecte/version/{b['version_id']}/lignes?q={DMI}")["total"] == {"modifiee": 1}
+    assert ok(f"/collecte/version/{b['version_id']}/lignes?q=absent%25")["total"] == {}
+
     # Écartée : elle ne revient pas, et ne se traite plus.
     ok(f"/collecte/version/{b['version_id']}/ecarter", {})
     assert en_attente("ref_lpp") is None and en_place(DMI) == origine
     assert ok("/collecte/connue?referentiel=ref_lpp&empreinte=cod05-b")["connue"]
     assert not ok("/collecte/connue?referentiel=ref_lpp&empreinte=cod05-c")["connue"]
     refuse("déjà été traitée", f"/collecte/version/{b['version_id']}/appliquer", {})
+    refuse("déjà été traitée", f"/collecte/version/{b['version_id']}/lignes")
 
     # Appliquée : le nouveau tarif est en place.
     b = envoyer("ref_lpp", lpp_modifiee(1300), "cod05-d")
@@ -77,6 +88,8 @@ def verifier(S, R):
     b = envoyer("ref_disponibilite", ruptures["lignes"][: len(ruptures["lignes"]) // 2], "cod05-f")
     assert b["alerte"] and not b["appliquee"], b
     refuse("À confirmer", f"/collecte/version/{b['version_id']}/appliquer", {})
+    l = ok(f"/collecte/version/{b['version_id']}/lignes?genre=retiree")  # sans clé : des lignes retirées, au nom de la spécialité
+    assert l["total"] == {"retiree": b["retirees"]} and all(x["apres"] is None and x["code"] for x in l["lignes"]), l
 
     # EUDAMED, appliqué d'office : mis à jour par différence.
     b = envoyer("ref_eudamed", extrait("ref_eudamed")["lignes"][1:], "cod05-g")

@@ -99,7 +99,7 @@ Référentiels › **Mises à jour des référentiels**.
 
 - **Vérification automatique** : à cocher. Chaque source a son rythme (BDPM, UCD et LPP chaque jour, EUDAMED et les indications en sus, publiées chaque mois, chaque semaine, à partir de 5 h) ; « Vérifier maintenant » marche toujours.
 - **Avancement** : pendant une vérification, une barre suit le téléchargement et l'envoi (pourcentage, temps restant), puis la mise en place, dont la base ne donne pas la durée. Interrompue par un redémarrage, la vérification reprend d'elle-même.
-- **À valider** : une nouvelle version est comparée à celle en place ; la page montre ce qui change pour nos articles (prix, tarif, radiation, liste en sus, délivrance…). On l'applique ou on l'écarte. Les ruptures de l'ANSM et EUDAMED s'appliquent d'office ; c'est réglable référentiel par référentiel.
+- **À valider** : une nouvelle version est comparée à celle en place ; la page montre ce qui change pour nos articles (prix, tarif, radiation, liste en sus, délivrance…). « Voir et appliquer… » ouvre la fenêtre des modifications : nos articles touchés, puis chaque ligne modifiée, ajoutée ou retirée (recherche par code ou désignation). On l'applique ou on l'écarte. Les ruptures de l'ANSM et EUDAMED s'appliquent d'office ; c'est réglable référentiel par référentiel.
 - **Garde-fous** : une version qui perd plus de 20 % de ses lignes (réglable) ne s'applique jamais d'office ; un fichier illisible ou manquant laisse la version en place.
 - **Fichiers à déposer**, une fois par an (« Déposer un fichier… ») : `ref_cip_AAAA.xlsx` et `ref_ucd_AAAA.xlsx` (ATIH), `NB_AAAA_atc1` à `atc5.CSV.gz` (Open Medic). Un serveur sans Internet reçoit tous ses fichiers ainsi (sauf EUDAMED, trop gros).
 
