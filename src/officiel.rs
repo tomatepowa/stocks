@@ -191,6 +191,7 @@ pub async fn appliquer_differences(
     let preference = preference(table);
     // Différence calculée à côté, sans toucher au référentiel : les lignes nouvelles ou changées.
     let (neuf, diff) = (format!("_neuf_{table}"), format!("_diff_{table}"));
+    collecte::noter_travail(&*c, table, "recherche des différences").await?;
     c.batch_execute(&format!(
         "drop table if exists {neuf}; drop table if exists {diff};
          create unlogged table {neuf} as select distinct on ({cle}) {cle}, {liste} from {attente} order by {cle}{preference};
@@ -225,6 +226,7 @@ pub async fn appliquer_differences(
     // Beaucoup de changements (premier chargement, refonte du fichier) : écrire ligne à ligne dans une table indexée serait
     // très long. La nouvelle version est construite à côté, indexée d'un coup, puis échangée avec l'ancienne en un instant.
     let reconstruire = (ajoutees + modifiees + retirees) * 10 > avant.max(total) * 3;
+    collecte::noter_travail(&*c, table, "écriture des lignes").await?;
     if reconstruire {
         let neuve = format!("{table}_neuve");
         let index: Vec<(String, String, bool)> = c
@@ -258,7 +260,8 @@ pub async fn appliquer_differences(
             e2 = egal("d", "n"),
         ))
         .await?;
-        for (nom, def, primaire) in &index {
+        for (i, (nom, def, primaire)) in index.iter().enumerate() {
+            collecte::noter_travail(&*c, table, &format!("index {} sur {}", i + 1, index.len())).await?;
             let def = def
                 .replacen(&format!("INDEX {nom} ON "), &format!("INDEX {nom}_neuve ON "), 1)
                 .replacen(&format!(".{table} USING"), &format!(".{neuve} USING"), 1);
@@ -268,6 +271,7 @@ pub async fn appliquer_differences(
                     .await?;
             }
         }
+        collecte::noter_travail(&*c, table, "mise en service").await?;
         c.batch_execute(&format!("analyze {neuve}; reset maintenance_work_mem")).await?;
         // Échange : un instant de verrou, le temps que finissent les lectures en cours.
         let tx = c.transaction().await?;

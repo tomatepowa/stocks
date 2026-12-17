@@ -1575,6 +1575,17 @@ body.en-tunnel.mode-fiche .cadre { grid-template-columns: minmax(0, 1fr); }
 .mj-sources td:nth-child(4) { width: 150px; }
 .mj-sources .mj-tete td { background: var(--fond-doux); border-top: 1px solid var(--trait-fort); }
 .mj-ref { padding-left: 20px !important; }
+/* Avancement d'une vérification ; « inconnue » : la base calcule sans dire où elle en est. */
+.mj-avance { display: grid; grid-template-columns: minmax(80px, 320px) 44px 1fr; align-items: center; column-gap: 8px; row-gap: 2px; }
+.mj-jauge { height: 8px; border-radius: 4px; background: var(--trait-fort); overflow: hidden; }
+.mj-jauge i { display: block; height: 100%; border-radius: 4px; background: var(--accent); transition: width 1s linear; }
+.mj-jauge.inconnue i { width: 30%; animation: mj-va-et-vient 1.8s ease-in-out infinite alternate; }
+.mj-avance.alerte .mj-jauge i { background: var(--alerte); animation: none; }
+.mj-pourcent { font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.mj-texte { grid-column: 1 / -1; font-size: 12.5px; color: var(--fg-doux); }
+.mj-avance.alerte .mj-texte { color: var(--alerte); }
+@keyframes mj-va-et-vient { to { transform: translateX(234%); } }
+@media (prefers-reduced-motion: reduce) { .mj-jauge i { transition: none; } .mj-jauge.inconnue i { width: 100%; opacity: .45; animation: none; } }
 .mj-erreur { color: var(--alerte); font-size: 12.5px; }
 .mj-fichiers { font-size: 12.5px; }
 .mj-fichiers summary, .mj-historique summary { cursor: pointer; color: var(--fg-doux); }

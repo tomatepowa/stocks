@@ -181,6 +181,10 @@ EUDAMED_URL = "https://api.datalake.sante.service.ec.europa.eu/eudamed-udi-full/
 AGENT = "StocksPUI/0.1 (gestion des stocks hospitaliers)"
 
 
+def avancement(etape, detail=None, fait=None, total=None, lignes=None):
+    """Où en est le travail, en octets ou en lignes : le collecteur la remplace pour l'afficher ; ici, rien."""
+
+
 def telecharger_eudamed(dossier):
     """Télécharge le fichier complet d'EUDAMED dans le dossier, seulement s'il a changé depuis le dernier
     téléchargement (ETag gardé à côté, réponse 304 sinon). curl : présent sous Windows et Linux, suit le proxy
@@ -191,7 +195,15 @@ def telecharger_eudamed(dossier):
     if os.path.exists(fichier) and os.path.exists(etag):
         cmd += ["-H", f"If-None-Match: {open(etag, encoding='utf-8').read().strip()}"]
     print("Téléchargement d'EUDAMED (seulement s'il a changé)…")
-    code = subprocess.run(cmd + [EUDAMED_URL], capture_output=True, text=True).stdout.strip()[-3:]
+    with subprocess.Popen(cmd + [EUDAMED_URL], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as p:
+        while True:
+            try:
+                code = p.communicate(timeout=2)[0].strip()[-3:]
+                break
+            except subprocess.TimeoutExpired:  # taille annoncée par les derniers en-têtes reçus (redirection, reprise)
+                annonce = re.findall(r"(?im)^content-length:\s*(\d+)", open(entetes, encoding="latin-1").read()) if os.path.exists(entetes) else []
+                avancement("telechargement", os.path.basename(fichier), os.path.getsize(partiel) if os.path.exists(partiel) else 0,
+                           int(annonce[-1]) if annonce else None)
     texte = open(entetes, encoding="latin-1").read() if os.path.exists(entetes) else ""
     for f in (entetes,):
         if os.path.exists(f):
@@ -205,9 +217,10 @@ def telecharger_eudamed(dossier):
         if os.path.exists(partiel):
             os.remove(partiel)
         sys.exit(f"  ÉCHEC du téléchargement d'EUDAMED (réponse {code or 'aucune'}).")
-    with gzip.open(partiel) as g:  # fichier complet et lisible
+    taille = os.path.getsize(partiel)
+    with open(partiel, "rb") as brut, gzip.open(brut) as g:  # fichier complet et lisible
         while g.read(1 << 24):
-            pass
+            avancement("telechargement", "contrôle du fichier", brut.tell(), taille)
     os.replace(partiel, fichier)
     m = re.findall(r"(?im)^etag:\s*(.+?)\s*$", texte)
     if m:
@@ -714,8 +727,11 @@ def eudamed(d, forcer=False):
     listes = eudamed_listes()
 
     def lignes():
-        with gzip.open(f, "rt", encoding="utf-8") as flux:
-            for texte in flux:
+        taille = os.path.getsize(f)
+        with open(f, "rb") as brut, gzip.open(brut, "rt", encoding="utf-8") as flux:
+            for n, texte in enumerate(flux):
+                if n % 5000 == 0:
+                    avancement("envoi", "ref_eudamed", brut.tell(), taille)
                 if not texte.strip():
                     continue
                 x = json.loads(texte)

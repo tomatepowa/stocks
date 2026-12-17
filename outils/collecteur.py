@@ -256,6 +256,29 @@ REQUIS = {"indications": ["REFERENTIEL_UCD_INDICATION_LES_COMPLET_RTU_*.csv", "R
           "lpp": ["lpp-dbf-*.zip", "Historique liste LPP en sus*.xls*"]}
 
 
+# ------------------------------------------------------------------ Avancement montré dans la page
+
+class Suivi:
+    """Signale où en est la source vérifiée : à chaque étape, puis toutes les 2 s au plus. Un échec est sans conséquence."""
+
+    def __init__(self, source):
+        self.source, self.dernier, self.quand, self.lignes = source, None, 0.0, None
+
+    def __call__(self, etape, detail=None, fait=None, total=None, lignes=None):
+        if (etape, detail) != self.dernier:
+            self.lignes = None
+        elif time.monotonic() - self.quand < 2:
+            self.lignes = lignes or self.lignes
+            return
+        self.lignes = lignes or self.lignes
+        self.dernier, self.quand = (etape, detail), time.monotonic()
+        try:
+            appeler(f"/collecte/source/{self.source}/avancement",
+                    {"etape": etape, "detail": detail, "fait": fait, "total": total, "lignes": self.lignes}, delai=10)
+        except Exception:  # noqa: BLE001
+            pass
+
+
 # ------------------------------------------------------------------ Envoi au serveur
 
 class Envoi:
@@ -263,6 +286,12 @@ class Envoi:
 
     def __init__(self, dossier, fichiers_en_place):
         self.dossier, self.en_place, self.bilan, self.manques = dossier, fichiers_en_place, [], []
+
+    @staticmethod
+    def envoyees(n):
+        """Lignes envoyées, jointes au prochain avancement signalé."""
+        if isinstance(lecture.avancement, Suivi):
+            lecture.avancement.lignes = n
 
     def complet(self, table, fichiers):
         """Une version ne perd pas une de ses sources : sans le fichier annuel de l'ATIH, par exemple, le référentiel des
@@ -297,14 +326,23 @@ class Envoi:
             return
         entete = {"table": table, "attente": True, "libelle": libelle, "version": version, "empreinte": empreinte,
                   "fichier": ", ".join(os.path.basename(f) for f in fichiers)}
-        etape, paquet = "debut", []
+        # Liste déjà lue : avancement en lignes ; sinon, la lecture du fichier donne sa position (eudamed).
+        etape, paquet, envoyees, total = "debut", [], 0, len(lignes) if isinstance(lignes, list) else None
+        if total is not None:
+            lecture.avancement("envoi", table, 0, total, 0)
         for x in lignes:
             paquet.append(x)
             if len(paquet) >= taille:
                 demander("/officiel/import", {**entete, "etape": etape, "lignes": paquet})
+                envoyees += len(paquet)
                 etape, paquet = "suite", []
+                if total is not None:
+                    lecture.avancement("envoi", table, envoyees, total, envoyees)
+                else:
+                    self.envoyees(envoyees)
         if etape == "debut":
             demander("/officiel/import", {**entete, "etape": "debut", "lignes": []})
+        lecture.avancement("comparaison", table)
         b = demander("/officiel/import", {**entete, "etape": "fin", "lignes": paquet})
         changes = b["ajoutees"] + b["modifiees"] + b["retirees"]
         print(f"  {table} : {b['lignes']} lignes ; +{b['ajoutees']} ~{b['modifiees']} -{b['retirees']}"
@@ -319,7 +357,9 @@ def verifier(source, dossier, en_place):
     demander(f"/collecte/source/{source}/etat", {"etape": "debut"})
     telechargements, etapes = SOURCES[source]
     erreurs, envoi = [], Envoi(dossier, en_place)
-    lecture.envoyer, lecture.envoyer_paquets = envoi.envoyer, envoi.envoyer_paquets
+    lecture.envoyer, lecture.envoyer_paquets, lecture.avancement = envoi.envoyer, envoi.envoyer_paquets, Suivi(source)
+    if telechargements:
+        lecture.avancement("telechargement")
     for t in telechargements:
         try:
             t(dossier)
@@ -329,6 +369,7 @@ def verifier(source, dossier, en_place):
     if absents:
         erreurs.append(f"rien n'est lu tant qu'il manque : {', '.join(absents)}")
     for etape in [] if absents else etapes:
+        lecture.avancement("lecture")
         try:
             getattr(lecture, etape)(dossier)
         except Exception as e:  # noqa: BLE001
@@ -342,8 +383,9 @@ def verifier(source, dossier, en_place):
     demander(f"/collecte/source/{source}/etat", {"etape": "fin", "bilan": bilan, "erreur": " ; ".join(erreurs)[:1000] or None})
 
 
-def passage(dossier):
-    travail = demander("/collecte/travail", {})
+def passage(dossier, libre=True):
+    """`libre` : rien n'est en cours ici ; une vérification interrompue (redémarrage) est alors reprise."""
+    travail = demander("/collecte/travail", {"libre": libre})
     for d in travail["depots"]:
         nom = os.path.basename(d["nom"].replace("\\", "/"))
         partiel = os.path.join(dossier, f".partiel-{nom}")
@@ -380,7 +422,7 @@ if __name__ == "__main__":
     lecture.API, lecture.STRICT = API, True
     os.makedirs(args[0], exist_ok=True)
     if une_fois:
-        passage(args[0])
+        passage(args[0], libre=False)  # le collecteur permanent travaille peut-être à côté
         sys.exit()
     threading.Thread(target=signaler, daemon=True).start()
     print(f"Collecteur : {API}", flush=True)

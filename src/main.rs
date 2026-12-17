@@ -89,6 +89,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("011_facturation", include_str!("../migrations/011_facturation.sql")),
     ("012_fhir", include_str!("../migrations/012_fhir.sql")),
     ("013_sauvegarde_restaurable", include_str!("../migrations/013_sauvegarde_restaurable.sql")),
+    ("014_avancement_collecte", include_str!("../migrations/014_avancement_collecte.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {
@@ -201,6 +202,7 @@ async fn main() -> Result<()> {
         .route("/api/collecte/connue", get(collecte::connue))
         .route("/api/collecte/source/{source}", put(collecte::regler_source))
         .route("/api/collecte/source/{source}/etat", post(collecte::suivre))
+        .route("/api/collecte/source/{source}/avancement", post(collecte::avancer))
         .route("/api/collecte/referentiel/{table}", put(collecte::regler_referentiel))
         .route("/api/collecte/version/{id}", get(collecte::version))
         .route("/api/collecte/version/{id}/{action}", post(collecte::decider))

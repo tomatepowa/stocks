@@ -397,6 +397,10 @@ pub async fn lire(State(etat): State<Arc<Etat>>, Query(p): Query<HashMap<String,
                             'rythme_jours', s.rythme_jours, 'verifiee_le', s.verifiee_le, 'erreur', s.erreur, 'bilan', s.bilan,
                             'en_cours', s.en_cours_depuis is not null and s.en_cours_depuis > now() - interval '6 hours',
                             'demandee', s.demandee_le is not null, 'a_faire', {A_FAIRE},
+                            'avancement', case when s.en_cours_depuis is not null and s.etape is not null then
+                                json_build_object('etape', s.etape, 'detail', s.etape_detail, 'fait', s.fait, 'total', s.total,
+                                    'lignes', s.lignes_envoyees, 'secondes', extract(epoch from now() - s.etape_depuis)::int,
+                                    'immobile', extract(epoch from now() - s.avance_le)::int) end,
                             'fichiers', (select json_agg(json_build_object('exemple', f.exemple, 'automatique', f.automatique,
                                                 'adresse', f.adresse) order by f.automatique desc, f.exemple)
                                            from collecte_fichier f where s.source = any(f.sources)),
@@ -540,10 +544,19 @@ pub async fn deposer(State(etat): State<Arc<Etat>>, Query(p): Query<HashMap<Stri
 // ------------------------------------------------------------------ Côté collecteur
 
 /// `POST /api/collecte/travail` : le collecteur signale sa présence, et reçoit les fichiers déposés et les sources à
-/// vérifier, avec les fichiers dont vient chaque version en place.
-pub async fn travail(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
+/// vérifier, avec les fichiers dont vient chaque version en place. `{"libre": true}` : il n'a rien en cours ; une
+/// vérification encore notée en cours a été interrompue (collecteur ou serveur relancé), elle est à refaire.
+pub async fn travail(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     c.execute("update collecte_etat set vu_le = now()", &[]).await?;
+    if corps["libre"] == true {
+        c.execute(
+            "update collecte_source set en_cours_depuis = null, etape = null, demandee_le = coalesce(demandee_le, now())
+              where en_cours_depuis is not null",
+            &[],
+        )
+        .await?;
+    }
     let t: String = c
         .query_one(
             &format!(
@@ -580,11 +593,11 @@ pub async fn suivre(State(etat): State<Arc<Etat>>, Path(source): Path<String>, J
     let c = etat.pool.get().await?;
     match corps["etape"].as_str() {
         Some("debut") => {
-            c.execute("update collecte_source set en_cours_depuis = now(), demandee_le = null where source = $1", &[&source]).await?
+            c.execute("update collecte_source set en_cours_depuis = now(), demandee_le = null, etape = null where source = $1", &[&source]).await?
         }
         Some("fin") => {
             c.execute(
-                "update collecte_source set en_cours_depuis = null, verifiee_le = now(), erreur = $2, bilan = $3 where source = $1",
+                "update collecte_source set en_cours_depuis = null, etape = null, verifiee_le = now(), erreur = $2, bilan = $3 where source = $1",
                 &[&source, &corps["erreur"].as_str(), &corps["bilan"].as_str()],
             )
             .await?
@@ -592,6 +605,39 @@ pub async fn suivre(State(etat): State<Arc<Etat>>, Path(source): Path<String>, J
         _ => return Err(requete("Étape : « debut » ou « fin »")),
     };
     Ok(fait())
+}
+
+/// Où en est la vérification en cours. Sans `total`, la durée est inconnue. Une étape (ou son détail) qui change repart
+/// de zéro ; `avance_le` ne bouge que si quelque chose a progressé.
+const AVANCER: &str = "update collecte_source s
+    set etape_depuis = case when (s.etape, s.etape_detail) is distinct from ($2, $3) then now() else s.etape_depuis end,
+        avance_le = case when (s.etape, s.etape_detail, s.fait, s.lignes_envoyees) is distinct from ($2, $3, $4, $6) then now() else s.avance_le end,
+        etape = $2, etape_detail = $3, fait = $4, total = $5, lignes_envoyees = $6
+  where s.source = $1 and s.en_cours_depuis is not null";
+
+/// `POST /api/collecte/source/{source}/avancement` `{"etape", "detail", "fait", "total", "lignes"}`.
+pub async fn avancer(State(etat): State<Arc<Etat>>, Path(source): Path<String>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
+    let etape = corps["etape"].as_str().unwrap_or_default();
+    if !["telechargement", "lecture", "envoi", "comparaison", "mise_en_place"].contains(&etape) {
+        return Err(requete("Étape : « telechargement », « lecture », « envoi », « comparaison » ou « mise_en_place »"));
+    }
+    etat.pool
+        .get()
+        .await?
+        .execute(
+            AVANCER,
+            &[&source, &etape, &corps["detail"].as_str(), &corps["fait"].as_i64(), &corps["total"].as_i64(), &corps["lignes"].as_i64()],
+        )
+        .await?;
+    Ok(fait())
+}
+
+/// Mise en place d'un très gros référentiel : le travail en cours (sans effet si sa source n'est pas en vérification).
+pub async fn noter_travail(c: &impl GenericClient, table: &str, travail: &str) -> Result<(), Erreur> {
+    let source: Option<String> =
+        c.query_opt("select source from collecte_referentiel where referentiel = $1", &[&table]).await?.map(|l| l.get(0));
+    c.execute(AVANCER, &[&source, &"mise_en_place", &travail, &None::<i64>, &None::<i64>, &None::<i64>]).await?;
+    Ok(())
 }
 
 /// `GET /api/collecte/connue?referentiel=…&empreinte=…` : ce contenu est-il celui de la dernière version reçue (en

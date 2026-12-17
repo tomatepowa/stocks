@@ -12,6 +12,51 @@ function ecartsMaj(v) {
     .map(([n, m]) => `${nf.format(n)} ${m}${n > 1 ? "s" : ""}`).join(", ") || "aucun changement";
 }
 
+const dureeMaj = (s) => (s < 60 ? "moins d'une minute" : s < 5400 ? `${Math.round(s / 60)} min` : `${nf.format(Math.round(s / 360) / 10)} h`);
+
+/** Où en est une source en cours : { etape, texte, pourcent (null : durée inconnue), alerte }. */
+function avancementMaj(s, repond) {
+  const a = s.avancement;
+  if (!repond) return { etape: "arret", texte: "Interrompue : le collecteur ne répond plus, il reprendra à son redémarrage", pourcent: null, alerte: true };
+  if (!a) return { etape: "debut", texte: "Vérification en cours…", pourcent: null, alerte: false };
+  const part = a.total ? Math.min(a.fait / a.total, 1) : null;
+  const octets = a.etape === "telechargement";
+  const taille = (n) => (n >= 1e9 ? `${nf.format(Math.round(n / 1e7) / 100)} Go` : `${nf.format(Math.round(n / 1e6))} Mo`);
+  const referentiel = ((s.referentiels || []).find((r) => r.referentiel === a.detail) || {}).libelle;
+  const infos = [];
+  if (octets && a.fait) infos.push(a.total ? `${taille(a.fait)} sur ${taille(a.total)}` : taille(a.fait));
+  if (!octets && a.lignes) infos.push(`${nf.format(a.lignes)} lignes`);
+  // Bloqué ? Téléchargement et envoi progressent sans cesse ; la base, elle, ne dit rien pendant un long calcul.
+  const alerte = a.immobile > (octets || a.etape === "envoi" ? 180 : 1800);
+  if (alerte) infos.push(`rien n'avance depuis ${dureeMaj(a.immobile)}`);
+  else if (part > 0.02 && part < 1 && a.secondes >= 15) infos.push(`encore ${dureeMaj(a.secondes * (1 - part) / part)}`);
+  else if (part === null && a.secondes >= 60) infos.push(`depuis ${dureeMaj(a.secondes)}`);
+  const nom = { telechargement: "Téléchargement", lecture: "Lecture des fichiers", envoi: "Envoi dans la base", comparaison: "Comparaison avec la version en place", mise_en_place: "Mise en place" }[a.etape];
+  return { etape: `${a.etape} ${a.detail || ""}`, texte: [`${nom}${referentiel || a.detail ? ` : ${referentiel || a.detail}` : ""}`, ...infos].join(" · "),
+    pourcent: part === null ? null : Math.floor(part * 100), alerte };
+}
+
+function barreMaj(s, repond) {
+  const v = avancementMaj(s, repond), inconnu = v.pourcent === null;
+  return `<div class="mj-avance${v.alerte ? " alerte" : ""}" data-avance="${esc(s.source)}" data-etape="${esc(v.etape)}">
+    <div class="mj-jauge${inconnu ? " inconnue" : ""}" role="progressbar" aria-label="${esc(s.libelle)}" aria-valuemin="0" aria-valuemax="100"${inconnu ? "" : ` aria-valuenow="${v.pourcent}"`}><i${inconnu ? "" : ` style="width:${v.pourcent}%"`}></i></div>
+    <b class="mj-pourcent">${inconnu ? "" : `${v.pourcent} %`}</b><div class="mj-texte">${esc(v.texte)}</div></div>`;
+}
+
+/** Met à jour une barre sur place (le mouvement reste continu) ; elle n'est redessinée que si l'étape change. */
+function avancerBarreMaj(el, s, repond) {
+  const v = avancementMaj(s, repond);
+  if (el.dataset.etape !== v.etape || v.alerte !== el.classList.contains("alerte") || (v.pourcent === null) !== $(".mj-jauge", el).classList.contains("inconnue")) {
+    el.outerHTML = barreMaj(s, repond);
+    return;
+  }
+  $(".mj-texte", el).textContent = v.texte;
+  if (v.pourcent === null) return;
+  $(".mj-jauge", el).setAttribute("aria-valuenow", v.pourcent);
+  $(".mj-jauge i", el).style.width = `${v.pourcent}%`;
+  $(".mj-pourcent", el).textContent = `${v.pourcent} %`;
+}
+
 async function pageMisesAJour() {
   $("#page").innerHTML = `<div class="tete-liste"><h1>Mises à jour des référentiels</h1><span class="compte" id="mj-etat"></span><span class="espace"></span>
       <label class="interrupteur" title="Le collecteur vérifie chaque source à son rythme ; sinon, seulement à la demande"><input type="checkbox" id="mj-active"> Vérification automatique</label>
@@ -21,7 +66,7 @@ async function pageMisesAJour() {
     <div id="message"></div><div id="mj-corps"><p class="vide">Chargement…</p></div>`;
   const agir = async (f, texte) => {
     try { await f(); message(texte || "", "ok"); } catch (err) { message(err.message, "erreur"); }
-    await dessinerMaj();
+    await dessinerMaj(true);
   };
   const poster = (url, corps = {}, methode = "POST") => api(url, { method: methode, body: JSON.stringify(corps) });
   $("#mj-active").addEventListener("change", (ev) => agir(() => poster("/api/parametres", { collecte_active: ev.target.checked }, "PUT")));
@@ -56,15 +101,36 @@ async function pageMisesAJour() {
     if (s.dataset.rythme) agir(() => poster(`/api/collecte/source/${s.dataset.rythme}`, s.value ? { actif: true, rythme_jours: Number(s.value) } : { actif: false }, "PUT"));
     if (s.dataset.application) agir(() => poster(`/api/collecte/referentiel/${s.dataset.application}`, { application: s.value }, "PUT"));
   });
-  await dessinerMaj();
+  await dessinerMaj(true);
 }
 
-async function dessinerMaj() {
+/** `tout` : redessiner la page ; sinon, seulement les barres tant que rien d'autre n'a changé (une liste ouverte le reste). */
+async function dessinerMaj(tout) {
   const zone = $("#mj-corps");
   if (!zone) return;
   let d;
-  try { d = await api("/api/collecte"); } catch (err) { zone.innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; return; }
+  clearTimeout(etat.suiviMaj);
+  const suivre = () => { clearTimeout(etat.suiviMaj); etat.suiviMaj = setTimeout(dessinerMaj, 3000); };
+  try { d = await api("/api/collecte"); } catch (err) {
+    if (!zone.isConnected) return;
+    // Serveur relancé pendant le suivi : la page reste affichée et réessaie.
+    if (tout !== true) { message("Le serveur ne répond pas, nouvel essai…", "erreur"); etat.coupureMaj = true; suivre(); return; }
+    zone.innerHTML = `<p class="message erreur">${esc(err.message)}</p>`;
+    return;
+  }
   if (!zone.isConnected) return;
+  if (etat.coupureMaj) { etat.coupureMaj = false; message(""); }
+  // Vérification en cours : la page suit toute seule.
+  if (d.sources.some((s) => s.en_cours || s.demandee) || d.depots.length) suivre();
+  const signature = JSON.stringify({ ...d, vu_le: d.repond ? null : d.vu_le, sources: d.sources.map((s) => ({ ...s, avancement: null })) });
+  if (tout !== true && signature === etat.signatureMaj) {
+    for (const s of d.sources) {
+      const el = $(`[data-avance="${s.source}"]`, zone);
+      if (el) avancerBarreMaj(el, s, d.repond);
+    }
+    return;
+  }
+  etat.signatureMaj = signature;
   $("#mj-active").checked = d.active;
   $("#mj-etat").innerHTML = d.repond ? `<span class="badge ok">Collecteur en marche</span>`
     : `<span class="badge alerte" title="À lancer sur le serveur : docker compose --profile collecte up -d">Collecteur ${d.vu_le ? `arrêté, vu le ${quandMaj(d.vu_le)}` : "pas encore lancé"}</span>`;
@@ -86,7 +152,7 @@ async function dessinerMaj() {
 
   const rythmes = [[1, "chaque jour"], [7, "chaque semaine"], [30, "chaque mois"], ["", "à la demande"]];
   const etatSource = (s) => {
-    if (s.en_cours) return `<span class="badge attention">en cours…</span>`;
+    if (s.en_cours) return barreMaj(s, d.repond);
     if (s.demandee) return `<span class="badge attention">${d.repond ? "va commencer…" : "attend le collecteur"}</span>`;
     return `${s.erreur ? `<span class="badge alerte">échec</span> <span class="mj-erreur">${esc(s.erreur)}</span>` : s.verifiee_le ? `<span class="badge ok">${esc(s.bilan || "vérifiée")}</span>` : `<span class="badge gris">jamais vérifiée</span>`}
       ${s.verifiee_le ? `<div class="discret">le ${quandMaj(s.verifiee_le)}</div>` : ""}`;
@@ -122,9 +188,6 @@ async function dessinerMaj() {
     const b = $(`button[data-agir="voir"][data-id="${id}"]`, zone);
     if (b) voirChangements(b, id);
   }
-  // Vérification en cours : la page suit toute seule.
-  clearTimeout(etat.suiviMaj);
-  if (d.sources.some((s) => s.en_cours || s.demandee) || d.depots.length) etat.suiviMaj = setTimeout(dessinerMaj, 4000);
 }
 
 /** Déplie sous la ligne ce que la version change pour nos produits (avant → après). */
