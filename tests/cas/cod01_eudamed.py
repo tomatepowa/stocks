@@ -68,6 +68,10 @@ def verifier(S, R):
     assert cherche("OFB010210G") == ["05600434540209"]
     assert cherche("58032248510451") == ["08032248510456"]
     assert KITPACK in cherche("kitpack lohmann")
+    # Un mot court précise un mot plus long ; seul, il ne cherche pas (l'index ne le sert pas : 8 millions de lignes relues).
+    assert cherche("osteofit 1g") == ["05600434540209"] and cherche("kitpack osteofit") == []
+    assert cherche("1g mm") == []
+    assert cherche("osteofit%bcp") == [] and cherche("prs_500") == [], "« % » et « _ » pris à la lettre"
 
     # Fiche du produit : le dispositif désigné par son code-barres (IUD-ID).
     o = ok(f"/officiel/reference/{R['produit']}")

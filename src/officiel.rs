@@ -465,7 +465,21 @@ pub async fn reference(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Re
     Ok(json_brut(t, StatusCode::OK))
 }
 
-/// `GET /api/officiel/recherche?type=cip|ucd|lpp|atc&q=…` : 25 lignes du référentiel dont le code
+/// Filtre des dispositifs d'EUDAMED (8 millions de lignes) sur les mots cherchés : une condition `like` par mot, la seule
+/// forme que l'index trigramme sait servir (un `not exists` sur la liste des mots relit toute la table : 19 s). Les motifs
+/// sont les paramètres $2, $3… L'index demande trois lettres ou chiffres de suite : sans un tel mot (« ch 12 »), pas de
+/// recherche par mots, il reste l'IUD-ID et la référence exacts.
+fn filtre_eudamed(mots: &[String]) -> (String, Vec<String>) {
+    if !mots.iter().any(|m| m.split(|c: char| !c.is_alphanumeric()).any(|x| x.chars().count() >= 3)) {
+        return (String::new(), Vec::new());
+    }
+    let motifs: Vec<String> =
+        mots.iter().map(|m| format!("%{}%", m.replace('\\', r"\\").replace('%', r"\%").replace('_', r"\_"))).collect();
+    let conditions: Vec<String> = (2..motifs.len() + 2).map(|n| format!("r.recherche like ${n}")).collect();
+    (format!("or ({})", conditions.join(" and ")), motifs)
+}
+
+/// `GET /api/officiel/recherche?type=cip|ucd|lpp|atc|eudamed&q=…` : 25 lignes du référentiel dont le code
 /// commence par la recherche ou dont le libellé la contient.
 pub async fn rechercher(
     State(etat): State<Arc<Etat>>,
@@ -488,14 +502,14 @@ pub async fn rechercher(
                             or not exists (select 1 from unnest(mots.a) m where position(m in r.recherche) = 0)
                          order by contient_mots(r.libelle, $1) desc, r.date_fin nulls first, r.en_sus desc, r.libelle limit 25",
         // Dispositifs : IUD-ID (de tout niveau) ou référence du fabricant exacts, sinon les mots du nom, du modèle, du
-        // fabricant. Ceux qui sont sur le marché de l'Union d'abord.
-        Some("eudamed") => "select to_jsonb(r) - 'cles' - 'recherche' as j from ref_eudamed r, mots
+        // fabricant. Ceux qui sont sur le marché de l'Union d'abord. Mis en forme après le tri : un mot courant trouve
+        // des centaines de milliers de dispositifs.
+        Some("eudamed") => "select to_jsonb(e) - 'cles' - 'recherche' as j from (select r.* from ref_eudamed r
                              where r.cles @> array[cle_code('iud_id', $1)]
                                 or lower(r.reference_fabricant) = lower($1)
-                                or (cardinality(mots.a) > 0 and length($1) >= 3
-                                    and not exists (select 1 from unnest(mots.a) m where r.recherche not like '%' || m || '%'))
+                                {mots}
                              order by r.cles @> array[cle_code('iud_id', $1)] desc, lower(r.reference_fabricant) = lower($1) desc,
-                                      r.sur_le_marche desc, r.nom_commercial, r.reference_fabricant limit 25",
+                                      r.sur_le_marche desc, r.nom_commercial, r.reference_fabricant limit 25) e",
         Some("atc") => "select to_json(r) as j from ref_atc r
                          where r.code ilike $1 || '%' or contient_mots(r.libelle, $1)
                          order by r.code limit 25",
@@ -503,8 +517,26 @@ pub async fn rechercher(
     };
     // 25 propositions par défaut (listes de choix) ; jusqu'à 500 pour les outils.
     let limite: i64 = params.get("limite").and_then(|v| v.parse().ok()).unwrap_or(25).clamp(1, 500);
-    let sql = sql.replace("limit 25", &format!("limit {limite}"));
-    let c = etat.pool.get().await?;
+    let mut sql = sql.replace("limit 25", &format!("limit {limite}"));
+    let mut c = etat.pool.get().await?;
+    let c = c.transaction().await?;
+    let mut motifs = Vec::new();
+    if params.get("type").is_some_and(|t| t == "eudamed") {
+        // Un mot courant (« set ») désigne trop de pages pour la mémoire par défaut : l'index serait délaissé (7 s au lieu de 1).
+        c.batch_execute("set local work_mem = '32MB'").await?;
+        let mots: Vec<String> = c
+            .query_one(
+                r"select coalesce(array_agg(distinct m), '{}') from regexp_split_to_table(sans_accent($1), '[\s,;]+') m where m <> ''",
+                &[&q],
+            )
+            .await?
+            .get(0);
+        let (filtre, m) = filtre_eudamed(&mots);
+        sql = sql.replace("{mots}", &filtre);
+        motifs = m;
+    }
+    let mut valeurs: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = vec![&q];
+    valeurs.extend(motifs.iter().map(|m| m as &(dyn tokio_postgres::types::ToSql + Sync)));
     let t: String = c
         // Les mots cherchés, normalisés une seule fois (pas à chaque ligne du référentiel).
         .query_one(
@@ -513,7 +545,7 @@ pub async fn rechercher(
                                  from regexp_split_to_table(sans_accent($1), '[\s,;]+') m where m <> '')
                  select coalesce(json_agg(j), '[]')::text from ({sql}) x"
             ),
-            &[&q],
+            &valeurs,
         )
         .await?
         .get(0);
@@ -718,4 +750,28 @@ pub async fn equivalents(
         .await?
         .get(0);
     Ok(json_brut(t, StatusCode::OK))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::filtre_eudamed;
+
+    fn filtre(q: &str) -> (String, Vec<String>) {
+        filtre_eudamed(&q.split(' ').map(String::from).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn eudamed_une_condition_par_mot() {
+        let (sql, motifs) = filtre("sonde ch");
+        assert_eq!(sql, "or (r.recherche like $2 and r.recherche like $3)");
+        assert_eq!(motifs, ["%sonde%", "%ch%"]);
+        assert_eq!(filtre("100% a_b").1, [r"%100\%%", r"%a\_b%"], "signes de « like » pris à la lettre");
+    }
+
+    #[test]
+    fn eudamed_mots_trop_courts_pour_l_index() {
+        for q in ["ch 12", "a-b", ""] {
+            assert_eq!(filtre(q), (String::new(), vec![]), "{q}");
+        }
+    }
 }

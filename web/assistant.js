@@ -150,29 +150,47 @@ async function chercherAssistant(entree) {
       brancherResultats(res, (i) => propositionMedicament(l[i].cis ? { cis: l[i].cis } : { cip13: l[i].cip13 }));
       if (l.length === 1 && (entree || /^\d{7,13}$/.test(q))) propositionMedicament(l[0].cis ? { cis: l[0].cis, cip13: /^\d{7,13}$/.test(q) ? q : "" } : { cip13: l[0].cip13 });
     } else if (s.type === "dispositif") {
-      const [eu, lpp] = await Promise.all([
-        api(`/api/officiel/recherche?type=eudamed&limite=30&q=${encodeURIComponent(q)}`).catch(() => []),
-        api(`/api/officiel/recherche?type=lpp&limite=15&q=${encodeURIComponent(q)}`).catch(() => [])]);
-      if (mien !== s.jeton) return;
-      res.innerHTML = (eu.length ? `<h3 class="as-titre">EUDAMED</h3><div class="tableau as-resultats"><table><thead><tr><th>Dispositif</th><th>Fabricant</th><th>Réf.</th><th>Classe</th><th>IUD-ID</th></tr></thead><tbody>
-          ${eu.map((x, i) => `<tr data-eu="${i}" tabindex="0"><td><b>${esc(nomDispositif(x))}</b>
-            ${x.implantable ? `<span class="badge petit">implantable</span>` : ""}${x.sterile ? `<span class="badge petit">stérile</span>` : ""}
-            ${x.sur_le_marche === false ? `<span class="badge petit alerte">${esc(x.statut || "retiré du marché")}</span>` : ""}</td>
-            <td>${esc(x.fabricant || "")}</td><td class="court">${esc(x.reference_fabricant || "")}</td><td class="court">${esc(x.classe_dm || "")}</td>
-            <td class="court"><span class="code-officiel">${esc(x.primary_di)}</span></td></tr>`).join("")}</tbody></table></div>` : "")
-        + (lpp.length ? `<h3 class="as-titre">LPP</h3><div class="tableau as-resultats"><table><thead><tr><th>Code</th><th>Libellé</th><th class="num">Tarif</th><th></th></tr></thead><tbody>
-          ${lpp.map((x, i) => `<tr data-lpp="${i}" tabindex="0"><td class="court"><span class="code-officiel">${esc(x.code)}</span></td><td>${esc(x.libelle)}
-            ${x.chapitre ? `<span class="discret"> · ${esc(x.chapitre)}</span>` : ""}</td><td class="num">${x.tarif ? `${nf.format(x.tarif)} €` : ""}</td>
-            <td class="court">${x.en_sus ? `<span class="badge petit">en sus</span>` : ""}${x.date_fin ? `<span class="badge petit alerte">fin ${esc(dateFr(x.date_fin))}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>` : "")
-        || `<p class="vide">Ni EUDAMED ni la LPP importés ne connaissent « ${esc(q)} ».</p>`;
-      brancherResultats(res, (i) => propositionDispositif({ di: eu[i].primary_di }), "eu");
-      brancherResultats(res, (i) => propositionDispositif({ lpp: lpp[i].code }), "lpp");
-      if (eu.length === 1 && !lpp.length && (entree || /^\d{8,14}$/.test(q))) propositionDispositif({ di: eu[0].primary_di });
-      else if (lpp.length === 1 && !eu.length && entree) propositionDispositif({ lpp: lpp[0].code });
+      await rechercheDispositifs(q, mien, entree);
     } else if (s.type === "fournisseur") {
       rechercheFournisseurs(q, mien);
     }
   } catch (err) { if (mien === s.jeton) res.innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; }
+}
+
+/** Dispositifs : EUDAMED et la LPP répondent chacun à leur rythme, chaque liste s'affiche dès qu'elle est prête. */
+async function rechercheDispositifs(q, mien, entree) {
+  const s = etat.assistant, res = $("#as-resultats", s.zone);
+  if (!$("#as-eu", res)) res.innerHTML = `<div id="as-eu"></div><div id="as-lpp"></div>`;
+  const zEu = $("#as-eu", res), zLpp = $("#as-lpp", res);
+  // Une réponse immédiate remplace la liste précédente sans clignotement ; au-delà, on dit ce qu'on attend.
+  const lire = async (zone, nom, type, limite, dessiner) => {
+    const attente = setTimeout(() => { if (mien === s.jeton) zone.innerHTML = `<p class="vide">Recherche dans ${nom}…</p>`; }, 200);
+    const l = await api(`/api/officiel/recherche?type=${type}&limite=${limite}&q=${encodeURIComponent(q)}`).catch(() => []);
+    clearTimeout(attente);
+    if (mien === s.jeton) { zone.innerHTML = l.length ? dessiner(l) : ""; }
+    return l;
+  };
+  const [eu, lpp] = await Promise.all([
+    lire(zEu, "EUDAMED", "eudamed", 30, (l) => `<h3 class="as-titre">EUDAMED</h3><div class="tableau as-resultats"><table><thead><tr><th>Dispositif</th><th>Fabricant</th><th>Réf.</th><th>Classe</th><th>IUD-ID</th></tr></thead><tbody>
+      ${l.map((x, i) => `<tr data-eu="${i}" tabindex="0"><td><b>${esc(nomDispositif(x))}</b>
+        ${x.implantable ? `<span class="badge petit">implantable</span>` : ""}${x.sterile ? `<span class="badge petit">stérile</span>` : ""}
+        ${x.sur_le_marche === false ? `<span class="badge petit alerte">${esc(x.statut || "retiré du marché")}</span>` : ""}</td>
+        <td>${esc(x.fabricant || "")}</td><td class="court">${esc(x.reference_fabricant || "")}</td><td class="court">${esc(x.classe_dm || "")}</td>
+        <td class="court"><span class="code-officiel">${esc(x.primary_di)}</span></td></tr>`).join("")}</tbody></table></div>`)
+      .then((l) => { if (mien === s.jeton) brancherResultats(res, (i) => propositionDispositif({ di: l[i].primary_di }), "eu"); return l; }),
+    lire(zLpp, "la LPP", "lpp", 15, (l) => `<h3 class="as-titre">LPP</h3><div class="tableau as-resultats"><table><thead><tr><th>Code</th><th>Libellé</th><th class="num">Tarif</th><th></th></tr></thead><tbody>
+      ${l.map((x, i) => `<tr data-lpp="${i}" tabindex="0"><td class="court"><span class="code-officiel">${esc(x.code)}</span></td><td>${esc(x.libelle)}
+        ${x.chapitre ? `<span class="discret"> · ${esc(x.chapitre)}</span>` : ""}</td><td class="num">${x.tarif ? `${nf.format(x.tarif)} €` : ""}</td>
+        <td class="court">${x.en_sus ? `<span class="badge petit">en sus</span>` : ""}${x.date_fin ? `<span class="badge petit alerte">fin ${esc(dateFr(x.date_fin))}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>`)
+      .then((l) => { if (mien === s.jeton) brancherResultats(res, (i) => propositionDispositif({ lpp: l[i].code }), "lpp"); return l; })]);
+  if (mien !== s.jeton) return;
+  // L'index d'EUDAMED ne sert que les mots d'au moins trois lettres ou chiffres (filtre_eudamed, officiel.rs).
+  const court = !/[\p{L}\p{N}]{3}/u.test(q);
+  if (!eu.length && court) zEu.innerHTML = `<p class="vide">EUDAMED : ajoutez un mot d'au moins 3 lettres ou chiffres (ou tapez la référence exacte du fabricant).</p>`;
+  else if (!eu.length && !lpp.length) zEu.innerHTML = `<p class="vide">Ni EUDAMED ni la LPP importés ne connaissent « ${esc(q)} ».</p>`;
+  if ($("tr.choisi", res)) return; // déjà choisi pendant que l'autre liste arrivait
+  if (eu.length === 1 && !lpp.length && (entree || /^\d{8,14}$/.test(q))) propositionDispositif({ di: eu[0].primary_di });
+  else if (lpp.length === 1 && !eu.length && entree) propositionDispositif({ lpp: lpp[0].code });
 }
 
 function brancherResultats(res, ouvrir, attr = "i") {
