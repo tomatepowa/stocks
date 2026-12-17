@@ -76,6 +76,9 @@ def verifier(S, R):
     # Fiche du produit : le dispositif désigné par son code-barres (IUD-ID).
     o = ok(f"/officiel/reference/{R['produit']}")
     assert (o["eudamed"]["primary_di"], o["eudamed"]["code"]) == (KITPACK, KITPACK), o["eudamed"]
+    # Carte des référentiels : ce produit, sans autre code officiel, y est reconnu par EUDAMED.
+    dm = S["ref"]["DM-MCO"]["id"]
+    assert [l["n"] for l in ok("/officiel/carte")["liens"] if (l["referentiel_id"], l["source"]) == (dm, "ref_eudamed")] >= [1]
 
     # Import par paquets : le même dispositif déclaré sous la directive puis sous le règlement, le règlement l'emporte.
     extrait = json.load(gzip.open(ICI / "ref_eudamed.json.gz", "rt", encoding="utf-8"))

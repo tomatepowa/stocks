@@ -332,10 +332,20 @@ pub async fn imports(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> 
 /// référentiels articles (avec, pour chaque source, le nombre de leurs produits qu'elle reconnaît), et les
 /// établissements qui utilisent chaque référentiel articles.
 pub async fn carte(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
-    let c = etat.pool.get().await?;
+    let mut c = etat.pool.get().await?;
+    let c = c.transaction().await?;
+    // Page fermée, la requête continuerait en base : elle s'arrête d'elle-même.
+    c.batch_execute("set local statement_timeout = '30s'").await?;
     let t: String = c
         .query_one(
-            "with p as (
+            // EUDAMED (8 millions de lignes) : compter les dispositifs de chaque code-barres, pas `exists`. La base croit
+            // en trouver des milliers ; avec `exists` elle relit la table en espérant tomber vite sur le premier, sans l'index.
+            "with eudamed as materialized (
+                select distinct b.reference_id from code_barre b
+                 where b.actif and b.type in ('gtin', 'iud_id')
+                   and (select count(*) from ref_eudamed e where e.cles @> array[cle_code('iud_id', b.valeur)]) > 0
+             ),
+             p as (
                 select a.referentiel_id as rid,
                        exists(select 1 from ref_cip x where x.cip13 = r.cip13)
                          or exists(select 1 from ref_cip x where x.cip7 = r.cip7) as ref_cip,
@@ -351,8 +361,7 @@ pub async fn carte(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
                        exists(select 1 from ref_indication x where x.ucd7 = coalesce(r.ucd7, substr(r.ucd13, 6, 7))) as ref_indication,
                        exists(select 1 from ref_acces_derogatoire x where x.ucd7 = coalesce(r.ucd7, substr(r.ucd13, 6, 7))) as ref_acces_derogatoire,
                        exists(select 1 from ref_couteux_had x where x.ucd7 = coalesce(r.ucd7, substr(r.ucd13, 6, 7))) as ref_couteux_had,
-                       exists(select 1 from code_barre b join ref_eudamed e on e.cles @> array[cle_code('iud_id', b.valeur)]
-                               where b.reference_id = r.id and b.actif and b.type in ('gtin', 'iud_id')) as ref_eudamed
+                       exists(select 1 from eudamed x where x.reference_id = r.id) as ref_eudamed
                   from reference r join article a on a.id = r.article_id
                  where r.actif and a.actif
              ),

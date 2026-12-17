@@ -80,6 +80,8 @@ impl From<tokio_postgres::Error> for Erreur {
                 },
             };
             (StatusCode::BAD_REQUEST, msg)
+        } else if *code == SqlState::QUERY_CANCELED {
+            (StatusCode::SERVICE_UNAVAILABLE, "Calcul trop long, interrompu : réessayez dans un moment".to_string())
         } else {
             (StatusCode::BAD_REQUEST, db.message().to_string())
         };
