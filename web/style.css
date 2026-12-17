@@ -120,7 +120,6 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .tete-liste h1 { margin-right: 6px; }
 .tete-liste input[type=search] { width: 340px; max-width: 100%; }
 .compte { color: var(--fg-doux); font-size: 12px; }
-button.filtres-bouton.actif { border-color: var(--accent); color: var(--accent); background: var(--accent-fond); }
 
 .puces-filtres { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .puces-filtres:empty { display: none; }
@@ -132,10 +131,6 @@ button.filtres-bouton.actif { border-color: var(--accent); color: var(--accent);
 .puce-filtre button { height: 20px; width: 20px; padding: 0; justify-content: center; border: 0; background: transparent; color: var(--accent); border-radius: 50%; }
 .puce-filtre button:hover { background: #d4e3f0; }
 
-.panneau-filtres {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 12px;
-  padding: 12px; margin-bottom: 12px; border: 1px solid var(--trait); border-radius: var(--rayon); background: var(--panneau);
-}
 .filtre { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--fg-doux); min-width: 0; }
 .filtre select, .filtre .combo-texte { min-height: 30px; padding: 4px 8px; font-size: 13px; }
 .filtre.actif > span { color: var(--accent); font-weight: 600; }
@@ -1410,6 +1405,37 @@ button.filtre-rapide.actif[class*="type-"] { background: var(--type); border-col
 .nav-puces { margin: 0; gap: 3px; }
 .nav-puces .puce-filtre { height: auto; min-height: 22px; padding: 1px 2px 1px 8px; font-size: 11.5px; max-width: 100%; flex-wrap: wrap; }
 .nav-puces .puce-filtre button { height: 18px; width: 18px; }
+
+/* Au-dessus d'une liste : filtres d'un clic, filtres posés et « Ajouter un filtre », à la suite ; le menu passe par-dessus la liste. */
+.barre-filtres { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-bottom: 10px; }
+.barre-filtres .suite { display: contents; }
+.barre-filtres button.filtre-rapide { height: 26px; padding: 0 10px; font-size: 12px; border-radius: 13px; }
+.puce-filtre.sauf { background: var(--alerte-fond); }
+.puce-filtre.sauf, .puce-filtre.sauf button { color: var(--alerte); }
+.puce-filtre button.puce-sens { width: auto; height: auto; gap: 4px; font-size: inherit; text-align: left; border-radius: 4px; }
+.puce-filtre button.puce-sens:hover { background: transparent; text-decoration: underline; }
+button.ajouter-filtre { height: 26px; padding: 0 10px; font-size: 12px; border-radius: 13px; border-style: dashed; color: var(--accent); }
+button.ajouter-filtre[aria-expanded=true] { border-style: solid; background: var(--accent-fond); }
+.menu-filtres { position: absolute; z-index: 12; top: calc(100% + 4px); left: 0; width: min(100%, 940px); padding: 10px;
+  background: #fff; border: 1px solid var(--trait-fort); border-radius: var(--rayon); box-shadow: var(--ombre); }
+.mf-tete { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.mf-tete input { flex: 1; min-width: 0; min-height: 32px; }
+.mf-tete .mf-retour { height: 32px; padding: 0 8px; white-space: nowrap; }
+.mf-sens { display: inline-flex; }
+.mf-sens button { height: 28px; padding: 0 10px; font-size: 12px; border-radius: 0; }
+.mf-sens button:first-child { border-radius: var(--rayon-petit) 0 0 var(--rayon-petit); }
+.mf-sens button:last-child { border-radius: 0 var(--rayon-petit) var(--rayon-petit) 0; margin-left: -1px; }
+.mf-sens button[aria-pressed=true] { background: var(--fg); border-color: var(--fg); color: #fff; }
+.mf-choix { columns: 4 200px; column-gap: 12px; max-height: min(300px, 50vh); overflow-y: auto; }
+.mf-choix.valeurs { columns: 2 300px; }
+.mf-groupe { break-inside: avoid; margin-bottom: 8px; }
+.mf-groupe:only-child { break-inside: auto; }
+.mf-groupe h4 { margin: 0 0 2px; padding: 0 8px; font-size: 12px; font-weight: 600; color: var(--fg-doux); }
+.mf-groupe button { display: block; width: 100%; height: auto; min-height: 26px; padding: 3px 8px; border: 0; background: transparent; text-align: left;
+  font-size: 13px; font-weight: 400; white-space: normal; border-radius: var(--rayon-petit); break-inside: avoid; }
+.mf-groupe button:hover, .mf-groupe button.vif { background: var(--accent-fond); }
+.mf-groupe button.pose { color: var(--accent); font-weight: 600; }
+.mf-choix .note { margin: 2px 8px; font-size: 12px; color: var(--fg-doux); }
 
 .recherche-avancee { position: relative; }
 .recherche-avancee input { width: 100%; }

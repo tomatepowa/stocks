@@ -78,3 +78,14 @@ def test_listes_de_chaque_fichier(etat):
 def test_page_accueil():
     with urllib.request.urlopen(RACINE + "/", timeout=30) as r:
         assert r.status == 200 and b"<script" in r.read()
+
+
+def test_filtre_sauf(etat):
+    """« Sauf » est le complément du filtre, aussi sur un lien déduit (conditionnement de délivrance)."""
+    tous = {x["id"] for x in lister("article", limit=5000)}
+    for col in ("famille_id", "sterile", "lot_entree", "conditionnement_delivrance_id"):
+        valeur = next(str(x[col]).lower() if isinstance(x[col], bool) else x[col]
+                      for x in lister("article", limit=5000) if x.get(col) is not None)
+        avec = {x["id"] for x in lister("article", limit=5000, **{col: valeur})}
+        sauf = {x["id"] for x in lister("article", limit=5000, **{f"!{col}": valeur})}
+        assert avec and not avec & sauf and avec | sauf == tous, col

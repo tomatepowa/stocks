@@ -85,7 +85,7 @@ référentiels officiels dans [README.md](README.md).
 | `web/app.js` | Cœur du front : menu, listes, fiches, combos, mouvements, onglets, impacts |
 | `web/bons.js` | Fiches des réceptions et des bons numérotés, détail de leurs lignes |
 | `web/adresses.js` | Adresses lisibles, pages outils, liens internes |
-| `web/filtres.js` | Recherche des listes : mots cumulés, raccourcis `clé:valeur` (`labo:`, `nature:`, `-clé:` pour exclure), filtres d'un clic de la liste latérale, pastilles |
+| `web/filtres.js` | Recherche des listes : mots cumulés, raccourcis `clé:valeur` (`labo:`, `nature:`, `-clé:` pour exclure), filtres d'un clic, pastilles (un clic inverse « est » / « sauf »), menu « Ajouter un filtre » des listes (critères tirés du schéma, `criteresFiltre`) |
 | `web/tunnel.js` | Tunnels : pendant une saisie, une fiche (ou une page) s'ouvre par-dessus dans un cadre qui charge le logiciel entier ; création depuis une liste de choix (`activerCombo(…, { creer: true })`), fiche choisie d'office ; libellés repris par la page du dessous (`rafraichirFiche`) |
 | `web/etapes.js` | Parcours du produit : lieu de travail, menu par étapes, accueil « À faire », filtres par adresse |
 | `web/parametres.js`, `codes.js`, `plan.js`, `vuestock.js`, `reception.js` | Paramètres généraux, codes et scan GS1, plan de la structure, vue du stock, réception |

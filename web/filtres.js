@@ -67,7 +67,7 @@ function paramFiltre(def, negatif) {
 const OUI = ["oui", "o", "vrai", "1", "true", "yes"], NON = ["non", "n", "faux", "0", "false", "no"];
 
 /** Valeurs possibles d'une clé pour un début de saisie : [{ valeur, html }]. */
-async function valeursCle(e, def, saisie) {
+async function valeursCle(e, def, saisie, limite = 10) {
   const p = plier(saisie);
   if (def.genre === "booleen") return [["true", "Oui"], ["false", "Non"]].filter(([, l]) => plier(l).startsWith(p)).map(([v, l]) => ({ valeur: v, html: l }));
   if (def.genre === "choix") {
@@ -77,7 +77,7 @@ async function valeursCle(e, def, saisie) {
   }
   if (def.genre === "ref" || def.genre === "fournisseur") {
     const cible = def.genre === "ref" ? def.champ.extra : "fournisseur";
-    const lignes = await api(`/api/e/${cible}?${new URLSearchParams({ q: saisie, limit: "10" })}`).catch(() => []);
+    const lignes = await api(`/api/e/${cible}?${new URLSearchParams({ q: saisie, limit: String(limite) })}`).catch(() => []);
     return lignes.map((l) => ({ valeur: def.genre === "ref" ? String(l.id) : l.code, html: avecCodes(l._etiquette), code: decouper(l._etiquette)[0] }));
   }
   if (def.param === "_code") return [];
@@ -134,26 +134,51 @@ function poserFiltre(m, col, valeur) {
   if (valeur !== null && valeur !== undefined && valeur !== "") m.filtres[col] = valeur;
 }
 
+/** Un filtre dont le sens s'inverse d'un clic : valeur choisie dans une liste, un lien ou une case. */
+const filtreInversible = (e, col) => {
+  const c = e.champs.find((x) => x.col === col.replace(/^!/, ""));
+  return !!c && ["ref", "choix", "booleen"].includes(c.genre);
+};
+
+/** « est » ↔ « sauf » (ou Oui ↔ Non), sans changer la pastille de place. */
+function inverserFiltre(e, m, col) {
+  const base = col.replace(/^!/, ""), booleen = e.champs.find((x) => x.col === base).genre === "booleen";
+  m.filtres = Object.fromEntries(Object.entries(m.filtres).map(([k, v]) => (k !== col ? [k, v]
+    : col !== base ? [base, v] : booleen ? [base, v === "true" ? "false" : "true"] : [`!${base}`, v])));
+}
+
+/** Clic dans les pastilles : retire le filtre, ou inverse son sens. Rend la colonne touchée. */
+function clicPuce(e, m, ev) {
+  const croix = ev.target.closest("[data-retirer]"), sens = ev.target.closest("[data-inverser]");
+  if (croix) { delete m.filtres[croix.dataset.retirer]; return croix.dataset.retirer; }
+  if (sens) { inverserFiltre(e, m, sens.dataset.inverser); return sens.dataset.inverser; }
+  return null;
+}
+
 /** Pastilles des filtres, chacune avec sa croix. `sauf(col, v)` : filtres déjà montrés (boutons rapides). */
 async function pucesFiltresHtml(e, m, sauf = () => false) {
   let html = "";
   for (const [col, v] of Object.entries(m.filtres)) {
     if (sauf(col, v)) continue;
     const lib = await libelleFiltre(e, col, v);
-    if (lib) html += `<span class="puce-filtre">${lib}<button type="button" data-retirer="${esc(col)}" title="Retirer ce filtre">✕</button></span>`;
+    const booleen = e.champs.some((c) => c.col === col && c.genre === "booleen");
+    const texte = lib && filtreInversible(e, col)
+      ? `<button type="button" class="puce-sens" data-inverser="${esc(col)}" title="${booleen ? "Passer de Oui à Non, ou l'inverse" : col[0] === "!" ? "Ne garder que cette valeur" : "Tout sauf cette valeur"}">${lib}</button>` : lib;
+    if (lib) html += `<span class="puce-filtre${col[0] === "!" ? " sauf" : ""}">${texte}<button type="button" data-retirer="${esc(col)}" title="Retirer ce filtre">✕</button></span>`;
   }
   return html;
 }
 
-/** Filtres d'un clic, au-dessus de la liste latérale : types de produits, actifs, quelques cas fréquents. */
-function filtresRapides(e) {
+/** Filtres d'un clic, au-dessus des listes et de la liste latérale : types de produits, actifs, quelques cas fréquents.
+ *  `menu` : au-dessus d'une liste, où les statuts sont dans « Ajouter un filtre » (une seule ligne). */
+function filtresRapides(e, menu = false) {
   const r = [];
   if (e.champs.some((c) => c.col === "nature" && c.genre === "choix")) {
     for (const n of etat.natures || []) r.push({ lib: n.libelle, col: "nature", val: n.code, couleur: n.couleur });
   }
   if (e.champs.some((c) => c.col === "actif" && c.genre === "booleen")) r.push({ lib: "Actifs", col: "actif", val: "true", titre: "Seulement les fiches actives" });
   if (e.nom === "article") {
-    for (const s of (etat.statuts || []).slice(1)) if (s.actif) r.push({ lib: s.libelle.replace(/ \(.*/, ""), col: "statut", val: s.code, titre: `Statut : ${s.libelle}` });
+    if (!menu) for (const s of (etat.statuts || []).slice(1)) if (s.actif) r.push({ lib: s.libelle.replace(/ \(.*/, ""), col: "statut", val: s.code, titre: `Statut : ${s.libelle}` });
     if (etat.lieu) r.push({ lib: "En stock ici", col: "_en_stock_lieu", val: String(etat.lieu.id), titre: `En stock : ${etat.lieu.nom}` });
     if (etat.lieu) r.push({ lib: "Au livret", col: "_livret_lieu", val: String(etat.lieu.id), titre: "Au livret de l'établissement du lieu de travail" });
     r.push({ lib: "Stupéfiants", col: "liste", val: "stupefiant" });
@@ -164,9 +189,10 @@ function filtresRapides(e) {
   return r;
 }
 
-function filtresRapidesHtml(e, m) {
-  return filtresRapides(e).map((f, i) => {
+function filtresRapidesHtml(e, m, menu = false) {
+  return filtresRapides(e, menu).map((f, i) => {
     const actif = f.cle ? m.filtres[f.col] !== undefined : m.filtres[f.col] === f.val;
+    if (menu && f.cle && actif) return "";  // sa pastille suffit
     return `<button type="button" class="filtre-rapide${actif ? " actif" : ""}${f.couleur ? ` type-${f.couleur}` : ""}"
       data-rapide="${i}" title="${esc(actif && f.cle ? "Retirer ce filtre" : f.titre || f.lib)}" aria-pressed="${actif}">${esc(actif && f.cle ? f.lib.replace("…", " ✕") : f.lib)}</button>`;
   }).join("");
@@ -174,14 +200,164 @@ function filtresRapidesHtml(e, m) {
 
 /** Un clic sur un filtre rapide : le pose, ou le retire s'il était posé. Rend la clé à saisir quand la valeur
  *  se choisit dans la recherche (fournisseur). */
-function basculerFiltreRapide(e, m, i) {
-  const f = filtresRapides(e)[i];
+function basculerFiltreRapide(e, m, i, menu = false) {
+  const f = filtresRapides(e, menu)[i];
   if (f.cle) {
     if (m.filtres[f.col] !== undefined) { poserFiltre(m, f.col, null); return null; }
     return f.cle;
   }
   poserFiltre(m, f.col, m.filtres[f.col] === f.val ? null : f.val);
   return null;
+}
+
+// ------------------------------------------------------------------ Menu « Ajouter un filtre »
+
+/** Critères du menu, rangés par thème de la fiche : [{ theme, libelle, defs: [{ def, titre }] }].
+ *  Ceux d'un autre type de produit que celui filtré sont écartés. « … à la réception » et « … à la sortie » ne font
+ *  qu'un critère. Les champs de texte (DCI, dosage…) n'y sont qu'en les cherchant (`textes`). */
+function criteresFiltre(e, m, textes = false) {
+  const r = [], pris = new Set();
+  const convient = (c) => {
+    const v = c.quand && m.filtres[c.quand.col];
+    return !v || (c.quand.col === "nature" ? natureCorrespond(c.quand.valeurs, v) : c.quand.valeurs.includes(v));
+  };
+  const theme = (c) => (c.section || "Général").split(" › ").at(-1);
+  for (const c of e.champs) {
+    const texte = c.genre === "texte" && !c.derive;
+    if (pris.has(c.col) || c.col === colOnglets(e) || !convient(c) || !(["ref", "choix", "booleen"].includes(c.genre) || (textes && texte))) continue;
+    const def = (x) => ({ param: texte ? `%${x.col}` : x.col, champ: x, genre: x.genre, libelle: x.libelle });
+    const base = (c.libelle.match(/^(.+) à la réception$/) || [])[1];
+    const sortie = base && e.champs.find((x) => x.libelle === `${base} à la sortie` && x.genre === c.genre);
+    if (sortie) pris.add(sortie.col);
+    r.push(sortie ? { theme: theme(c), libelle: base, defs: [{ def: def(c), titre: "À la réception" }, { def: def(sortie), titre: "À la sortie" }] }
+      : { theme: theme(c), libelle: c.libelle, defs: [{ def: def(c), titre: "" }] });
+  }
+  // Recherches qui ne sont pas des champs de la fiche : fournisseur, laboratoire, code.
+  for (const [cle, def] of clesRecherche(e)) {
+    if (def.champ || pris.has(def.param)) continue;
+    pris.add(def.param);
+    r.push({ theme: r.length ? r[0].theme : "", libelle: def.libelle, cle, defs: [{ def, titre: "" }] });
+  }
+  return r;
+}
+
+/** Menu « Ajouter un filtre » : on cherche ou on choisit un critère, puis sa valeur ; le filtre est posé et le menu se
+ *  ferme. Rend { ouvrir(clé) } : ouvert directement sur le critère d'une clé de recherche. */
+function activerMenuFiltres(bouton, boite, e, m, surFiltres) {
+  if (!bouton) return { ouvrir: () => {} };
+  let critere = null, sauf = false, choix = [], vif = -1, tour = 0, minuterie;
+  boite.innerHTML = `<div class="mf-tete"><button type="button" class="discret mf-retour">‹ <b></b></button>
+      <span class="mf-sens" role="group" aria-label="Sens du filtre"><button type="button" data-sens="est">est</button><button type="button" data-sens="sauf">sauf</button></span>
+      <input type="search" autocomplete="off"></div><div class="mf-choix"></div>`;
+  const champ = $("input", boite), zone = $(".mf-choix", boite), retour = $(".mf-retour", boite), sens = $(".mf-sens", boite);
+
+  const marquer = () => $$("[data-i]", zone).forEach((b) => {
+    const ici = Number(b.dataset.i) === vif;
+    b.classList.toggle("vif", ici);
+    if (ici) b.scrollIntoView({ block: "nearest" });
+  });
+  const dehors = (ev) => { if (!boite.contains(ev.target) && !bouton.contains(ev.target)) fermer(); };
+  const fermer = () => {
+    boite.hidden = true;
+    tour++;
+    bouton.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", dehors, true);
+  };
+  const poser = (def, valeur) => {
+    poserFiltre(m, paramFiltre(def, sauf), valeur);
+    fermer();
+    bouton.focus();
+    surFiltres();
+  };
+  /** Boutons numérotés, groupe par groupe : [{ titre, items: [{ html, pose, agir }], note }]. */
+  const montrer = (groupes, vide) => {
+    choix = groupes.flatMap((g) => g.items);
+    let i = 0;
+    zone.innerHTML = groupes.map((g) => `<div class="mf-groupe">${g.titre ? `<h4>${esc(g.titre)}</h4>` : ""}${
+      g.items.map((x) => `<button type="button" data-i="${i++}" class="${x.pose ? "pose" : ""}">${x.html}</button>`).join("")}${
+      g.note ? `<p class="note">${esc(g.note)}</p>` : ""}</div>`).join("") || `<p class="note">${esc(vide)}</p>`;
+    vif = champ.value.trim() && choix.length ? 0 : -1;
+    marquer();
+  };
+
+  const dessinerCriteres = () => {
+    const p = plier(champ.value), groupes = new Map();
+    for (const c of criteresFiltre(e, m, !!p)) {
+      if (p && !plier(`${c.libelle} ${c.theme}`).includes(p)) continue;
+      if (!groupes.has(c.theme)) groupes.set(c.theme, []);
+      const pose = c.defs.some(({ def }) => Object.keys(m.filtres).some((k) => k.replace(/^[%^!~]/, "") === def.param.replace(/^[%^]/, "")));
+      groupes.get(c.theme).push({ html: esc(c.libelle), pose, agir: () => choisirCritere(c) });
+    }
+    montrer([...groupes].map(([titre, items]) => ({ titre: groupes.size > 1 ? titre : "", items })), "Aucun critère de ce nom");
+  };
+  const dessinerValeurs = async () => {
+    const n = ++tour, saisie = champ.value.trim();
+    const groupes = [];
+    for (const { def, titre } of critere.defs) {
+      const valeurs = await valeursCle(e, def, saisie, 30).catch(() => []);
+      if (n !== tour) return;
+      const items = valeurs.map((v) => ({ html: v.html, pose: m.filtres[paramFiltre(def, sauf)] === v.valeur, agir: () => poser(def, v.valeur) }));
+      // Texte libre (laboratoire, DCI, code…) : ce qui est tapé se cherche tel quel.
+      if (saisie && ["texte", "fournisseur"].includes(def.genre)) items.unshift({ html: `${def.param === "_code" ? "Commence par" : "Contient"} « ${esc(saisie)} »`, agir: () => poser(def, saisie) });
+      groupes.push({ titre, items, note: valeurs.length === 30 ? "30 premiers : précisez la recherche" : items.length ? "" : saisie ? "Aucune valeur" : "Tapez ce que vous cherchez" });
+    }
+    montrer(groupes, "Aucune valeur");
+  };
+  const dessiner = () => {
+    const inversible = !!critere && critere.defs.every(({ def }) => ["ref", "choix"].includes(def.genre));
+    retour.hidden = !critere;
+    sens.hidden = !inversible;
+    $$("[data-sens]", sens).forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.sens === "sauf") === sauf)));
+    champ.placeholder = critere ? "Chercher une valeur…" : "Quel critère ? stérile, lot, famille…";
+    zone.classList.toggle("valeurs", !!critere);
+    if (critere) { $("b", retour).textContent = critere.libelle; return dessinerValeurs(); }
+    return dessinerCriteres();
+  };
+  function choisirCritere(c) {
+    critere = c;
+    sauf = !!c && c.defs.some(({ def }) => m.filtres[`!${def.param}`] !== undefined);
+    champ.value = "";
+    tour++;
+    dessiner();
+    champ.focus();
+  }
+  const ouvrir = (cle = null) => {
+    boite.hidden = false;
+    bouton.setAttribute("aria-expanded", "true");
+    document.addEventListener("pointerdown", dehors, true);
+    const def = cle && clesRecherche(e).get(cle);
+    choisirCritere(def ? { libelle: def.libelle, defs: [{ def, titre: "" }] } : null);
+  };
+
+  bouton.addEventListener("click", () => (boite.hidden ? ouvrir() : fermer()));
+  retour.addEventListener("click", () => choisirCritere(null));
+  sens.addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-sens]");
+    if (b) { sauf = b.dataset.sens === "sauf"; dessiner(); champ.focus(); }
+  });
+  zone.addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-i]");
+    if (b) choix[Number(b.dataset.i)].agir();
+  });
+  champ.addEventListener("input", () => {
+    clearTimeout(minuterie);
+    if (!critere) dessinerCriteres(); else { vif = -1; choix = []; minuterie = setTimeout(() => { if (critere && !boite.hidden) dessinerValeurs(); }, 200); }
+  });
+  boite.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" || (ev.key === "Backspace" && ev.target === champ && !champ.value && critere)) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (critere) choisirCritere(null); else { fermer(); bouton.focus(); }
+    } else if (ev.target === champ && (ev.key === "ArrowDown" || ev.key === "ArrowUp") && choix.length) {
+      ev.preventDefault();
+      vif = vif < 0 ? (ev.key === "ArrowDown" ? 0 : choix.length - 1) : (vif + (ev.key === "ArrowDown" ? 1 : -1) + choix.length) % choix.length;
+      marquer();
+    } else if (ev.target === champ && ev.key === "Enter") {
+      ev.preventDefault();
+      if (choix[vif]) choix[vif].agir();
+    }
+  });
+  return { ouvrir };
 }
 
 /** Branche un champ de recherche : propositions sous le champ, morceaux « clé:valeur » changés en filtres.

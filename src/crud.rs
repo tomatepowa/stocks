@@ -314,13 +314,15 @@ pub async fn lister(
     for (k, v) in &params {
         // `%col` : le texte contient ; `^col` : commence par ; `!col` : tout sauf cette valeur.
         if let Some(op) = k.chars().next().filter(|c| matches!(c, '%' | '^' | '!')) {
-            if let Some(c) = e.champ(&k[1..]).filter(|c| c.derive.is_empty()) {
+            if let Some(c) = e.champ(&k[1..]) {
+                // Lien déduit : comparé sur son expression.
+                let valeur = if c.derive.is_empty() { format!("t.{}", c.col) } else { format!("({})", c.derive) };
                 vals.push(v.clone());
                 let n = vals.len();
                 conds.push(match op {
-                    '%' => format!("t.{}::text ilike '%' || ${n} || '%'", c.col),
-                    '^' => format!("t.{}::text ilike ${n} || '%'", c.col),
-                    _ => format!("t.{}::text is distinct from ${n}", c.col),
+                    '%' => format!("{valeur}::text ilike '%' || ${n} || '%'"),
+                    '^' => format!("{valeur}::text ilike ${n} || '%'"),
+                    _ => format!("{valeur}::text is distinct from ${n}"),
                 });
             }
             continue;

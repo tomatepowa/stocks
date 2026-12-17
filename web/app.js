@@ -701,40 +701,14 @@ function decouper(etiq) {
 
 // ------------------------------------------------------------------ Liste
 
-// Filtres : toutes les listes de choix, tous les liens et toutes les cases du fichier.
-const filtrables = (e) => e.champs.filter((c) => ["ref", "choix", "booleen"].includes(c.genre));
-const memo = (e) => (etat.memo[e.nom] ??= { filtres: filtresAdresse(e.nom), q: "", tri: null, panneau: false });
-const optionsFiltre = (c) => (c.genre === "booleen" ? [["true", "Oui"], ["false", "Non"]] : c.extra);
+const memo = (e) => (etat.memo[e.nom] ??= { filtres: filtresAdresse(e.nom), q: "", tri: null });
 
-async function filtresHtml(e, m) {
-  // Les filtres les plus utiles d'abord : colonnes, rattachements, pastilles, actif.
-  const principal = (c) => c.liste || (c.genre === "ref" && c.requis) || c.badge || c.col === "actif";
-  const champs = [...filtrables(e).filter(principal), ...filtrables(e).filter((c) => !principal(c))].filter((c) => c.col !== colOnglets(e));
-  let html = "";
-  for (const c of champs) {
-    const actif = m.filtres[c.col] !== undefined;
-    html += `<div class="filtre${actif ? " actif" : ""}" data-filtre-col="${c.col}"><span>${esc(c.libelle)}</span>`;
-    if (c.genre === "ref") {
-      html += (await comboHtml(`filtre-${c.col}`, c.extra, m.filtres[c.col], { placeholder: "Tous" })) + `</div>`;
-      continue;
-    }
-    html += `<select data-filtre="${c.col}"><option value="">Tous</option>`;
-    for (const [k, lib] of optionsFiltre(c)) html += `<option value="${esc(k)}" ${String(m.filtres[c.col]) === String(k) ? "selected" : ""}>${esc(lib)}</option>`;
-    html += `</select></div>`;
-  }
-  return html;
-}
-
-/** Filtres actifs en pastilles supprimables, et nombre sur le bouton « Filtres ». */
-async function dessinerPucesFiltres() {
-  const e = etat.courant, m = memo(e);
-  $("#puces-filtres").innerHTML = await pucesFiltresHtml(e, m);
-  const n = Object.keys(m.filtres).filter((k) => k !== colOnglets(e)).length;
-  $("#bouton-filtres").textContent = n ? `Filtres (${n})` : "Filtres";
-  $("#bouton-filtres").classList.toggle("actif", n > 0);
-  for (const b of $$("#puces-filtres [data-retirer]")) {
-    b.addEventListener("click", () => { delete m.filtres[b.dataset.retirer]; pageListe(); });
-  }
+/** Barre des filtres d'une liste : filtres d'un clic, puis ceux qui sont posés (sans répéter les premiers). */
+async function dessinerBarreFiltres() {
+  const e = etat.courant, m = memo(e), rapides = filtresRapides(e, true);
+  $("#rapides-liste").innerHTML = filtresRapidesHtml(e, m, true);
+  const puces = await pucesFiltresHtml(e, m, (col, v) => rapides.some((f) => f.col === col && f.val === v));
+  if (etat.courant === e && $("#puces-filtres")) $("#puces-filtres").innerHTML = puces;
 }
 
 /** Colonne présentée en onglets au-dessus de la liste : circuit des mouvements, suivi des lignes de commande. */
@@ -763,7 +737,6 @@ async function pageListe() {
     <div class="tete-liste">
       <h1 class="sr">${esc(e.pluriel)}</h1>
       <input type="search" id="recherche" placeholder="Rechercher : code, libellé… ou clé:valeur" value="${esc(m.q)}">
-      <button type="button" id="bouton-filtres" class="filtres-bouton">Filtres</button>
       <span class="compte" id="compte"></span>
       <span class="espace"></span>
       ${["stock", "lot"].includes(e.nom) ? champDateReference() : ""}
@@ -773,8 +746,11 @@ async function pageListe() {
       ${["reception", "bon", "mouvement", "commande_ligne"].includes(e.nom) ? "" : e.mode === "lecture" ? `<span class="compte">Calculé par la base</span>` : `<button type="button" class="${action ? "" : "principal"}" id="nouveau">Nouveau</button>`}
     </div>
     ${ongletsCircuit(e, m)}
-    <div class="puces-filtres" id="puces-filtres"></div>
-    <div class="panneau-filtres" id="panneau-filtres"${m.panneau ? "" : " hidden"}>${await filtresHtml(e, m)}</div>
+    <div class="barre-filtres">
+      <span class="suite" id="rapides-liste"></span><span class="suite" id="puces-filtres"></span>
+      ${criteresFiltre(e, m).length ? `<button type="button" class="ajouter-filtre" id="ajouter-filtre" aria-expanded="false">＋ Ajouter un filtre</button>` : ""}
+      <div class="menu-filtres" id="menu-filtres" hidden></div>
+    </div>
     <div id="liste"></div>`;
   for (const b of $$("[data-circuit]")) {
     b.addEventListener("click", () => {
@@ -784,26 +760,27 @@ async function pageListe() {
     });
   }
 
-  activerRecherche($("#recherche"), e, m, { surTexte: chargerListe, surFiltres: () => { dessinerPucesFiltres(); chargerListe(); } });
-  $("#bouton-filtres").addEventListener("click", () => { m.panneau = !m.panneau; $("#panneau-filtres").hidden = !m.panneau; });
-  const appliquerFiltre = (col, valeur, el) => {
-    if (valeur) m.filtres[col] = valeur; else delete m.filtres[col];
-    el.closest(".filtre").classList.toggle("actif", !!valeur);
-    dessinerPucesFiltres();
-    chargerListe();
-  };
-  for (const s of $$("select[data-filtre]")) s.addEventListener("change", () => appliquerFiltre(s.dataset.filtre, s.value, s));
-  for (const div of $$(".filtre .combo")) {
-    const col = div.closest(".filtre").dataset.filtreCol;
-    activerCombo(div, () => ({}), (valeur) => appliquerFiltre(col, valeur, div));
-  }
+  const surFiltres = () => { dessinerBarreFiltres(); chargerListe(); };
+  activerRecherche($("#recherche"), e, m, { surTexte: chargerListe, surFiltres });
+  const menu = activerMenuFiltres($("#ajouter-filtre"), $("#menu-filtres"), e, m, surFiltres);
+  $("#rapides-liste").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-rapide]");
+    if (!b) return;
+    const cle = basculerFiltreRapide(e, m, Number(b.dataset.rapide), true);
+    if (cle) menu.ouvrir(cle); else surFiltres();
+  });
+  $("#puces-filtres").addEventListener("click", (ev) => {
+    const col = clicPuce(e, m, ev);
+    // Un filtre de travail en attente (« _… ») change aussi l'action proposée en tête : page redessinée.
+    if (col) { if (col[0] === "_") pageListe(); else surFiltres(); }
+  });
   if ($("#nouveau")) $("#nouveau").addEventListener("click", () => {
     const f = Object.fromEntries(Object.entries(m.filtres).filter(([k]) => !/^[_%^!~]/.test(k)));
     const p = new URLSearchParams(f).toString();
     location.hash = `#${e.nom}/nouveau${p ? "?" + p : ""}`;
   });
   $("#recherche").focus();
-  await dessinerPucesFiltres();
+  await dessinerBarreFiltres();
   await chargerListe();
 }
 
@@ -1046,8 +1023,7 @@ async function dessinerNavigation() {
     });
     activerPoigneeNav($(".nav-poignee", nav));
     $("#nav-puces", nav).addEventListener("click", (ev) => {
-      const b = ev.target.closest("[data-retirer]");
-      if (b) { delete m.filtres[b.dataset.retirer]; dessinerNavigation(); }
+      if (clicPuce(e, m, ev)) dessinerNavigation();
     });
     $(".precedent", nav).addEventListener("click", () => allerVoisin(-1));
     $(".suivant", nav).addEventListener("click", () => allerVoisin(1));
@@ -2943,7 +2919,7 @@ async function chargerLies(ligne) {
     if (!h.hidden) h.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
-  const filtrer = (b) => { etat.memo[b.autre.nom] = { filtres: { [b.col]: String(ligne.id) }, q: "", tri: null, panneau: false }; };
+  const filtrer = (b) => { etat.memo[b.autre.nom] = { filtres: { [b.col]: String(ligne.id) }, q: "", tri: null }; };
   for (const corps of $$(".lie-corps[data-cle]", zone)) {
     const b = etat.blocs.find((x) => x.cle === corps.dataset.cle);
     lierLignes(corps, b.autre.nom);
