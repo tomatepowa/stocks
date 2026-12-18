@@ -2,6 +2,8 @@
 /.claude/
 __pycache__/
 /target-essai
+# Réglages et jetons de ce poste (docker compose)
+/.env
 # Base d'essai et état des tests, produits localement par tests/base.py
 /tests/.etat/
 /web/cas_essai.json

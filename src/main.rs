@@ -7,6 +7,7 @@ mod api;
 mod assistant;
 mod collecte;
 mod commandes;
+mod comptes;
 mod crud;
 mod en_ligne;
 mod evolution;
@@ -39,7 +40,7 @@ use axum::http::{header, HeaderValue};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeader;
 
-use socle::{Droits, Etat};
+use socle::Etat;
 
 #[derive(Parser)]
 #[command(about = "Serveur de gestion des stocks pharmacie et économat")]
@@ -75,6 +76,23 @@ struct Cli {
     /// Écrit la description OpenAPI de l'API et s'arrête, sans base (copie des écrans : `front/openapi.json`).
     #[arg(long)]
     openapi: bool,
+
+    /// Les pages sont servies en HTTPS (par un serveur placé devant) : le cookie de session ne part alors jamais en clair.
+    #[arg(long, env = "STOCKS_HTTPS")]
+    https: bool,
+
+    /// Crée le compte `IDENTIFIANT` avec tous les droits, ou le rétablit si plus personne ne peut entrer ; écrit son mot de passe
+    /// provisoire et s'arrête.
+    #[arg(long, value_name = "IDENTIFIANT")]
+    compte_secours: Option<String>,
+
+    /// Avec `--compte-secours` : mot de passe lu sur l'entrée standard, au lieu d'un provisoire (installations automatiques).
+    #[arg(long, requires = "compte_secours")]
+    mot_de_passe_lu: bool,
+
+    /// Crée ou remplace le jeton d'un programme (`collecteur` ou `dossier_patient`), l'écrit et s'arrête.
+    #[arg(long, value_name = "PROGRAMME")]
+    jeton: Option<String>,
 }
 
 /// Migrations, dans l'ordre ; une migration appliquée ne se modifie plus, on en ajoute une nouvelle.
@@ -103,6 +121,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("021_pret_a_la_pose", include_str!("../migrations/021_pret_a_la_pose.sql")),
     ("022_convention_depot", include_str!("../migrations/022_convention_depot.sql")),
     ("023_mouvement_en_etapes", include_str!("../migrations/023_mouvement_en_etapes.sql")),
+    ("024_comptes", include_str!("../migrations/024_comptes.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {
@@ -157,7 +176,23 @@ async fn main() -> Result<()> {
     let pool = Pool::builder(Manager::new(config, NoTls)).max_size(16).build()?;
     migrer(&pool).await?;
 
-    let etat = Etat::nouveau(pool, en_ligne::client(), cli.port_hl7, Droits::Tous);
+    let etat = Etat::nouveau(pool, en_ligne::client(), cli.port_hl7, cli.https);
+    let en_clair = |e: socle::Erreur| anyhow::anyhow!(e.message);
+    if let Some(identifiant) = &cli.compte_secours {
+        let choisi = if cli.mot_de_passe_lu { Some(std::io::stdin().lines().next().transpose()?.unwrap_or_default()) } else { None };
+        match comptes::compte_de_secours(&etat, identifiant, choisi).await.map_err(en_clair)? {
+            Some(m) => println!("Compte « {identifiant} » prêt, avec tous les droits.\nMot de passe provisoire, à changer à la première connexion : {m}"),
+            None => println!("Compte « {identifiant} » prêt, avec tous les droits."),
+        }
+        return Ok(());
+    }
+    if let Some(programme) = &cli.jeton {
+        println!("{}", comptes::jeton_de_programme(&etat, programme).await.map_err(en_clair)?);
+        return Ok(());
+    }
+    if comptes::aucun_compte(&etat).await.map_err(en_clair)? {
+        println!("Aucun compte : créer le premier par « stocks --compte-secours IDENTIFIANT » (docker compose exec serveur …)");
+    }
     if let Some(port) = cli.port_hl7 {
         let adresse = format!("{}:{port}", cli.hote);
         let ecoute = tokio::net::TcpListener::bind(&adresse).await.with_context(|| format!("écoute HL7 sur {adresse}"))?;

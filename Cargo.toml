@@ -6,6 +6,8 @@ description = "Gestion des stocks pharmacie et économat des cliniques"
 
 [dependencies]
 anyhow = "1"
+# Empreinte des mots de passe (Argon2id) ; son générateur de hasard sert aussi aux jetons.
+argon2 = { version = "0.5", features = ["std"] }
 axum = "0.8"
 clap = { version = "4", features = ["derive", "env"] }
 deadpool-postgres = "0.14"

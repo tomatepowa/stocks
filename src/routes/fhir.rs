@@ -117,7 +117,7 @@ async fn repondre_a(ctx: &Contexte, methode: &Method, chemin: &str, requete: &st
     Ok(repondre(StatusCode::OK, b))
 }
 
-/// Toutes les adresses sous `/fhir`. Ce n'est pas le poste local qui demande, mais un logiciel, avec le jeton de sa connexion.
+/// Toutes les adresses sous `/fhir`. Un logiciel demande, avec le jeton de sa connexion.
 pub async fn servir(State(etat): State<Arc<Etat>>, methode: Method, uri: Uri, RawQuery(requete): RawQuery, entetes: HeaderMap, corps: Bytes) -> Response {
     let ctx = Contexte::technique(&etat, "logiciel relié (FHIR)", &[Droit::FhirLire]);
     let chemin = uri.path().strip_prefix("/fhir").unwrap_or_default();

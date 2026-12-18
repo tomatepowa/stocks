@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use axum::extract::DefaultBodyLimit;
+use axum::middleware;
 use axum::routing::{any, get};
 use axum::{Json, Router};
 use serde_json::{json, Map, Value};
@@ -16,9 +17,9 @@ use utoipa_axum::routes;
 use utoipa_swagger_ui::{Config, SwaggerUi};
 
 use crate::schema::{self, composant, Champ, Entite, Genre, Mode};
-use crate::socle::{Etat, Oui, Refus};
+use crate::socle::{session, Contexte, Etat, Oui, Refus};
 use crate::routes::{
-    assistant, collecte, commandes, crud, en_ligne, evolution, facturation, fhir, fichcomp, hl7, indications, officiel, rapports, reception,
+    assistant, collecte, commandes, comptes, crud, en_ligne, evolution, facturation, fhir, fichcomp, hl7, indications, officiel, rapports, reception,
     referentiels, registre, route_inconnue, tarifs,
 };
 
@@ -26,7 +27,7 @@ use crate::routes::{
 #[openapi(
     info(
         title = "Stocks pharmacie et économat",
-        description = "API du serveur. Tout refus rend un message en français dans `erreur`. Les fiches de base passent toutes par \
+        description = "API du serveur. Sans session (`POST /api/session`) ni jeton de programme, toute demande est refusée (401). Tout refus rend un message en français dans `erreur`. Les fiches de base passent toutes par \
             `/api/e/{entite}` : les composants `Fichiers` et `Saisies` donnent la forme de chacune.",
     ),
     components(schemas(Refus, Oui)),
@@ -40,6 +41,19 @@ fn volumineux() -> DefaultBodyLimit {
 
 fn declarer() -> OpenApiRouter<Arc<Etat>> {
     OpenApiRouter::with_openapi(Api::openapi())
+        .routes(routes!(comptes::connecter, comptes::deconnecter))
+        .routes(routes!(comptes::qui_suis_je))
+        .routes(routes!(comptes::changer_mot_de_passe))
+        .routes(routes!(comptes::lister, comptes::creer))
+        .routes(routes!(comptes::historique))
+        .routes(routes!(comptes::modifier))
+        .routes(routes!(comptes::reinitialiser))
+        .routes(routes!(comptes::droits))
+        .routes(routes!(comptes::profils, comptes::creer_profil))
+        .routes(routes!(comptes::modifier_profil, comptes::supprimer_profil))
+        .routes(routes!(comptes::programmes, comptes::creer_programme))
+        .routes(routes!(comptes::activer_programme))
+        .routes(routes!(comptes::renouveler_jeton))
         .routes(routes!(crud::schema_json))
         .routes(routes!(crud::parametres, crud::modifier_parametres))
         .routes(routes!(crud::lister, crud::creer))
@@ -123,11 +137,12 @@ pub fn routes() -> Router<Arc<Etat>> {
     let (routes, brute) = declarer().split_for_parts();
     let description = Arc::new(completer(brute));
     routes
-        .route("/api/openapi.json", get(move || { let d = description.clone(); async move { Json(Value::clone(&d)) } }))
+        .route("/api/openapi.json", get(move |_: Contexte| { let d = description.clone(); async move { Json(Value::clone(&d)) } }))
         .route("/fhir", any(fhir::servir))
         .route("/fhir/", any(fhir::servir))
         .route("/fhir/{*chemin}", any(fhir::servir))
         .route("/api/{*reste}", any(route_inconnue))
+        .layer(middleware::from_fn(session::proteger))
         .merge(SwaggerUi::new("/documentation").config(Config::from("/api/openapi.json")))
 }
 

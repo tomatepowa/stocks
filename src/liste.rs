@@ -465,10 +465,10 @@ fn nombre_sql(v: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::socle::{etat_d_essai, Droit, Droits, Motif};
+    use crate::socle::{etat_d_essai, Droit, Motif};
 
     fn filtre<T>(nom: &str, droits: &'static [Droit], faire: impl FnOnce(&mut Filtre) -> T) -> T {
-        let ctx = Contexte::technique(&etat_d_essai(Droits::Tous), "essai", droits);
+        let ctx = Contexte::technique(&etat_d_essai(None), "essai", droits);
         faire(&mut Filtre { e: entite(nom).ok().unwrap(), ctx: &ctx, conditions: Vec::new(), valeurs: Vec::new() })
     }
 

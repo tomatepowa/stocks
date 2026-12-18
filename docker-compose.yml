@@ -21,6 +21,9 @@ services:
     image: stocks
     restart: unless-stopped
     init: true
+    environment:
+      # « true » dès que les pages sont servies en HTTPS (serveur placé devant) : le cookie de session ne part plus en clair.
+      STOCKS_HTTPS: ${STOCKS_HTTPS:-false}
     ports:
       - "127.0.0.1:${PORT_SERVEUR:-8090}:8090"
       # Messages HL7 du dossier patient (MLLP, en clair) : à n'ouvrir qu'à l'EAI ou au dossier patient, sur un réseau protégé.
@@ -44,6 +47,8 @@ services:
     init: true
     environment:
       STOCKS_API: http://serveur:8090/api
+      # Son identité, écrite par « docker compose exec serveur stocks --jeton collecteur », à mettre dans .env.
+      STOCKS_JETON: ${JETON_COLLECTEUR:-}
       HTTPS_PROXY: ${HTTPS_PROXY:-}
       NO_PROXY: serveur
     volumes:

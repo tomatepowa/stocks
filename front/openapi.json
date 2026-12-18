@@ -46,6 +46,30 @@
         },
         "type": "object"
       },
+      "Attribution": {
+        "description": "Profil donné à un compte.",
+        "properties": {
+          "perimetre": {
+            "description": "`partout` (par défaut). Les autres (une PUI, un établissement…) sont refusés tant que le serveur ne les applique pas.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "perimetre_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "profil_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "Avancement": {
         "properties": {
           "detail": {
@@ -370,6 +394,104 @@
         },
         "type": "object"
       },
+      "Compte": {
+        "properties": {
+          "actif": {
+            "description": "Absent : inchangé.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "fin_le": {
+            "description": "Dernier jour où la personne peut se connecter ; absent : pas de fin.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nom": {
+            "type": "string"
+          },
+          "prenom": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "profils": {
+            "description": "Ceux qu'elle garde ou reçoit ; les autres lui sont retirés. Absent : inchangés.",
+            "items": {
+              "$ref": "#/components/schemas/Attribution"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "CompteListe": {
+        "properties": {
+          "actif": {
+            "type": "boolean"
+          },
+          "fin_le": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "identifiant": {
+            "type": "string"
+          },
+          "mot_de_passe_provisoire": {
+            "type": "boolean"
+          },
+          "nom": {
+            "type": "string"
+          },
+          "origine": {
+            "description": "`local` : mot de passe tenu ici.",
+            "type": "string"
+          },
+          "prenom": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "profils": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "utilisable": {
+            "description": "Actif, et sa date de fin n'est pas passée.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "identifiant",
+          "nom",
+          "prenom",
+          "actif",
+          "fin_le",
+          "origine",
+          "utilisable",
+          "mot_de_passe_provisoire",
+          "profils"
+        ],
+        "type": "object"
+      },
       "ConditionnementTexte": {
         "properties": {
           "article_id": {
@@ -417,6 +539,19 @@
             "type": "array"
           }
         },
+        "type": "object"
+      },
+      "Cree": {
+        "description": "Fiche qui vient d'être créée.",
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ],
         "type": "object"
       },
       "Crees": {
@@ -527,6 +662,81 @@
         ],
         "type": "object"
       },
+      "DomaineDroits": {
+        "properties": {
+          "domaine": {
+            "type": "string"
+          },
+          "droits": {
+            "items": {
+              "$ref": "#/components/schemas/DroitDecrit"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "domaine",
+          "droits"
+        ],
+        "type": "object"
+      },
+      "Droit": {
+        "description": "Ce qu'on peut faire.",
+        "enum": [
+          "Ouvrir",
+          "ArticlesLire",
+          "ArticlesGerer",
+          "LivretGerer",
+          "StructureGerer",
+          "PuiRegler",
+          "ReglagesGerer",
+          "JournalLire",
+          "StockLire",
+          "ValeurLire",
+          "RegistreLire",
+          "Receptionner",
+          "Delivrer",
+          "Transferer",
+          "RetournerFournisseur",
+          "Detruire",
+          "Compter",
+          "PoserPret",
+          "ConventionsGerer",
+          "PrixLire",
+          "TarifsGerer",
+          "FournisseursGerer",
+          "CommandesLire",
+          "CommandesPreparer",
+          "CommandesValider",
+          "PatientsLire",
+          "FacturationLire",
+          "FacturationGerer",
+          "ReferentielsLire",
+          "ReferentielsGerer",
+          "Collecter",
+          "EchangesGerer",
+          "EchangesRecevoir",
+          "FhirLire",
+          "ComptesGerer",
+          "ProfilsGerer"
+        ],
+        "type": "string"
+      },
+      "DroitDecrit": {
+        "properties": {
+          "droit": {
+            "$ref": "#/components/schemas/Droit"
+          },
+          "libelle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "droit",
+          "libelle"
+        ],
+        "type": "object"
+      },
       "EntiteDecrite": {
         "properties": {
           "champs": {
@@ -579,6 +789,18 @@
         ],
         "type": "object"
       },
+      "EtatProgramme": {
+        "properties": {
+          "actif": {
+            "description": "Désactivé, son jeton est refusé.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "EtatVerification": {
         "properties": {
           "bilan": {
@@ -598,6 +820,72 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "EvenementCompte": {
+        "description": "Changement d'un compte, d'un profil ou d'un programme.",
+        "properties": {
+          "apres": {
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "avant": {
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "fichier": {
+            "description": "`compte`, `compte_profil`, `profil`, `profil_droit` ou `programme`.",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "le": {
+            "type": "string"
+          },
+          "objet": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "operation": {
+            "type": "string"
+          },
+          "profil": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "utilisateur": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "le",
+          "utilisateur",
+          "operation",
+          "fichier",
+          "objet",
+          "profil",
+          "avant",
+          "apres"
+        ],
         "type": "object"
       },
       "EvenementJournal": {
@@ -7125,6 +7413,21 @@
         ],
         "type": "string"
       },
+      "Identifiants": {
+        "properties": {
+          "identifiant": {
+            "type": "string"
+          },
+          "mot_de_passe": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "identifiant",
+          "mot_de_passe"
+        ],
+        "type": "object"
+      },
       "Import": {
         "properties": {
           "attente": {
@@ -7322,6 +7625,23 @@
           }
         },
         "required": [
+          "jeton"
+        ],
+        "type": "object"
+      },
+      "JetonProgramme": {
+        "description": "Jeton d'un programme, montré cette seule fois.",
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "jeton": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
           "jeton"
         ],
         "type": "object"
@@ -7920,6 +8240,84 @@
         ],
         "type": "string"
       },
+      "Moi": {
+        "description": "La personne connectée.",
+        "properties": {
+          "droits": {
+            "items": {
+              "$ref": "#/components/schemas/Droit"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "identifiant": {
+            "type": "string"
+          },
+          "inactivite_min": {
+            "description": "Minutes sans activité avant de redemander le mot de passe.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "mot_de_passe_provisoire": {
+            "description": "À changer avant toute autre chose.",
+            "type": "boolean"
+          },
+          "nom": {
+            "type": "string"
+          },
+          "prenom": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "identifiant",
+          "nom",
+          "prenom",
+          "mot_de_passe_provisoire",
+          "inactivite_min",
+          "droits"
+        ],
+        "type": "object"
+      },
+      "MotDePasse": {
+        "properties": {
+          "ancien": {
+            "type": "string"
+          },
+          "nouveau": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ancien",
+          "nouveau"
+        ],
+        "type": "object"
+      },
+      "MotDePasseProvisoire": {
+        "description": "Mot de passe provisoire, montré cette seule fois.",
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "mot_de_passe": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "mot_de_passe"
+        ],
+        "type": "object"
+      },
       "MouvementCree": {
         "description": "Mouvement qui vient d'être enregistré : ses champs (voir aussi `FicheMouvement`), et de quoi l'afficher.",
         "properties": {
@@ -8030,6 +8428,48 @@
       },
       "Nombre": {
         "type": "number"
+      },
+      "NouveauCompte": {
+        "properties": {
+          "fin_le": {
+            "description": "Dernier jour où la personne peut se connecter.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "identifiant": {
+            "type": "string"
+          },
+          "nom": {
+            "type": "string"
+          },
+          "prenom": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "profils": {
+            "items": {
+              "$ref": "#/components/schemas/Attribution"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "NouveauProgramme": {
+        "properties": {
+          "genre": {
+            "description": "`collecteur` (envoie les référentiels officiels) ou `dossier_patient` (envoie des messages par `POST /api/hl7`).",
+            "type": "string"
+          },
+          "libelle": {
+            "type": "string"
+          }
+        },
+        "type": "object"
       },
       "Oui": {
         "description": "Case cochée dans une adresse (`cle=oui`), pour la décrire dans la documentation de l'API.",
@@ -8299,6 +8739,106 @@
           "depot",
           "produit",
           "retenu"
+        ],
+        "type": "object"
+      },
+      "Profil": {
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "droits": {
+            "items": {
+              "$ref": "#/components/schemas/Droit"
+            },
+            "type": "array"
+          },
+          "libelle": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ProfilListe": {
+        "properties": {
+          "comptes": {
+            "description": "Nombre de comptes qui l'ont.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "droits": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "libelle": {
+            "type": "string"
+          },
+          "tous_droits": {
+            "description": "Profil livré : tous les droits, y compris ceux qui seront ajoutés.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "libelle",
+          "description",
+          "tous_droits",
+          "droits",
+          "comptes"
+        ],
+        "type": "object"
+      },
+      "ProgrammeListe": {
+        "properties": {
+          "actif": {
+            "type": "boolean"
+          },
+          "genre": {
+            "description": "`collecteur` ou `dossier_patient`.",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "jeton_cree_le": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "libelle": {
+            "type": "string"
+          },
+          "vu_le": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "genre",
+          "libelle",
+          "actif",
+          "jeton_cree_le",
+          "vu_le"
         ],
         "type": "object"
       },
@@ -11889,7 +12429,7 @@
     }
   },
   "info": {
-    "description": "API du serveur. Tout refus rend un message en français dans `erreur`. Les fiches de base passent toutes par `/api/e/{entite}` : les composants `Fichiers` et `Saisies` donnent la forme de chacune.",
+    "description": "API du serveur. Sans session (`POST /api/session`) ni jeton de programme, toute demande est refusée (401). Tout refus rend un message en français dans `erreur`. Les fiches de base passent toutes par `/api/e/{entite}` : les composants `Fichiers` et `Saisies` donnent la forme de chacune.",
     "license": {
       "name": ""
     },
@@ -13511,6 +14051,207 @@
         ]
       }
     },
+    "/api/comptes": {
+      "get": {
+        "description": "Les comptes et leurs profils.",
+        "operationId": "get_comptes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CompteListe"
+                  },
+                  "type": "array"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refus"
+                }
+              }
+            },
+            "description": "Refus"
+          }
+        },
+        "summary": "Les comptes et leurs profils",
+        "tags": [
+          "Comptes et profils"
+        ]
+      },
+      "post": {
+        "description": "Crée un compte. Son mot de passe provisoire n'est montré que cette fois.",
+        "operationId": "post_comptes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NouveauCompte"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MotDePasseProvisoire"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refus"
+                }
+              }
+            },
+            "description": "Refus"
+          }
+        },
+        "summary": "Crée un compte",
+        "tags": [
+          "Comptes et profils"
+        ]
+      }
+    },
+    "/api/comptes/historique": {
+      "get": {
+        "description": "Les 200 derniers changements des comptes, des profils et des programmes.",
+        "operationId": "get_comptes_historique",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EvenementCompte"
+                  },
+                  "type": "array"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refus"
+                }
+              }
+            },
+            "description": "Refus"
+          }
+        },
+        "summary": "Les 200 derniers changements des comptes, des profils et des programmes",
+        "tags": [
+          "Comptes et profils"
+        ]
+      }
+    },
+    "/api/comptes/{id}": {
+      "put": {
+        "description": "Nom, date de fin, actif, profils. Vaut aussitôt pour ses sessions ouvertes.",
+        "operationId": "put_comptes_id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Compte"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Fait"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refus"
+                }
+              }
+            },
+            "description": "Refus"
+          }
+        },
+        "summary": "Nom, date de fin, actif, profils",
+        "tags": [
+          "Comptes et profils"
+        ]
+      }
+    },
+    "/api/comptes/{id}/mot_de_passe": {
+      "post": {
+        "description": "Nouveau mot de passe provisoire, montré cette seule fois ; les sessions du compte se ferment.",
+        "operationId": "post_comptes_id_mot_de_passe",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MotDePasseProvisoire"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refus"
+                }
+              }
+            },
+            "description": "Refus"
+          }
+        },
+        "summary": "Nouveau mot de passe provisoire, montré cette seule fois",
+        "tags": [
+          "Comptes et profils"
+        ]
+      }
+    },
     "/api/conditionnement": {
       "post": {
         "description": "Le niveau de conditionnement ainsi décrit du produit (sinon du produit retenu de\nl'article), retrouvé ou créé par la base, comme le rend `GET /api/e/conditionnement/{id}`.",
@@ -13685,6 +14426,40 @@
         "summary": "Produits que ce fournisseur laisse en dépôt dans ce magasin (sa convention, ou celle du magasin qui l'approvisionne), avec la quantité convenue et ce qui est en dépôt",
         "tags": [
           "Mouvements"
+        ]
+      }
+    },
+    "/api/droits": {
+      "get": {
+        "description": "Tous les droits du serveur, par domaine.",
+        "operationId": "get_droits",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DomaineDroits"
+                  },
+                  "type": "array"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refus"
+                }
+              }
+            },
+            "description": "Refus"
+          }
+        },
+        "summary": "Tous les droits du serveur, par domaine",
+        "tags": [
+          "Comptes et profils"
         ]
       }
     },
@@ -14928,6 +15703,78 @@
         ]
       }
     },
+    "/api/moi": {
+      "get": {
+        "description": "Qui je suis, et mes droits. Mot de passe provisoire : aucun droit tant qu'il n'est pas changé.",
+        "operationId": "get_moi",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Moi"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refus"
+                }
+              }
+            },
+            "description": "Refus"
+          }
+        },
+        "summary": "Qui je suis, et mes droits",
+        "tags": [
+          "Connexion"
+        ]
+      }
+    },
+    "/api/moi/mot_de_passe": {
+      "put": {
+        "description": "Changer son mot de passe ; mes autres sessions se ferment.",
+        "operationId": "put_moi_mot_de_passe",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MotDePasse"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Fait"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refus"
+                }
+              }
+            },
+            "description": "Refus"
+          }
+        },
+        "summary": "Changer son mot de passe",
+        "tags": [
+          "Connexion"
+        ]
+      }
+    },
     "/api/mouvement/{id}/indication": {
       "put": {
         "description": "Complète ou corrige le code d'une sortie.",
@@ -15447,6 +16294,338 @@
         ]
       }
     },
+    "/api/profils": {
+      "get": {
+        "description": "Les profils et leurs droits.",
+        "operationId": "get_profils",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProfilListe"
+                  },
+                  "type": "array"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refus"
+                }
+              }
+            },
+            "description": "Refus"
+          }
+        },
+        "summary": "Les profils et leurs droits",
+        "tags": [
+          "Comptes et profils"
+        ]
+      },
+      "post": {
+        "description": "Crée un profil.",
+        "operationId": "post_profils",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Profil"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cree"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refus"
+                }
+              }
+            },
+            "description": "Refus"
+          }
+        },
+        "summary": "Crée un profil",
+        "tags": [
+          "Comptes et profils"
+        ]
+      }
+    },
+    "/api/profils/{id}": {
+      "delete": {
+        "description": "Efface un profil que personne n'a.",
+        "operationId": "delete_profils_id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Fait"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refus"
+                }
+              }
+            },
+            "description": "Refus"
+          }
+        },
+        "summary": "Efface un profil que personne n'a",
+        "tags": [
+          "Comptes et profils"
+        ]
+      },
+      "put": {
+        "description": "Libellé et droits. Vaut aussitôt pour les sessions ouvertes.",
+        "operationId": "put_profils_id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Profil"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Fait"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refus"
+                }
+              }
+            },
+            "description": "Refus"
+          }
+        },
+        "summary": "Libellé et droits",
+        "tags": [
+          "Comptes et profils"
+        ]
+      }
+    },
+    "/api/programmes": {
+      "get": {
+        "description": "Les programmes qui s'identifient par un jeton.",
+        "operationId": "get_programmes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProgrammeListe"
+                  },
+                  "type": "array"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refus"
+                }
+              }
+            },
+            "description": "Refus"
+          }
+        },
+        "summary": "Les programmes qui s'identifient par un jeton",
+        "tags": [
+          "Comptes et profils"
+        ]
+      },
+      "post": {
+        "description": "Crée un programme et son jeton, montré cette seule fois.",
+        "operationId": "post_programmes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NouveauProgramme"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JetonProgramme"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refus"
+                }
+              }
+            },
+            "description": "Refus"
+          }
+        },
+        "summary": "Crée un programme et son jeton, montré cette seule fois",
+        "tags": [
+          "Comptes et profils"
+        ]
+      }
+    },
+    "/api/programmes/{id}": {
+      "put": {
+        "description": "Accepte ou refuse son jeton.",
+        "operationId": "put_programmes_id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EtatProgramme"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Fait"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refus"
+                }
+              }
+            },
+            "description": "Refus"
+          }
+        },
+        "summary": "Accepte ou refuse son jeton",
+        "tags": [
+          "Comptes et profils"
+        ]
+      }
+    },
+    "/api/programmes/{id}/jeton": {
+      "post": {
+        "description": "Nouveau jeton, montré cette seule fois ; l'ancien ne vaut plus rien.",
+        "operationId": "post_programmes_id_jeton",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JetonProgramme"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refus"
+                }
+              }
+            },
+            "description": "Refus"
+          }
+        },
+        "summary": "Nouveau jeton, montré cette seule fois",
+        "tags": [
+          "Comptes et profils"
+        ]
+      }
+    },
     "/api/rappel": {
       "get": {
         "description": "Lots concernés (tous les articles qui\nportent ce code ou ce GTIN de fabricant), où ils sont encore en stock, et chaque mouvement, dont\nles délivrances nominatives à retrouver.",
@@ -15862,6 +17041,76 @@
         "summary": "Séjours d'un texte (n°, IPP, nom, prénom, date de naissance) que ce magasin peut servir, les présents d'abord",
         "tags": [
           "Dossier patient"
+        ]
+      }
+    },
+    "/api/session": {
+      "delete": {
+        "description": "Se déconnecter. Sans session, rien à faire.",
+        "operationId": "delete_session",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Fait"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refus"
+                }
+              }
+            },
+            "description": "Refus"
+          }
+        },
+        "summary": "Se déconnecter",
+        "tags": [
+          "Connexion"
+        ]
+      },
+      "post": {
+        "description": "Se connecter. La session est un cookie que les pages ne peuvent pas lire. À partir du\ncinquième essai raté, il faut attendre (429).",
+        "operationId": "post_session",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Identifiants"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Fait"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refus"
+                }
+              }
+            },
+            "description": "Refus"
+          }
+        },
+        "summary": "Se connecter",
+        "tags": [
+          "Connexion"
         ]
       }
     },

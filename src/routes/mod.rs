@@ -4,6 +4,7 @@
 pub mod assistant;
 pub mod collecte;
 pub mod commandes;
+pub mod comptes;
 pub mod crud;
 pub mod en_ligne;
 pub mod evolution;
@@ -38,10 +39,13 @@ mod tests {
     use crate::schema::{Genre, Mode, ENTITES};
     use crate::socle::{etat_d_essai, Droit, Droits};
 
-    /// Serveur dont le poste n'a que ces droits.
+    /// Serveur dont toute demande n'a que ces droits.
     fn serveur(droits: &'static [Droit]) -> Router {
-        api::routes().with_state(etat_d_essai(Droits::Seulement(droits)))
+        api::routes().with_state(etat_d_essai(Some(Droits::Seulement(droits))))
     }
+
+    /// Ce qui sert à se connecter, et à savoir qui l'on est : ni droit, ni (pour la première) session.
+    const CONNEXION: &[(&str, &str)] = &[("POST", "/api/session"), ("DELETE", "/api/session"), ("GET", "/api/moi"), ("PUT", "/api/moi/mot_de_passe")];
 
     /// Ce qu'il répond.
     async fn demander(serveur: &Router, methode: &str, adresse: &str, corps: &str) -> StatusCode {
@@ -88,7 +92,12 @@ mod tests {
     async fn sans_droit_tout_est_refuse() {
         let (routes, serveur) = (routes(), serveur(&[]));
         assert!(routes.len() > 300, "{} routes seulement", routes.len());
-        for (methode, adresse, _, mode) in routes {
+        for (methode, adresse, theme, mode) in routes {
+            let connexion = CONNEXION.contains(&(methode.as_str(), adresse.as_str()));
+            assert_eq!(connexion, theme == "Connexion", "{methode} {adresse}");
+            if connexion {
+                continue;
+            }
             let attendu = match (methode.as_str(), mode) {
                 ("POST", Some(Mode::Lecture)) | ("PUT" | "DELETE", Some(Mode::Lecture | Mode::Ajout)) => StatusCode::METHOD_NOT_ALLOWED,
                 _ => StatusCode::FORBIDDEN,
@@ -96,6 +105,21 @@ mod tests {
             assert_eq!(demander(&serveur, &methode, &adresse, "{}").await, attendu, "{methode} {adresse} : droit non exigé");
         }
         assert_eq!(demander(&serveur, "GET", "/fhir/Patient", "").await, StatusCode::UNAUTHORIZED);
+    }
+
+    /// Sans session ni jeton, tout est refusé de la même façon, même ce qui n'existe pas en écriture ; un jeton mal formé aussi.
+    #[tokio::test]
+    async fn sans_session_tout_est_refuse() {
+        let serveur = api::routes().with_state(etat_d_essai(None));
+        for (methode, adresse, theme, _) in routes() {
+            if theme == "Connexion" && adresse == "/api/session" {
+                continue;
+            }
+            assert_eq!(demander(&serveur, &methode, &adresse, "{}").await, StatusCode::UNAUTHORIZED, "{methode} {adresse} : session non exigée");
+        }
+        assert_eq!(demander(&serveur, "GET", "/api/openapi.json", "").await, StatusCode::UNAUTHORIZED);
+        assert_eq!(demander(&serveur, "POST", "/api/session", "{}").await, StatusCode::BAD_REQUEST);
+        assert_eq!(demander(&serveur, "DELETE", "/api/session", "").await, StatusCode::OK);
     }
 
     #[tokio::test]
@@ -137,6 +161,21 @@ mod tests {
         assert_eq!(demander(&echanges, "GET", "/api/echanges/message/1", "").await, refuse);
     }
 
+    /// Les écrans de `web/` nomment les droits comme le serveur (`peut("ComptesGerer")`) ; ceux de `front/` sont vérifiés par TypeScript.
+    #[test]
+    fn droits_nommes_par_les_ecrans() {
+        let dossier = Path::new(env!("CARGO_MANIFEST_DIR")).join("web");
+        let mut vus = 0;
+        for f in std::fs::read_dir(dossier).unwrap().map(|f| f.unwrap().path()).filter(|f| f.extension().is_some_and(|e| e == "js")) {
+            let code = std::fs::read_to_string(&f).unwrap();
+            for nom in code.split("peut(\"").skip(1).map(|r| r.split('"').next().unwrap()) {
+                assert!(Droit::tous().any(|d| d.nom() == nom), "{} : droit inconnu « {nom} »", f.display());
+                vus += 1;
+            }
+        }
+        assert!(vus > 0);
+    }
+
     /// Une opération ne connaît pas HTTP ; une route ne touche pas à la base.
     #[test]
     fn couches() {
@@ -146,6 +185,7 @@ mod tests {
             fichiers.map(|f| (f.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read_to_string(&f).unwrap())).collect::<Vec<_>>()
         };
         for (nom, code) in lire("") {
+            assert!(nom == "comptes.rs" || !code.contains("base_de_connexion"), "{nom} : une opération demande la base contre un droit");
             if !["main.rs", "api.rs"].contains(&nom.as_str()) {
                 assert!(!code.contains("axum"), "{nom} : une opération ne connaît pas HTTP");
             }

@@ -11,6 +11,8 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 use utoipa::ToSchema;
 
+use crate::socle::Droit;
+
 /// Fait, rien d'autre à rendre.
 #[derive(ToSchema)]
 pub struct Fait {
@@ -27,6 +29,118 @@ pub struct Lignes {
 #[derive(ToSchema)]
 pub struct Crees {
     crees: i64,
+}
+
+/// Fiche qui vient d'être créée.
+#[derive(ToSchema)]
+pub struct Cree {
+    id: i64,
+}
+
+// ------------------------------------------------------------------ Comptes et profils
+
+/// La personne connectée.
+#[derive(ToSchema)]
+pub struct Moi {
+    id: i64,
+    identifiant: String,
+    nom: String,
+    #[schema(required = true)]
+    prenom: Option<String>,
+    /// À changer avant toute autre chose.
+    mot_de_passe_provisoire: bool,
+    /// Minutes sans activité avant de redemander le mot de passe.
+    inactivite_min: i64,
+    droits: Vec<Droit>,
+}
+
+#[derive(ToSchema)]
+pub struct CompteListe {
+    id: i64,
+    identifiant: String,
+    nom: String,
+    #[schema(required = true)]
+    prenom: Option<String>,
+    actif: bool,
+    #[schema(required = true)]
+    fin_le: Option<String>,
+    /// `local` : mot de passe tenu ici.
+    origine: String,
+    /// Actif, et sa date de fin n'est pas passée.
+    utilisable: bool,
+    mot_de_passe_provisoire: bool,
+    profils: Vec<i64>,
+}
+
+/// Mot de passe provisoire, montré cette seule fois.
+#[derive(ToSchema)]
+pub struct MotDePasseProvisoire {
+    id: i64,
+    mot_de_passe: String,
+}
+
+/// Changement d'un compte, d'un profil ou d'un programme.
+#[derive(ToSchema)]
+pub struct EvenementCompte {
+    id: i64,
+    le: String,
+    utilisateur: String,
+    operation: String,
+    /// `compte`, `compte_profil`, `profil`, `profil_droit` ou `programme`.
+    fichier: String,
+    #[schema(required = true)]
+    objet: Option<String>,
+    #[schema(required = true)]
+    profil: Option<String>,
+    #[schema(required = true)]
+    avant: Option<BTreeMap<String, Value>>,
+    #[schema(required = true)]
+    apres: Option<BTreeMap<String, Value>>,
+}
+
+#[derive(ToSchema)]
+pub struct DroitDecrit {
+    droit: Droit,
+    libelle: String,
+}
+
+#[derive(ToSchema)]
+pub struct DomaineDroits {
+    domaine: String,
+    droits: Vec<DroitDecrit>,
+}
+
+#[derive(ToSchema)]
+pub struct ProfilListe {
+    id: i64,
+    libelle: String,
+    #[schema(required = true)]
+    description: Option<String>,
+    /// Profil livré : tous les droits, y compris ceux qui seront ajoutés.
+    tous_droits: bool,
+    droits: Vec<String>,
+    /// Nombre de comptes qui l'ont.
+    comptes: i64,
+}
+
+#[derive(ToSchema)]
+pub struct ProgrammeListe {
+    id: i64,
+    /// `collecteur` ou `dossier_patient`.
+    genre: String,
+    libelle: String,
+    actif: bool,
+    #[schema(required = true)]
+    jeton_cree_le: Option<String>,
+    #[schema(required = true)]
+    vu_le: Option<String>,
+}
+
+/// Jeton d'un programme, montré cette seule fois.
+#[derive(ToSchema)]
+pub struct JetonProgramme {
+    id: i64,
+    jeton: String,
 }
 
 #[derive(ToSchema)]

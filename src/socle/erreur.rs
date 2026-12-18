@@ -23,6 +23,8 @@ pub enum Motif {
     NonIdentifie,
     /// On le sait, mais il n'a pas le droit.
     DroitManquant,
+    /// Mot de passe essayé trop souvent.
+    TropDEssais,
     /// Une source extérieure a échoué.
     SourceExterne,
     /// Base injoignable ou débordée.
@@ -39,6 +41,7 @@ impl Motif {
             Motif::NonPermis => StatusCode::METHOD_NOT_ALLOWED,
             Motif::NonIdentifie => StatusCode::UNAUTHORIZED,
             Motif::DroitManquant => StatusCode::FORBIDDEN,
+            Motif::TropDEssais => StatusCode::TOO_MANY_REQUESTS,
             Motif::SourceExterne => StatusCode::BAD_GATEWAY,
             Motif::Indisponible => StatusCode::SERVICE_UNAVAILABLE,
             Motif::Interne => StatusCode::INTERNAL_SERVER_ERROR,
@@ -140,6 +143,10 @@ impl From<tokio_postgres::Error> for Erreur {
         } else if *code == SqlState::CHECK_VIOLATION {
             let contrainte = db.constraint().unwrap_or("");
             let msg = match contrainte {
+                "compte_identifiant_forme" => "Identifiant : de 2 à 40 lettres sans accent, chiffres, points ou tirets (ex. jdupont)".to_string(),
+                "compte_profil_partout" => "Périmètre refusé : un profil ne peut encore être donné que « partout »".to_string(),
+                "compte_nom_check" => "Champ obligatoire : Nom".to_string(),
+                "profil_libelle_check" | "programme_libelle_check" => "Champ obligatoire : Libellé".to_string(),
                 "dmi_tracabilite" => "Un DMI doit avoir le lot ou le n° de série obligatoire, à la réception et à la sortie".to_string(),
                 "liste_medicament" => "Seul un médicament peut relever des listes I et II ou des stupéfiants".to_string(),
                 "mds_tracabilite" => "Un médicament dérivé du sang doit avoir le lot obligatoire à la réception et à la sortie".to_string(),
