@@ -54,8 +54,8 @@ a { color: var(--accent); }
   min-height: calc(100vh - var(--barre-h));
 }
 body.mode-fiche .cadre { grid-template-columns: var(--nav-l) minmax(0, 1fr); }
-body.nav-repliee.mode-fiche .cadre { grid-template-columns: 0 minmax(0, 1fr); }
-body.nav-repliee #navigation { visibility: hidden; }
+body.nav-repliee.mode-fiche .cadre { grid-template-columns: 36px minmax(0, 1fr); }
+body.nav-repliee #navigation > :not(.nav-rail) { display: none; }
 body:not(.mode-fiche) #navigation { display: none; }
 
 /* ------------------------------------------------------------------ Liste latérale (navigation entre fiches) */
@@ -204,8 +204,6 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .titre { flex: 1 1 320px; min-width: 0; }
 .titre-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .actions-tete { display: flex; align-items: center; gap: 8px; flex-shrink: 0; margin-left: auto; }
-#montrer-nav { display: none; }
-body.nav-repliee #montrer-nav { display: inline-flex; }
 .nav-item.hors-liste { border-bottom: 1px dashed var(--trait); border-radius: 0; margin-bottom: 4px; }
 .tete-ligne h1 { font-size: 21px; }
 .badges { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1441,10 +1439,22 @@ body.defile .titre-ligne .puces { display: none; }
 #navigation { z-index: 6; }
 .nav-tete { gap: 5px; padding: 8px 8px 6px; }
 .nav-titre { gap: 4px; }
+/* Masquer la liste, ou la rouvrir par la bande qu'elle laisse : même place, même couleur. */
+.nav-commandes { display: flex; align-items: center; gap: 4px; }
+#replier-nav { display: inline-flex; align-items: center; gap: 6px; height: 26px; min-height: 0; padding: 0 10px 0 8px; font-size: 12.5px; font-weight: 600; white-space: nowrap;
+  color: var(--accent); background: var(--accent-fond); border: 1px solid var(--accent); }
+#replier-nav b, .nav-rail b { font-size: 17px; line-height: 1; }
+#replier-nav:hover { color: #fff; background: var(--accent); }
+.nav-rail { display: none; }
+body.nav-repliee .nav-rail { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; height: 100%; padding: 8px 0; border: 0; border-radius: 0;
+  color: var(--accent); background: var(--accent-fond); font-size: 13px; font-weight: 600; cursor: pointer; }
+.nav-rail b { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: var(--rayon-petit); color: #fff; background: var(--accent); }
+.nav-rail span { writing-mode: vertical-rl; white-space: nowrap; }
+body.nav-repliee .nav-rail:hover { color: #fff; background: var(--accent); }
 .nav-titre a { flex: 0 1 auto; }
 .nav-pagination { margin-left: auto; gap: 0; }
 .nav-pagination .position { min-width: 0; padding: 0 1px; font-size: 11px; white-space: nowrap; }
-.nav-titre button.icone { width: 20px; height: 24px; }
+.nav-commandes button.icone { width: 20px; height: 24px; }
 .nav-titre a { flex-shrink: 0; }
 body[data-circuit="depot"] .nav-titre a { flex-shrink: 1; }
 .filtres-rapides { display: flex; flex-wrap: wrap; gap: 3px 2px; }
@@ -1614,7 +1624,7 @@ a.mg-tuile:hover { border-color: var(--trait-fort); }
 .tunnel-cadre { flex: 1; width: 100%; border: 0; background: var(--fond-page); }
 /* Dans la fenêtre : ni barre de menu ni liste latérale, la page prend toute la place. */
 body.en-tunnel { --barre-h: 0px; }
-body.en-tunnel .barre, body.en-tunnel #navigation, body.en-tunnel #panneau-menu, body.en-tunnel #montrer-nav { display: none !important; }
+body.en-tunnel .barre, body.en-tunnel #navigation, body.en-tunnel #panneau-menu { display: none !important; }
 body.en-tunnel.mode-fiche .cadre { grid-template-columns: minmax(0, 1fr); }
 
 /* Fiche conditionnement : emboîtement du produit, codes-barres et prix côte à côte. */

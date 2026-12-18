@@ -875,13 +875,15 @@ async function dessinerNavigation() {
   // En-tête (recherche, filtres) dessiné une fois par fichier : le champ garde la main pendant la saisie.
   if (etat.nav.tete !== e.nom || !$("#nav-recherche", nav)) {
     nav.innerHTML = `
+      <button type="button" class="nav-rail" id="montrer-nav" title="Afficher la liste" aria-expanded="false"><b>»</b><span>Liste : ${esc(e.pluriel)}</span></button>
       <div class="nav-tete">
-        <div class="nav-titre">${pastille(e, "petite")}<a href="#${e.nom}" title="Revenir à la liste">${esc(e.pluriel)}</a>
+        <div class="nav-commandes">
+          <button type="button" id="replier-nav" title="Masquer la liste" aria-expanded="true"><b>«</b> Masquer</button>
           <span class="pagination nav-pagination">
             <button type="button" class="discret icone precedent" title="Fiche précédente (Alt+↑)">‹</button>
             <span class="position"></span>
-            <button type="button" class="discret icone suivant" title="Fiche suivante (Alt+↓)">›</button></span>
-          <button type="button" class="discret icone" id="replier-nav" title="Masquer cette liste">«</button></div>
+            <button type="button" class="discret icone suivant" title="Fiche suivante (Alt+↓)">›</button></span></div>
+        <div class="nav-titre">${pastille(e, "petite")}<a href="#${e.nom}" title="Revenir à la liste">${esc(e.pluriel)}</a></div>
         <input type="search" id="nav-recherche" placeholder="Filtrer… ou clé:valeur" value="${esc(m.q)}">
         <div class="filtres-rapides" id="nav-rapides"></div>
         <div class="puces-filtres nav-puces" id="nav-puces"></div>
@@ -903,10 +905,15 @@ async function dessinerNavigation() {
     });
     $(".precedent", nav).addEventListener("click", () => allerVoisin(-1));
     $(".suivant", nav).addEventListener("click", () => allerVoisin(1));
-    $("#replier-nav", nav).addEventListener("click", () => {
-      document.body.classList.add("nav-repliee");
-      prefs.ecrire("navRepliee", true);
-    });
+    // Masquer et afficher se font au même endroit, en haut à gauche : repliée, la liste laisse une bande cliquable.
+    const replier = (oui) => {
+      document.body.classList.toggle("nav-repliee", oui);
+      prefs.ecrire("navRepliee", oui);
+      $(oui ? "#montrer-nav" : "#replier-nav", nav).focus({ preventScroll: true });
+      if (!oui && $(".nav-item.actif", nav)) $(".nav-item.actif", nav).scrollIntoView({ block: "nearest" });
+    };
+    $("#replier-nav", nav).addEventListener("click", () => replier(true));
+    $("#montrer-nav", nav).addEventListener("click", () => replier(false));
   }
   const champ = $("#nav-recherche", nav);
   if (document.activeElement !== champ && texteLibre(e, champ.value) !== m.q.trim()) champ.value = m.q;
@@ -1178,7 +1185,6 @@ async function pageFiche(id, valeursInitiales = {}) {
         <div class="actions-tete">
         <span class="etat-saisie" id="etat-saisie" hidden>● Non enregistré</span>
         ${nouveau ? "" : `<div class="pagination tete-pagination">
-          <button type="button" class="discret icone" id="montrer-nav" title="Afficher la liste">»</button>
           <button type="button" class="discret icone precedent" title="Fiche précédente (Alt+↑)">‹</button>
           <span class="position"></span>
           <button type="button" class="discret icone suivant" title="Fiche suivante (Alt+↓)">›</button></div>`}
@@ -1236,7 +1242,6 @@ async function pageFiche(id, valeursInitiales = {}) {
   if (!nouveau) {
     $(".tete .precedent").addEventListener("click", () => allerVoisin(-1));
     $(".tete .suivant").addEventListener("click", () => allerVoisin(1));
-    $("#montrer-nav").addEventListener("click", () => { document.body.classList.remove("nav-repliee"); prefs.ecrire("navRepliee", false); });
     majPosition();
   }
   if (!nouveau && e.nom === "etablissement") $("#referencer").addEventListener("click", ouvrirReferencement);
