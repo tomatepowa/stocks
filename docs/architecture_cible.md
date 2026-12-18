@@ -19,11 +19,12 @@ Une règle vit à un seul endroit. L'écran peut l'anticiper (griser un bouton, 
 | Étape | Contenu | État |
 |---|---|---|
 | 0. Outils | Node, Vite, Vue, TypeScript, tests de navigateur, intégration à Docker et à GitHub | **fait** |
-| 1. Socle Rust | Erreurs, réponses et lecture des paramètres hors de `crud.rs` ; structures serde, et types TypeScript générés à partir d'elles ; **contexte de requête** (qui agit, quels droits, quel périmètre) à la place du « poste local » | à faire |
+| 1. Socle Rust | Erreurs, réponses et lecture des paramètres hors de `crud.rs` ; structures serde ; **OpenAPI** (utoipa à essayer) pour en tirer les types TypeScript et la documentation de l'API ; **contexte de requête** (qui agit, quels droits, quel périmètre) à la place du « poste local » | à faire |
 | 2. Opérations | Routes et opérations séparées, un droit déclaré sur chacune ; `crud::lister` découpé ; `appliquer_mouvement` découpé en étapes | à faire |
-| 3. Connexion et profils | Comptes, annuaire, sessions, profils paramétrables | à faire |
+| 3. Connexion et profils | Comptes, sessions, profils paramétrables ; connexion par **OIDC** (Keycloak ou annuaire du client, Pro Santé Connect possible) et LDAP, compte de secours local | à faire |
 | 4. Essai Vue | Un seul écran, la préparation d'un bon (`web/preparer.js`) ; on compare taille, confort et anomalies, puis on confirme ou on arrête | à faire |
 | 5. Conversion | Composants communs (listes de choix, grille, fiche), puis les pages une par une ; l'ancien code part avec chaque page convertie | à faire |
+| Exploitation | Voir plus bas ; indépendante des autres étapes, mais terminée **avant le premier client** | à faire |
 
 **Les droits passent avant la conversion** : sinon chaque écran serait repris deux fois. D'ici là, pas de gros écran nouveau dans
 l'ancien style.
@@ -41,6 +42,17 @@ Nettoyage et nouvelle fonction ne vont pas dans le même envoi.
 - **Trois notions distinctes** : le métier (ce qu'on me montre), le droit (ce que je peux faire), le module (ce qui est installé).
 - **Comptes techniques** : le collecteur, HL7 et FHIR ont leur propre identité.
 
+## Exploitation, avant le premier client
+
+- **Sauvegardes** automatiques, et restaurations réellement essayées.
+- **Mises à jour** simples chez chaque client, avec retour arrière.
+- **Surveillance** : disque plein, base saturée, flux HL7 arrêté, collecteur en échec.
+- **Essai de charge** à 200 utilisateurs simultanés : jamais fait.
+- **Panne de réseau ou de serveur** : procédure papier et saisie après coup, plutôt qu'un mode hors ligne (deux postes pourraient sortir le
+  même lot), sauf besoin avéré.
+- **Hébergement de données de santé (HDS)** : à faire valider par un juriste avant la première vente, selon qui héberge et exploite le
+  serveur, et quand un groupe héberge les données de plusieurs entités juridiques.
+
 ## Les choix, et leurs raisons
 
 | Choix | Raison |
@@ -52,9 +64,13 @@ Nettoyage et nouvelle fonction ne vont pas dans le même envoi.
 | Pas de bibliothèque de composants | La grille et les fiches sont trop particulières |
 | Pinia et Vue Router ajoutés au premier écran qui en a besoin | Rien d'installé d'avance |
 | Pas de framework au-dessus d'axum | Il convient |
+| SQLx : à essayer, pas imposé | Vérifie les requêtes fixes à la compilation ; aide peu pour les listes construites à la volée |
+| OIDC, sans Keycloak d'office | Un serveur de plus à maintenir chez chaque client ; celui qui en a un s'y branche |
+| Docker Compose, pas Kubernetes | Un serveur par client |
+| Pas de temps réel pour commencer | Un rafraîchissement régulier de l'accueil suffit |
 
 ## Questions ouvertes
 
 - **Cohabitation** pendant la conversion : comment une page de `web/` laisse sa place à un écran Vue (menu, adresses, tunnels, saisie en
   cours). À régler pendant l'essai de l'étape 4 ; rien n'est encore écrit.
-- **Types générés** : outil à choisir à l'étape 1.
+- **OpenAPI** : utoipa convient-il à l'API générique `/api/e/…`, dont les champs viennent de `schema.rs` ? À voir à l'étape 1.
