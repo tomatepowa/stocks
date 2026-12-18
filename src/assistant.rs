@@ -5,25 +5,16 @@
 //! (codes attribués, unité de la présentation, boîte de la BDPM, produits équivalents, doublons de codes) restent
 //! celles des triggers : l'assistant ne fait qu'écrire ce que l'on aurait saisi fiche par fiche.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use axum::extract::State;
 use axum::response::Response;
 use axum::Json;
 use serde_json::{json, Map, Value};
 
-use crate::crud::{json_brut, nettoyer, Erreur};
+use crate::crud::nettoyer;
+use crate::socle::{reponse, Contexte, Erreur, Params};
 use crate::{schema, Etat};
-
-fn param(params: &HashMap<String, String>, cle: &str) -> Option<String> {
-    params.get(cle).map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
-}
-
-fn identifiant(params: &HashMap<String, String>, cle: &str) -> Option<i64> {
-    params.get(cle).and_then(|v| v.trim().parse().ok())
-}
 
 /// Mots cherchés, normalisés une seule fois (comme la recherche des référentiels).
 const MOTS: &str = r"mots as (select coalesce(array_agg(m), '{}') as a from regexp_split_to_table(sans_accent($1), '[\s,;]+') m where m <> '')";
@@ -33,12 +24,12 @@ const MOTS: &str = r"mots as (select coalesce(array_agg(m), '{}') as a from rege
 /// `GET /api/assistant/medicaments?q=…[&referentiel_id=…]` : spécialités de la BDPM (une ligne par CIS) dont le nom,
 /// le titulaire, la DCI de l'UCD ou un code (CIP 7 ou 13, UCD 7 ou 13) correspond ; avec leurs présentations
 /// commercialisées et les articles du référentiel qui en portent déjà une.
-pub async fn medicaments(State(etat): State<Arc<Etat>>, Query(params): Query<HashMap<String, String>>) -> Result<Response, Erreur> {
-    let q = param(&params, "q").unwrap_or_default();
+pub async fn medicaments(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
+    let q = params.texte("q").unwrap_or_default();
     if q.chars().count() < 2 {
-        return Ok(json_brut("[]".into(), StatusCode::OK));
+        return Ok(reponse::json("[]"));
     }
-    let referentiel = identifiant(&params, "referentiel_id");
+    let referentiel = params.entier("referentiel_id");
     let sql = format!(
         r"with {MOTS},
         -- Les UCD sont cherchées une seule fois, pas à chaque présentation (118 000 dans le référentiel complet)
@@ -74,7 +65,7 @@ pub async fn medicaments(State(etat): State<Arc<Etat>>, Query(params): Query<Has
     );
     let c = etat.pool.get().await?;
     let t: String = c.query_one(&sql, &[&q, &referentiel]).await?.get(0);
-    Ok(json_brut(t, StatusCode::OK))
+    Ok(reponse::json(t))
 }
 
 /// Majuscule à l'initiale seulement : « PARACÉTAMOL » → « Paracétamol ».
@@ -194,14 +185,14 @@ fn proposer_medicament(cip: &Value, compo: &[Value], ucd: &Value, bdpm: &Value) 
 /// `GET /api/assistant/medicament?cis=…|cip13=…[&referentiel_id=…]` : une spécialité de la BDPM, ses présentations (et
 /// l'article qui porte déjà chacune), sa composition, l'UCD, et la proposition d'article ; les articles du référentiel
 /// qui ont déjà un produit de la même spécialité, du même groupe générique ou de même composition (`apparentes`).
-pub async fn medicament(State(etat): State<Arc<Etat>>, Query(params): Query<HashMap<String, String>>) -> Result<Response, Erreur> {
-    let referentiel = identifiant(&params, "referentiel_id");
+pub async fn medicament(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
+    let referentiel = params.entier("referentiel_id");
     let c = etat.pool.get().await?;
-    let mut cis = param(&params, "cis");
-    let cip13 = param(&params, "cip13");
+    let mut cis = params.texte("cis");
+    let cip13 = params.texte("cip13");
     if cis.is_none() {
         let Some(cip) = &cip13 else {
-            return Err(Erreur(StatusCode::BAD_REQUEST, "cis ou cip13 attendu".into()));
+            return Err(Erreur::invalide("cis ou cip13 attendu"));
         };
         cis = c.query_opt("select cis from ref_cip where cip13 = $1 or cip7 = $1", &[cip]).await?.and_then(|r| r.get(0));
     }
@@ -258,7 +249,7 @@ pub async fn medicament(State(etat): State<Arc<Etat>>, Query(params): Query<Hash
     let mut v: Value = serde_json::from_str(&t).unwrap_or_default();
     let presentations = v["presentations"].as_array().cloned().unwrap_or_default();
     if presentations.is_empty() {
-        return Err(Erreur(StatusCode::NOT_FOUND, "Spécialité absente de la BDPM importée".into()));
+        return Err(Erreur::introuvable("Spécialité absente de la BDPM importée"));
     }
     // La présentation choisie, sinon la première commercialisée, donne la forme, la voie et l'UCD.
     let base = presentations
@@ -290,7 +281,7 @@ pub async fn medicament(State(etat): State<Arc<Etat>>, Query(params): Query<Hash
     for liste in ["en_sus", "en_sus_smr"] {
         v[liste] = json!(presentations.iter().any(|p| p["ucd"][liste] == json!(true)));
     }
-    Ok(json_brut(v.to_string(), StatusCode::OK))
+    Ok(reponse::json(v))
 }
 
 // ------------------------------------------------------------------ Dispositifs
@@ -302,10 +293,10 @@ pub async fn medicament(State(etat): State<Arc<Etat>>, Query(params): Query<Hash
 /// niveau), sa gamme (même IUD-ID de base : les tailles d'un implant…), l'article qui porte déjà chacun, et les codes
 /// LPP dont le fabricant est le sien. `?lpp=…` : un code de la LPP, son fabricant (fin du libellé d'une ligne de
 /// marque) et les articles qui le portent déjà.
-pub async fn dispositif(State(etat): State<Arc<Etat>>, Query(params): Query<HashMap<String, String>>) -> Result<Response, Erreur> {
-    let referentiel = identifiant(&params, "referentiel_id");
+pub async fn dispositif(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
+    let referentiel = params.entier("referentiel_id");
     let c = etat.pool.get().await?;
-    if let Some(lpp) = param(&params, "lpp") {
+    if let Some(lpp) = params.texte("lpp") {
         let t: Option<String> = c
             .query_opt(
                 r"select json_build_object(
@@ -323,11 +314,11 @@ pub async fn dispositif(State(etat): State<Arc<Etat>>, Query(params): Query<Hash
             .await?
             .map(|r| r.get(0));
         return t
-            .map(|t| json_brut(t, StatusCode::OK))
-            .ok_or_else(|| Erreur(StatusCode::NOT_FOUND, "Code absent de la LPP importée".into()));
+            .map(reponse::json)
+            .ok_or_else(|| Erreur::introuvable("Code absent de la LPP importée"));
     }
-    let Some(di) = param(&params, "di") else {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "di ou lpp attendu".into()));
+    let Some(di) = params.texte("di") else {
+        return Err(Erreur::invalide("di ou lpp attendu"));
     };
     let t: Option<String> = c
         .query_opt(
@@ -369,8 +360,8 @@ pub async fn dispositif(State(etat): State<Arc<Etat>>, Query(params): Query<Hash
         )
         .await?
         .map(|r| r.get(0));
-    t.map(|t| json_brut(t, StatusCode::OK))
-        .ok_or_else(|| Erreur(StatusCode::NOT_FOUND, "Dispositif absent d'EUDAMED importé".into()))
+    t.map(reponse::json)
+        .ok_or_else(|| Erreur::introuvable("Dispositif absent d'EUDAMED importé"))
 }
 
 // ------------------------------------------------------------------ Création
@@ -405,14 +396,13 @@ const TYPE: &[&str] =
 /// [{"type", "valeur"}]}], "etablissement_id"?}], "_confirme"?}` : crée les articles, leurs produits et leurs
 /// codes-barres, et, avec `etablissement_id`, les référence dans cet établissement (s'il utilise ce référentiel pour
 /// cette nature). Tout passe ou rien. Une question de la base (« À confirmer : … ») revient telle quelle.
-pub async fn creer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
+pub async fn creer(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps): Json<Value>) -> Result<Response, Erreur> {
     let articles = corps["articles"].as_array().cloned().unwrap_or_default();
     if articles.is_empty() {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "Aucun article à créer".into()));
+        return Err(Erreur::invalide("Aucun article à créer"));
     }
     let mut c = etat.pool.get().await?;
-    let tx = c.transaction().await?;
-    tx.execute("select set_config('stocks.utilisateur', $1, true)", &[&"poste local"]).await?;
+    let tx = ctx.transaction(&mut c).await?;
     if corps["_confirme"] == json!(true) {
         tx.execute("select set_config('stocks.confirme', 'oui', true)", &[]).await?;
     }
@@ -421,11 +411,11 @@ pub async fn creer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> R
     for (n, x) in articles.iter().enumerate() {
         let nom = x["article"]["designation"].as_str().unwrap_or("").to_string();
         let echec = |e: tokio_postgres::Error| {
-            let Erreur(statut, msg) = Erreur::from(e);
-            if msg.starts_with("À confirmer") || !plusieurs {
-                Erreur(statut, msg)
+            let e = Erreur::from(e);
+            if e.message.starts_with("À confirmer") || !plusieurs {
+                e
             } else {
-                Erreur(statut, format!("Article {} ({nom}) : {msg}. Rien n'a été créé.", n + 1))
+                e.preciser(|msg| format!("Article {} ({nom}) : {msg}. Rien n'a été créé.", n + 1))
             }
         };
         // Comme la fiche saisie à la main : la traçabilité, la conservation et le compte non précisés sont ceux du type.
@@ -497,7 +487,7 @@ pub async fn creer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> R
         crees.push(serde_json::from_str::<Value>(&ligne).unwrap_or_default());
     }
     tx.commit().await?;
-    Ok(json_brut(json!({ "articles": crees }).to_string(), StatusCode::CREATED))
+    Ok(reponse::cree(json!({ "articles": crees })))
 }
 
 #[cfg(test)]

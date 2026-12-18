@@ -6,37 +6,31 @@
 //! Un mouvement qui entre dans le périmètre est une entrée, un mouvement qui en sort une sortie ;
 //! un mouvement entre deux magasins du périmètre est « interne » (entrée et sortie, solde inchangé).
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use axum::extract::State;
 use axum::response::Response;
 
-use crate::crud::{json_brut, Erreur};
+use crate::socle::{reponse, Erreur, Params};
 use crate::Etat;
-
-fn entier(params: &HashMap<String, String>, cle: &str) -> Option<i64> {
-    params.get(cle).and_then(|v| v.trim().parse().ok())
-}
 
 /// `GET /api/registre?pui_id=…|magasin_id=…|etablissement_id=…&du=AAAA-MM-JJ&au=AAAA-MM-JJ[&article_id=…]` :
 /// en-tête du périmètre, balance par article, lignes de la période avec le solde après chaque mouvement.
 pub async fn registre(
     State(etat): State<Arc<Etat>>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Result<Response, Erreur> {
-    let pui = entier(&params, "pui_id");
-    let magasin = entier(&params, "magasin_id");
-    let etab = entier(&params, "etablissement_id");
+    let pui = params.entier("pui_id");
+    let magasin = params.entier("magasin_id");
+    let etab = params.entier("etablissement_id");
     if pui.is_none() && magasin.is_none() && etab.is_none() {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "Choisissez une PUI, un établissement ou un magasin".into()));
+        return Err(Erreur::invalide("Choisissez une PUI, un établissement ou un magasin"));
     }
-    let article = entier(&params, "article_id");
-    let du = params.get("du").cloned().unwrap_or_default();
-    let au = params.get("au").cloned().unwrap_or_default();
+    let article = params.entier("article_id");
+    let du = params.brut("du").unwrap_or_default().to_string();
+    let au = params.brut("au").unwrap_or_default().to_string();
     if du.is_empty() || au.is_empty() {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "Indiquez la période (du, au)".into()));
+        return Err(Erreur::invalide("Indiquez la période (du, au)"));
     }
     let c = etat.pool.get().await?;
     let texte: String = c
@@ -126,5 +120,5 @@ pub async fn registre(
         )
         .await?
         .get(0);
-    Ok(json_brut(texte, StatusCode::OK))
+    Ok(reponse::json(texte))
 }

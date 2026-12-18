@@ -11,12 +11,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use axum::extract::State;
 use axum::response::Response;
 use serde_json::{json, Value};
 
-use crate::crud::{json_brut, Erreur};
+use crate::socle::{reponse, Erreur, Params};
 use crate::{gs1, Etat};
 
 /// Client HTTP commun : délais courts (une source lente ne doit pas bloquer une réception), proxy de l'établissement
@@ -208,12 +207,12 @@ fn ean(code: &str) -> Option<String> {
 /// lot, péremption, série) ; `cip` : la présentation de la BDPM ; `eudamed` : le dispositif (et le niveau qui porte le
 /// code) ; `en_ligne` : chaque source interrogée ; `proposition` : de quoi préremplir un article et sa référence.
 /// En ligne « auto » : seulement si les référentiels importés ne connaissent pas le code.
-pub async fn identifier(State(etat): State<Arc<Etat>>, Query(params): Query<HashMap<String, String>>) -> Result<Response, Erreur> {
-    let brut = params.get("code").map(|c| c.trim().to_string()).filter(|c| !c.is_empty())
-        .ok_or_else(|| Erreur(StatusCode::BAD_REQUEST, "Code à identifier".into()))?;
+pub async fn identifier(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
+    let brut = params.texte("code")
+        .ok_or_else(|| Erreur::invalide("Code à identifier"))?;
     let mut lu = gs1::lire(&brut);
     let r = reglages(&etat).await?;
-    let mode = params.get("en_ligne").map(String::as_str).unwrap_or("auto").to_string();
+    let mode = params.brut("en_ligne").unwrap_or("auto").to_string();
 
     // HIBC : le DI se lit mieux par le décodeur de GUDID quand la structure est inhabituelle.
     let c = etat.pool.get().await?;
@@ -284,7 +283,7 @@ pub async fn identifier(State(etat): State<Arc<Etat>>, Query(params): Query<Hash
         "lu": lu.json(), "cip": officiel["cip"], "eudamed": officiel["eudamed"], "imports": officiel["imports"],
         "en_ligne": sources, "consultation_en_ligne": r.actif, "proposition": proposition,
     });
-    Ok(json_brut(t.to_string(), StatusCode::OK))
+    Ok(reponse::json(t))
 }
 
 /// Ce que l'on reprendrait pour créer l'article et sa référence, de la source la plus sûre : BDPM, EUDAMED, GUDID,
@@ -364,14 +363,14 @@ fn extraire_entreprises(v: &Value) -> Option<Value> {
 /// `GET /api/en_ligne/entreprises?q=nom, SIREN ou SIRET` : sociétés du répertoire des entreprises (INSEE), avec leur
 /// siège (SIRET, adresse), leur activité et si elles sont en activité. Ni les dirigeants ni les entrepreneurs individuels
 /// (des personnes) ne sont repris.
-pub async fn entreprises(State(etat): State<Arc<Etat>>, Query(params): Query<HashMap<String, String>>) -> Result<Response, Erreur> {
-    let q = params.get("q").map(|q| q.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
+pub async fn entreprises(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
+    let q = params.brut("q").map(|q| q.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
     if q.chars().count() < 3 {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "Au moins 3 caractères (nom, SIREN ou SIRET)".into()));
+        return Err(Erreur::invalide("Au moins 3 caractères (nom, SIREN ou SIRET)"));
     }
     let r = reglages(&etat).await?;
     if !r.actif {
-        return Err(Erreur(StatusCode::CONFLICT, "Consultation en ligne désactivée (Paramètres, Sources en ligne)".into()));
+        return Err(Erreur::conflit("Consultation en ligne désactivée (Paramètres, Sources en ligne)"));
     }
     // Un SIRET se cherche par son SIREN (9 premiers chiffres) ; le siège est rendu.
     let cherche: String = q.chars().filter(|c| !c.is_whitespace()).collect();
@@ -379,9 +378,9 @@ pub async fn entreprises(State(etat): State<Arc<Etat>>, Query(params): Query<Has
     let url = format!("https://recherche-entreprises.api.gouv.fr/search?q={}&per_page=10", encoder(&q));
     let rep = consulter(&etat, &r, "entreprises", &q.to_lowercase(), &url, extraire_entreprises).await?;
     if let Some(e) = rep.erreur {
-        return Err(Erreur(StatusCode::BAD_GATEWAY, format!("Répertoire des entreprises : {e}")));
+        return Err(Erreur::source_externe(format!("Répertoire des entreprises : {e}")));
     }
-    Ok(json_brut(rep.json("entreprises").to_string(), StatusCode::OK))
+    Ok(reponse::json(rep.json("entreprises")))
 }
 
 #[cfg(test)]

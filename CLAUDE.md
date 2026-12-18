@@ -69,7 +69,8 @@ référentiels officiels dans [README.md](README.md).
 |---|---|
 | `src/main.rs` | CLI, liste `MIGRATIONS` (include_str!), routes, fuseau `Europe/Paris` |
 | `src/schema.rs` | Métadonnées des entités : tables et colonnes exposées, et dessin des pages |
-| `src/crud.rs` | API générique `/api/e/{entite}`, filtres par colonne (`%` contient, `^` commence, `!` sauf, `:` bornes ou vide ; colonnes liées `article_id.designation`, `_cols`), filtres spéciaux, traduction des erreurs SQL en français, journal |
+| `src/crud.rs` | API générique `/api/e/{entite}`, filtres par colonne (`%` contient, `^` commence, `!` sauf, `:` bornes ou vide ; colonnes liées `article_id.designation`, `_cols`), filtres spéciaux, journal |
+| `src/socle/` | Commun à toutes les routes : `Erreur` (un motif et un message ; traduction des erreurs SQL en français), `reponse` (`json`, `cree`, `fait`), `Params` (paramètres d'une adresse : `texte`, `entier`, `oui`, `brut`), `Contexte` (qui agit ; `ctx.transaction` signe ce qui s'écrit) |
 | `src/reception.rs` | Réception d'un colis et bons multi-articles (sortie, transfert, retour, destruction), en une seule transaction |
 | `src/commandes.rs` | Commandes fournisseurs : plan de réapprovisionnement (consommation ou seuils), création (une par fournisseur), envoi, livraisons attendues ; articles en rupture (ANSM) |
 | `src/tarifs.rs` | Tarifs d'un fournisseur : lecture, application en une fois, tarifs payés à un autre prix |
@@ -128,7 +129,7 @@ référentiels officiels dans [README.md](README.md).
 2. Déclarer le champ dans `src/schema.rs` (genre, `.req()`, `.l()` liste, `.s()` section, `.quand()`,
    `.x()` externe, `.calc()`, `.derive()`…). Le front dessine la fiche à partir de `/api/schema`.
 3. Si une règle s'impose quelle que soit l'interface, la mettre dans un trigger, et ajouter le message
-   français de la contrainte dans `crud.rs`.
+   français de la contrainte dans `src/socle/erreur.rs`.
 4. Une colonne nommée `code` est ignorée en écriture par `crud::nettoyer` (codes attribués par la base) :
    ne pas appeler ainsi une colonne saisissable.
 

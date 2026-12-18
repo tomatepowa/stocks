@@ -5,13 +5,12 @@
 //! en base (`integrer_mouvement`, `recalculer_sejour`, `fusionner_patients`). Les envois vers la facturation partent d'ici
 //! aussi (`envoyer_en_attente`), leur contenu est fait dans `facturation.rs`.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
-use axum::http::{header, StatusCode};
+use axum::extract::{Path, State};
+use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use serde_json::{json, Map, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -19,7 +18,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
 use tokio_postgres::Transaction;
 
-use crate::crud::{json_brut, Erreur};
+use crate::socle::{reponse, Erreur, Params};
 use crate::Etat;
 
 const DEBUT: u8 = 0x0b;
@@ -314,7 +313,7 @@ async fn appliquer(tx: &Transaction<'_>, m: &Message, c: &Connexion) -> Result<O
             tx.query_one("select integrer_mouvement($1, $2, $3::text::jsonb, $4::text::jsonb)", &[&c.id, &patient, &t, &d]).await
         }
     };
-    r.map(|l| l.get(0)).map_err(|e| Erreur::from(e).1)
+    r.map(|l| l.get(0)).map_err(|e| Erreur::from(e).message)
 }
 
 // ------------------------------------------------------------------ Réception et acquittement
@@ -472,7 +471,7 @@ async fn liaison(etat: &Etat, mut flux: TcpStream) -> std::io::Result<()> {
             Ok(ack) => ecrire_trame(&mut flux, &ack).await?,
             // Base injoignable : sans acquittement, l'émetteur renverra le message.
             Err(e) => {
-                eprintln!("HL7 : message non traité : {}", e.1);
+                eprintln!("HL7 : message non traité : {}", e.message);
                 return Ok(());
             }
         }
@@ -576,7 +575,7 @@ pub async fn envoyer_en_attente(etat: &Etat) -> Result<(), Erreur> {
 pub async fn entretenir(etat: Arc<Etat>) {
     loop {
         if let Err(e) = envoyer_en_attente(&etat).await {
-            eprintln!("HL7 : envois : {}", e.1);
+            eprintln!("HL7 : envois : {}", e.message);
         }
         if let Ok(c) = etat.pool.get().await {
             let _ = c
@@ -592,10 +591,6 @@ pub async fn entretenir(etat: Arc<Etat>) {
 }
 
 // ------------------------------------------------------------------ Écrans
-
-fn entier(params: &HashMap<String, String>, cle: &str) -> Option<i64> {
-    params.get(cle).and_then(|v| v.parse().ok())
-}
 
 /// `GET /api/echanges` : connexions (dernier message, erreurs, envois en attente), codes d'UF sans correspondance.
 pub async fn etat_des_echanges(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
@@ -624,11 +619,11 @@ pub async fn etat_des_echanges(State(etat): State<Arc<Etat>>) -> Result<Response
     )
     .unwrap_or_default();
     t["port"] = json!(etat.port_hl7);
-    Ok(json_brut(t.to_string(), StatusCode::OK))
+    Ok(reponse::json(t))
 }
 
 /// `GET /api/echanges/messages?[connexion_id][&statut][&avant=id]` : les 100 derniers, sans leur contenu.
-pub async fn messages(State(etat): State<Arc<Etat>>, Query(params): Query<HashMap<String, String>>) -> Result<Response, Erreur> {
+pub async fn messages(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let t: String = c
         .query_one(
@@ -637,11 +632,11 @@ pub async fn messages(State(etat): State<Arc<Etat>>, Query(params): Query<HashMa
                   from message_hl7 m left join connexion c on c.id = m.connexion_id
                  where ($1::bigint is null or m.connexion_id = $1) and ($2::text is null or m.statut = $2) and ($3::bigint is null or m.id < $3)
                  order by m.id desc limit 100) m",
-            &[&entier(&params, "connexion_id"), &params.get("statut").filter(|s| !s.is_empty()), &entier(&params, "avant")],
+            &[&params.entier("connexion_id"), &params.brut("statut").filter(|s| !s.is_empty()), &params.entier("avant")],
         )
         .await?
         .get(0);
-    Ok(json_brut(t, StatusCode::OK))
+    Ok(reponse::json(t))
 }
 
 /// `GET /api/echanges/message/{id}` : contenu d'un message, un segment par ligne.
@@ -650,9 +645,9 @@ pub async fn message(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Resu
     let l = c
         .query_opt("select contenu from message_hl7 where id = $1", &[&id])
         .await?
-        .ok_or_else(|| Erreur(StatusCode::NOT_FOUND, "Message introuvable, ou effacé depuis".into()))?;
+        .ok_or_else(|| Erreur::introuvable("Message introuvable, ou effacé depuis"))?;
     let segments: Vec<&str> = l.get::<_, &str>(0).split(['\r', '\n']).filter(|s| !s.is_empty()).collect();
-    Ok(json_brut(json!({ "segments": segments }).to_string(), StatusCode::OK))
+    Ok(reponse::json(json!({ "segments": segments })))
 }
 
 /// `POST /api/echanges/rejouer` `{ "id" }` ou `{}` (toutes les erreurs, de la plus ancienne à la plus récente).
@@ -678,7 +673,7 @@ pub async fn rejouer(State(etat): State<Arc<Etat>>, axum::Json(corps): axum::Jso
         .map(|l| l.get(0))
         .collect();
     if lignes.is_empty() && a_renvoyer.is_empty() {
-        return Err(Erreur(StatusCode::NOT_FOUND, "Aucun message en erreur à rejouer".into()));
+        return Err(Erreur::introuvable("Aucun message en erreur à rejouer"));
     }
     let (mut traites, mut erreurs) = (0, 0);
     if !a_renvoyer.is_empty() {
@@ -701,16 +696,16 @@ pub async fn rejouer(State(etat): State<Arc<Etat>>, axum::Json(corps): axum::Jso
         }
         tx.commit().await?;
     }
-    Ok(json_brut(json!({ "traites": traites, "erreurs": erreurs }).to_string(), StatusCode::OK))
+    Ok(reponse::json(json!({ "traites": traites, "erreurs": erreurs })))
 }
 
 /// `GET /api/sejours?q=…&magasin_id=…|uf_id=…[&ouverts=oui]` : séjours d'un texte (n°, IPP, nom, prénom, date de naissance) que
 /// ce magasin peut servir, les présents d'abord. `relie` : l'établissement reçoit ses séjours du dossier patient ; sinon la
 /// saisie reste libre et il n'y a rien à proposer. `ecart` : pourquoi une sortie d'aujourd'hui serait hors des dates du séjour.
-pub async fn sejours(State(etat): State<Arc<Etat>>, Query(params): Query<HashMap<String, String>>) -> Result<Response, Erreur> {
+pub async fn sejours(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
-    let q = params.get("q").map(|q| q.trim().to_string()).unwrap_or_default();
-    let ouverts = params.get("ouverts").is_some_and(|v| v == "oui");
+    let q = params.texte("q").unwrap_or_default();
+    let ouverts = params.oui("ouverts");
     let t: String = c
         .query_one(
             r"with e as (select id from etablissement where etablissement_relie(id)
@@ -728,11 +723,11 @@ pub async fn sejours(State(etat): State<Arc<Etat>>, Query(params): Query<HashMap
                             from regexp_split_to_table(sans_accent(replace(replace($1, '%', ''), '_', '')), '\s+') mot)
                    order by s.numero = $1 desc, p.ipp = $1 desc, array_position('{en_cours,prevu,sorti}', s.statut), s.entree_le desc nulls last, s.id desc
                    limit 12) x))::text",
-            &[&q, &entier(&params, "magasin_id"), &entier(&params, "uf_id"), &ouverts],
+            &[&q, &params.entier("magasin_id"), &params.entier("uf_id"), &ouverts],
         )
         .await?
         .get(0);
-    Ok(json_brut(t, StatusCode::OK))
+    Ok(reponse::json(t))
 }
 
 #[cfg(test)]

@@ -6,15 +6,14 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use axum::extract::State;
-use axum::http::StatusCode;
 use axum::response::Response;
 use axum::Json;
 use serde_json::{json, Value};
 use tokio_postgres::GenericClient;
 
-use crate::crud::{json_brut, Erreur};
 use crate::fichcomp::{lire_periode, motifs, Delivrance, Periode};
 use crate::hl7::{echapper, envoyer_en_attente};
+use crate::socle::{reponse, Erreur};
 use crate::Etat;
 
 /// Une ligne à envoyer : quantité en millièmes, négative pour un crédit ; prix TTC en millionièmes d'euro.
@@ -165,8 +164,7 @@ fn segments(n: usize, l: &Ligne) -> String {
 
 /// `POST /api/facturation/envoyer` `{"etablissement_id", "du", "au"}` : met les messages en file et les envoie.
 pub async fn envoyer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
-    let refus = |m: &str| Erreur(StatusCode::BAD_REQUEST, m.into());
-    let etab = corps["etablissement_id"].as_i64().ok_or_else(|| refus("Choisissez un établissement"))?;
+    let etab = corps["etablissement_id"].as_i64().ok_or_else(|| Erreur::invalide("Choisissez un établissement"))?;
     let (du, au) = (corps["du"].as_str().unwrap_or_default(), corps["au"].as_str().unwrap_or_default());
     let mut c = etat.pool.get().await?;
     let tx = c.transaction().await?;
@@ -175,10 +173,10 @@ pub async fn envoyer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) ->
     let p = lire_periode(&*tx, etab, du, au).await?;
     let envoi = a_envoyer(&*tx, etab, &p).await?;
     let Some((connexion, code, application, site)) = &envoi.connexion else {
-        return Err(refus("Aucune connexion active de cet établissement n'indique où envoyer (Réglages › Connexions)"));
+        return Err(Erreur::invalide("Aucune connexion active de cet établissement n'indique où envoyer (Réglages › Connexions)"));
     };
     if envoi.sejours.is_empty() {
-        return Err(refus("Rien à envoyer sur cette période"));
+        return Err(Erreur::invalide("Rien à envoyer sur cette période"));
     }
     let mut messages: Vec<i64> = Vec::new();
     for (numero, lignes) in &envoi.sejours {
@@ -222,7 +220,7 @@ pub async fn envoyer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) ->
     tx.commit().await?;
     envoyer_en_attente(&etat).await?;
     let attente: i64 = c.query_one("select count(*) from message_hl7 where id = any ($1) and statut <> 'envoye'", &[&messages]).await?.get(0);
-    Ok(json_brut(json!({"messages": messages.len(), "en_attente": attente}).to_string(), StatusCode::OK))
+    Ok(reponse::json(json!({"messages": messages.len(), "en_attente": attente})))
 }
 
 #[cfg(test)]

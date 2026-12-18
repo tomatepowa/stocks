@@ -13,7 +13,7 @@ use axum::Json;
 use serde_json::{json, Value};
 use tokio_postgres::types::ToSql;
 
-use crate::crud::{json_brut, Erreur};
+use crate::socle::{reponse, Erreur};
 use crate::Etat;
 
 const PAGE: i64 = 50;
@@ -149,7 +149,8 @@ impl IntoResponse for Refus {
 
 impl From<Erreur> for Refus {
     fn from(e: Erreur) -> Self {
-        Refus(e.0, if e.0.is_client_error() { "invalid" } else { "exception" }, e.1)
+        let statut = e.motif.statut();
+        Refus(statut, if statut.is_client_error() { "invalid" } else { "exception" }, e.message)
     }
 }
 
@@ -400,7 +401,7 @@ pub async fn creer_jeton(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> 
         &[&id, &jeton.as_bytes()],
     )
     .await?;
-    Ok(json_brut(json!({ "jeton": jeton }).to_string(), StatusCode::CREATED))
+    Ok(reponse::cree(json!({ "jeton": jeton })))
 }
 
 /// `DELETE /api/connexion/{id}/jeton` : l'API FHIR ne répond plus à cette connexion.

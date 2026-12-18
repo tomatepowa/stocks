@@ -6,22 +6,17 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use axum::extract::State;
 use axum::response::Response;
 use axum::Json;
 use serde_json::{json, Value};
 use tokio_postgres::GenericClient;
 
-use crate::crud::{json_brut, Erreur};
+use crate::socle::{reponse, Erreur, Params};
 use crate::Etat;
 
 /// Unités de stock qui ne comptent pas des UCD.
 const UNITES_DE_MESURE: &[&str] = &["ml", "cl", "l", "mg", "g", "kg", "µg", "ui", "litre", "gramme", "millilitre"];
-
-fn requete(msg: impl Into<String>) -> Erreur {
-    Erreur(StatusCode::BAD_REQUEST, msg.into())
-}
 
 /// Date AAAA-MM-JJ (seulement sa forme : la base refuse une date impossible).
 fn est_date(v: &str) -> bool {
@@ -264,10 +259,10 @@ impl Periode {
 
 pub async fn lire_periode(c: &impl GenericClient, etab: i64, du: &str, au: &str) -> Result<Periode, Erreur> {
     if !est_date(du) || !est_date(au) {
-        return Err(requete("Indiquez la période (du, au)"));
+        return Err(Erreur::invalide("Indiquez la période (du, au)"));
     }
     if du > au {
-        return Err(requete("La période finit avant de commencer"));
+        return Err(Erreur::invalide("La période finit avant de commencer"));
     }
     let e = c
         .query_opt(
@@ -276,9 +271,9 @@ pub async fn lire_periode(c: &impl GenericClient, etab: i64, du: &str, au: &str)
             &[&etab],
         )
         .await?
-        .ok_or_else(|| Erreur(StatusCode::NOT_FOUND, "Établissement introuvable".into()))?;
+        .ok_or_else(|| Erreur::introuvable("Établissement introuvable"))?;
     let secteur: String = e.get(1);
-    let illisible = |_| Erreur(StatusCode::INTERNAL_SERVER_ERROR, "Réponse de la base illisible".into());
+    let illisible = |_| Erreur::interne("Réponse de la base illisible");
     let t: String = c
         .query_one(
             "select coalesce(json_agg(f), '[]')::text from (select distinct on (activite, rubrique) * from fichcomp_format
@@ -336,14 +331,14 @@ pub fn motifs(d: &Delivrance, f: Option<&Value>) -> Vec<String> {
 }
 
 /// `GET /api/fichcomp?etablissement_id=…&du=…&au=…[&regroupement=administration|sejour]`
-pub async fn produire(State(etat): State<Arc<Etat>>, Query(params): Query<HashMap<String, String>>) -> Result<Response, Erreur> {
-    let etab: i64 = params.get("etablissement_id").and_then(|v| v.parse().ok()).ok_or_else(|| requete("Choisissez un établissement"))?;
-    let jour = |cle: &str| params.get(cle).filter(|v| est_date(v)).cloned().ok_or_else(|| requete("Indiquez la période (du, au)"));
+pub async fn produire(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
+    let etab: i64 = params.entier("etablissement_id").ok_or_else(|| Erreur::invalide("Choisissez un établissement"))?;
+    let jour = |cle: &str| params.brut(cle).filter(|v| est_date(v)).map(String::from).ok_or_else(|| Erreur::invalide("Indiquez la période (du, au)"));
     let (du, au) = (jour("du")?, jour("au")?);
     let c = etat.pool.get().await?;
     let p = lire_periode(&**c, etab, &du, &au).await?;
     let finess = &p.finess;
-    let regroupement = params.get("regroupement").filter(|v| !v.is_empty()).cloned().unwrap_or_else(|| p.regroupement.clone());
+    let regroupement = params.brut("regroupement").filter(|v| !v.is_empty()).map(String::from).unwrap_or_else(|| p.regroupement.clone());
 
     let (mut ecartees, mut avertissements) = (Vec::new(), Vec::new());
     let resume = |v: &Value, quantite: i64, motifs: Vec<String>| {
@@ -436,7 +431,7 @@ pub async fn produire(State(etat): State<Arc<Etat>>, Query(params): Query<HashMa
         let mut contenu = String::new();
         for l in lignes.values() {
             for (nom, taille) in &champs {
-                contenu.push_str(&champ(nom, *taille, l, finess.as_deref().unwrap_or_default(), type_).map_err(requete)?);
+                contenu.push_str(&champ(nom, *taille, l, finess.as_deref().unwrap_or_default(), type_).map_err(Erreur::invalide)?);
             }
             contenu.push_str("\r\n");
         }
@@ -464,17 +459,17 @@ pub async fn produire(State(etat): State<Arc<Etat>>, Query(params): Query<HashMa
         sejours.iter().map(|((s, f), (du, au, n))| json!({"sejour": s, "facture": f, "du": du, "au": au, "delivrances": n})).collect();
     let t = json!({"etablissement": p.nom, "secteur": p.secteur, "finess": finess, "du": du, "au": au, "regroupement": regroupement,
                    "fichiers": fichiers, "facture": facture, "facture_dmi": facture_dmi, "envoi": envoi.resume(), "ecartees": ecartees, "avertissements": avertissements, "sejours": sejours});
-    Ok(json_brut(t.to_string(), StatusCode::OK))
+    Ok(reponse::json(t))
 }
 
 /// `PUT /api/fichcomp/facture` `{"etablissement_id", "sejour", "du", "au", "facture"}` : n° de facture des délivrances du
 /// séjour sur ces jours ; vide : retiré.
 pub async fn noter_facture(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
     let t = |cle: &str| corps[cle].as_str().unwrap_or_default().trim().to_string();
-    let etab = corps["etablissement_id"].as_i64().ok_or_else(|| requete("Établissement manquant"))?;
+    let etab = corps["etablissement_id"].as_i64().ok_or_else(|| Erreur::invalide("Établissement manquant"))?;
     let (sejour, du, au, facture) = (t("sejour"), t("du"), t("au"), t("facture"));
     if sejour.is_empty() || !est_date(&du) || !est_date(&au) {
-        return Err(requete("Séjour et période obligatoires"));
+        return Err(Erreur::invalide("Séjour et période obligatoires"));
     }
     let mut c = etat.pool.get().await?;
     let tx = c.transaction().await?;
@@ -491,5 +486,5 @@ pub async fn noter_facture(State(etat): State<Arc<Etat>>, Json(corps): Json<Valu
         .await?;
     }
     tx.commit().await?;
-    Ok(json_brut(json!({"ok": true}).to_string(), StatusCode::OK))
+    Ok(reponse::fait())
 }

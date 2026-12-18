@@ -3,111 +3,25 @@
 //! Les noms de table et de colonne viennent uniquement de `schema::ENTITES` ; les valeurs passent
 //! toujours en paramètres SQL (le corps JSON entier est lu par `json_populate_record`).
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::{Path, Query, State};
-use axum::http::{header, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::Response;
 use axum::Json;
 use serde_json::{json, Map, Value};
-use tokio_postgres::error::SqlState;
 use tokio_postgres::types::ToSql;
 
 use crate::schema::{self, Champ, Entite, Genre};
+use crate::socle::{reponse, Contexte, Erreur, Params};
 use crate::Etat;
 
-pub struct Erreur(pub StatusCode, pub String);
-
-impl IntoResponse for Erreur {
-    fn into_response(self) -> Response {
-        (self.0, Json(json!({ "erreur": self.1 }))).into_response()
-    }
-}
-
-impl From<tokio_postgres::Error> for Erreur {
-    fn from(e: tokio_postgres::Error) -> Self {
-        let Some(db) = e.as_db_error() else {
-            return Erreur(StatusCode::SERVICE_UNAVAILABLE, format!("Base de données injoignable : {e}"));
-        };
-        let code = db.code();
-        let table = db.table().unwrap_or("");
-        let libelle = |col: &str| -> String {
-            schema::ENTITES
-                .iter()
-                .find(|e| e.table == table)
-                .and_then(|e| e.champ(col))
-                .map(|c| c.libelle.to_string())
-                .unwrap_or_else(|| col.to_string())
-        };
-        let (statut, msg) = if *code == SqlState::UNIQUE_VIOLATION {
-            // Détail : « Key (col1, col2)=(v1, v2) already exists. »
-            let detail = db.detail().unwrap_or("");
-            let cles = detail.split_once('(').and_then(|(_, r)| r.split_once(')')).map(|(c, _)| c).unwrap_or("");
-            let noms: Vec<String> = cles.split(", ").filter(|c| !c.is_empty()).map(libelle).collect();
-            (StatusCode::CONFLICT, format!("Une fiche existe déjà avec la même valeur : {}", noms.join(", ")))
-        } else if *code == SqlState::FOREIGN_KEY_VIOLATION {
-            let detail = db.detail().unwrap_or("");
-            let msg = if detail.contains("still referenced") || detail.contains("toujours référencée")
-                || db.message().starts_with("update or delete") || db.message().contains("UPDATE ou DELETE")
-            {
-                "D'autres fiches sont liées à celle-ci : décochez plutôt « Actif »"
-            } else {
-                "La fiche liée choisie n'existe pas"
-            };
-            (StatusCode::CONFLICT, msg.to_string())
-        } else if *code == SqlState::NOT_NULL_VIOLATION {
-            (StatusCode::BAD_REQUEST, format!("Champ obligatoire : {}", libelle(db.column().unwrap_or("?"))))
-        } else if *code == SqlState::CHECK_VIOLATION {
-            let contrainte = db.constraint().unwrap_or("");
-            let msg = match contrainte {
-                "dmi_tracabilite" => "Un DMI doit avoir le lot ou le n° de série obligatoire, à la réception et à la sortie".to_string(),
-                "liste_medicament" => "Seul un médicament peut relever des listes I et II ou des stupéfiants".to_string(),
-                "mds_tracabilite" => "Un médicament dérivé du sang doit avoir le lot obligatoire à la réception et à la sortie".to_string(),
-                "reception_intervention" => "Prêt : indiquez la date prévue de l'intervention".to_string(),
-                "convention_depot_ligne_quantite_check" => "Quantité convenue : un nombre supérieur à zéro".to_string(),
-                "convention_depot_dates" => "La convention finit avant de commencer".to_string(),
-                "commande_ligne_nombre_check" => "Quantité commandée : un nombre supérieur à zéro".to_string(),
-                "mouvement_indication_forme" => "Code d'indication : I, S, N, C, R ou D suivi de 6 caractères (ex. I000034)".to_string(),
-                "facture_sejour_forme" => "N° de facture : 9 chiffres au plus, différent de zéro".to_string(),
-                "connexion_envoi_complet" => "Envoi à la facturation : l'adresse et le port vont ensemble".to_string(),
-                "magasin_source_soi" => "Un magasin ne s'approvisionne pas lui-même".to_string(),
-                "magasin_pui_economat" => "Un magasin d'économat ne dépend pas d'une PUI".to_string(),
-                "magasin_pui_obligatoire" => "Un magasin de PUI doit être rattaché à une PUI".to_string(),
-                "classe_dm_nature" => "La classe de DM ne s'applique qu'aux dispositifs médicaux".to_string(),
-                c => match c.strip_prefix(&format!("{table}_")).and_then(|c| c.strip_suffix("_check")) {
-                    Some(col) if !col.is_empty() && schema::ENTITES.iter().any(|e| e.table == table && e.champ(col).is_some()) => {
-                        format!("Valeur invalide : {}", libelle(col))
-                    }
-                    _ => "Valeurs incohérentes (dates, bornes ou quantités)".to_string(),
-                },
-            };
-            (StatusCode::BAD_REQUEST, msg)
-        } else if *code == SqlState::QUERY_CANCELED {
-            (StatusCode::SERVICE_UNAVAILABLE, "Calcul trop long, interrompu : réessayez dans un moment".to_string())
-        } else {
-            (StatusCode::BAD_REQUEST, db.message().to_string())
-        };
-        Erreur(statut, msg)
-    }
-}
-
-impl From<deadpool_postgres::PoolError> for Erreur {
-    fn from(e: deadpool_postgres::PoolError) -> Self {
-        Erreur(StatusCode::SERVICE_UNAVAILABLE, format!("Base de données injoignable : {e}"))
-    }
-}
-
 fn introuvable() -> Erreur {
-    Erreur(StatusCode::NOT_FOUND, "Fichier inconnu".into())
+    Erreur::introuvable("Fichier inconnu")
 }
 
 fn entite(nom: &str) -> Result<&'static Entite, Erreur> {
     schema::trouver(nom).ok_or_else(introuvable)
-}
-
-pub fn json_brut(texte: String, statut: StatusCode) -> Response {
-    (statut, [(header::CONTENT_TYPE, "application/json; charset=utf-8")], texte).into_response()
 }
 
 /// Description des fichiers, avec les types de produits et les paramètres généraux du moment : la liste
@@ -198,7 +112,7 @@ pub async fn parametres(State(etat): State<Arc<Etat>>) -> Result<Response, Erreu
         .query_one("select coalesce(json_agg(p order by p.groupe, p.ordre), '[]')::text from parametre p", &[])
         .await?
         .get(0);
-    Ok(json_brut(texte, StatusCode::OK))
+    Ok(reponse::json(texte))
 }
 
 /// `PUT /api/parametres` `{cle: valeur, …}` : chaque valeur est vérifiée selon son genre.
@@ -213,12 +127,12 @@ pub async fn modifier_parametres(
             Value::String(s) => s.trim().to_string(),
             Value::Bool(b) => (if *b { "oui" } else { "non" }).to_string(),
             Value::Number(n) => n.to_string(),
-            _ => return Err(Erreur(StatusCode::BAD_REQUEST, format!("Valeur illisible pour « {cle} »"))),
+            _ => return Err(Erreur::invalide(format!("Valeur illisible pour « {cle} »"))),
         };
         let ligne = tx
             .query_opt("select libelle, genre, choix from parametre where cle = $1", &[cle])
             .await?
-            .ok_or_else(|| Erreur(StatusCode::BAD_REQUEST, format!("Paramètre inconnu : {cle}")))?;
+            .ok_or_else(|| Erreur::invalide(format!("Paramètre inconnu : {cle}")))?;
         let (libelle, genre, choix): (String, String, Option<Vec<String>>) = (ligne.get(0), ligne.get(1), ligne.get(2));
         let valide = match genre.as_str() {
             "entier" => valeur.parse::<i64>().map(|n| n >= 0).unwrap_or(false),
@@ -227,7 +141,7 @@ pub async fn modifier_parametres(
             _ => !valeur.is_empty(),
         };
         if !valide {
-            return Err(Erreur(StatusCode::BAD_REQUEST, format!("Valeur refusée pour « {libelle} » : {valeur}")));
+            return Err(Erreur::invalide(format!("Valeur refusée pour « {libelle} » : {valeur}")));
         }
         tx.execute("update parametre set valeur = $2 where cle = $1", &[cle, &valeur]).await?;
     }
@@ -240,14 +154,14 @@ pub async fn modifier_parametres(
 pub async fn valeurs(
     State(etat): State<Arc<Etat>>,
     Path((nom, col)): Path<(String, String)>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Result<Response, Erreur> {
     let e = entite(&nom)?;
     let c = e
         .champ(&col)
         .filter(|c| matches!(c.genre, Genre::Texte) && c.derive.is_empty())
         .ok_or_else(introuvable)?;
-    let q = params.get("q").map(|s| s.trim().to_string()).unwrap_or_default();
+    let q = params.texte("q").unwrap_or_default();
     let sql = format!(
         "select coalesce(json_agg(json_build_object('valeur', v, 'nombre', n) order by n desc, v), '[]')::text
            from (select t.{0} as v, count(*) as n from {1} t
@@ -257,7 +171,7 @@ pub async fn valeurs(
     );
     let c = etat.pool.get().await?;
     let texte: String = c.query_one(&sql, &[&q]).await?.get(0);
-    Ok(json_brut(texte, StatusCode::OK))
+    Ok(reponse::json(texte))
 }
 
 /// Liens déduits (ex. établissement d'un emplacement) : colonnes calculées à la lecture.
@@ -303,7 +217,7 @@ fn condition_bornes(c: &Champ, valeur: &str, bornes: &str) -> Result<String, Err
         "rempli" => return Ok(format!("coalesce({valeur}::text, '') <> ''")),
         _ => {}
     }
-    let refus = || Erreur(StatusCode::BAD_REQUEST, format!("Filtre illisible pour « {} » : {bornes}", c.libelle));
+    let refus = || Erreur::invalide(format!("Filtre illisible pour « {} » : {bornes}", c.libelle));
     let date = matches!(c.genre, Genre::Date | Genre::Horodatage);
     if !date && !matches!(c.genre, Genre::Entier | Genre::Decimal) {
         return Err(refus());
@@ -364,13 +278,13 @@ fn nombre_sql(v: &str) -> Option<String> {
 pub async fn lister(
     State(etat): State<Arc<Etat>>,
     Path(nom): Path<String>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Result<Response, Erreur> {
     let e = entite(&nom)?;
-    let limite = params.get("limit").and_then(|s| s.parse::<i64>().ok()).unwrap_or(5000).clamp(0, 5000);
+    let limite = params.entier("limit").unwrap_or(5000).clamp(0, 5000);
     let mut conds: Vec<String> = Vec::new();
     let mut vals: Vec<String> = Vec::new();
-    if let Some(q) = params.get("q").filter(|q| !q.trim().is_empty()) {
+    if let Some(q) = params.brut("q").filter(|q| !q.trim().is_empty()) {
         let textes: Vec<String> = e
             .champs
             .iter()
@@ -410,7 +324,7 @@ pub async fn lister(
             conds.push(format!("({})", ou.join(" or ")));
         }
     }
-    for (k, v) in &params {
+    for (k, v) in params.tous() {
         // `%col` : contient ; `^col` : commence par ; `!col` : tout sauf cette valeur ; `:col` : bornes, vide ou rempli.
         if let Some(op) = k.chars().next().filter(|c| matches!(c, '%' | '^' | '!' | ':')) {
             let Some((c, valeur)) = colonne(e, &k[1..], "t") else { continue };
@@ -431,7 +345,7 @@ pub async fn lister(
                 }
                 continue;
             }
-            vals.push(v.clone());
+            vals.push(v.to_string());
             let n = vals.len();
             conds.push(if op == '^' { format!("sans_accent({valeur}::text) like sans_accent(${n}) || '%'") } else { format!("{valeur}::text is distinct from ${n}") });
             continue;
@@ -439,12 +353,12 @@ pub async fn lister(
         // Valeur exacte d'une colonne de fiche liée (type de l'article d'une ligne de stock).
         if k.contains('.') {
             if let Some((_, valeur)) = colonne(e, k, "t") {
-                vals.push(v.clone());
+                vals.push(v.to_string());
                 conds.push(format!("{valeur}::text = ${}", vals.len()));
             }
             continue;
         }
-        let filtre_special = match (k.as_str(), e.table) {
+        let filtre_special = match (k, e.table) {
             ("_reception", "magasin") => Some("magasin_peut_recevoir(t.id, $::text::bigint)"),
             // Magasins qui reçoivent des fournisseurs (livraison d'une commande).
             ("_livrable", "magasin") => Some("(t.type <> 'service' and (t.magasin_source_id is null or t.reception_directe) and $::text <> '')"),
@@ -560,12 +474,12 @@ pub async fn lister(
             _ => None,
         };
         if let Some(modele) = filtre_special {
-            vals.push(v.clone());
+            vals.push(v.to_string());
             conds.push(modele.replace('$', &format!("${}", vals.len())));
             continue;
         }
         if k == "_utilisable_magasin" && e.table == "article" {
-            vals.push(v.clone());
+            vals.push(v.to_string());
             conds.push(format!(
                 "article_utilisable_magasin(t.id, ${}::text::bigint)",
                 vals.len()
@@ -573,16 +487,16 @@ pub async fn lister(
             continue;
         }
         if k == "_utilisable_par" && e.table == "article" {
-            vals.push(v.clone());
+            vals.push(v.to_string());
             conds.push(format!("article_utilisable(t.id, ${}::text::bigint)", vals.len()));
             continue;
         }
         let (col, ou_vide) = match k.strip_prefix('~') {
             Some(col) => (col, true),
-            None => (k.as_str(), false),
+            None => (k, false),
         };
         if let Some(c) = e.champ(col) {
-            vals.push(v.clone());
+            vals.push(v.to_string());
             // Lien déduit : filtré sur son expression.
             if !c.derive.is_empty() {
                 conds.push(format!("({})::text = ${}", c.derive, vals.len()));
@@ -597,7 +511,7 @@ pub async fn lister(
     }
     let filtre = if conds.is_empty() { String::new() } else { format!("where {}", conds.join(" and ")) };
     // Étiquettes des liens affichés en colonne : calculées ici, sans charger les fichiers liés.
-    let demandees: Vec<&str> = params.get("_cols").map(|v| v.split(',').take(60).collect()).unwrap_or_default();
+    let demandees: Vec<&str> = params.brut("_cols").map(|v| v.split(',').take(60).collect()).unwrap_or_default();
     let mut liens: String = e
         .champs
         .iter()
@@ -632,7 +546,7 @@ pub async fn lister(
     // `_d_abord_article=id` (magasins) : ceux où l'article a un seuil ou du stock ;
     // `_d_abord_fournisseur=id` (magasins) : ceux où un article ayant un prix actif chez ce fournisseur a un seuil ou du stock.
     let nombres = |k: &str| {
-        params.get(k).map(|v| v.trim_matches(',')).filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == ','))
+        params.brut(k).map(|v| v.trim_matches(',')).filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == ','))
     };
     let d_abord = if let Some(v) = nombres("_d_abord") {
         format!("t.id = any('{{{v}}}'::bigint[])")
@@ -641,7 +555,7 @@ pub async fn lister(
             "(exists (select 1 from article_magasin am where am.magasin_id = t.id and am.article_id = {v} and am.actif)
               or exists (select 1 from stock s where s.magasin_id = t.id and s.article_id = {v} and s.quantite > 0))"
         )
-    } else if let Some(v) = params.get("_d_abord_fournisseur").filter(|v| e.table == "magasin" && !v.is_empty() && v.chars().all(|c| c.is_ascii_digit())) {
+    } else if let Some(v) = params.brut("_d_abord_fournisseur").filter(|v| e.table == "magasin" && !v.is_empty() && v.chars().all(|c| c.is_ascii_digit())) {
         format!(
             "exists (select 1 from article_fournisseur af where af.fournisseur_id = {v} and af.actif
                       and (exists (select 1 from article_magasin am where am.magasin_id = t.id and am.article_id = af.article_id and am.actif)
@@ -652,8 +566,8 @@ pub async fn lister(
     };
     // `tri=col` ou `tri=-col` : colonne choisie dans la liste, triée ici pour que les pages se suivent.
     // Un lien se trie sur l'étiquette de la fiche liée, un choix sur son libellé ; les vides en dernier.
-    let tri_col = params.get("tri").and_then(|v| {
-        let (sens, col) = match v.strip_prefix('-') { Some(c) => ("desc", c), None => ("asc", v.as_str()) };
+    let tri_col = params.brut("tri").and_then(|v| {
+        let (sens, col) = match v.strip_prefix('-') { Some(c) => ("desc", c), None => ("asc", v) };
         let (c, valeur) = colonne(e, col, "t")?;
         let expr = match c.genre {
             Genre::Ref(cible) => etiquette_de(schema::trouver(cible)?, &valeur),
@@ -670,7 +584,7 @@ pub async fn lister(
         None => tri_t.to_string(),
     };
     // `_rang` : place de la ligne dans cet ordre, gardée jusqu'au JSON. `offset` : pages suivantes.
-    let decalage = params.get("offset").and_then(|s| s.parse::<i64>().ok()).unwrap_or(0).max(0);
+    let decalage = params.entier("offset").unwrap_or(0).max(0);
     // La page est d'abord choisie (identifiants seuls) ; les colonnes déduites, parfois coûteuses, ne sont
     // calculées que pour ses lignes.
     let sql = format!(
@@ -689,7 +603,7 @@ pub async fn lister(
     let p: Vec<&(dyn ToSql + Sync)> = vals.iter().map(|v| v as &(dyn ToSql + Sync)).collect();
     let texte: String = c.query_one(&sql, &p).await?.get(0);
     let total: i64 = c.query_one(&total_sql, &p).await?.get(0);
-    let mut r = json_brut(texte, StatusCode::OK);
+    let mut r = reponse::json(texte);
     r.headers_mut().insert("x-total", total.into());
     Ok(r)
 }
@@ -698,6 +612,7 @@ pub async fn lister(
 /// manquants pour les articles actifs des référentiels de l'établissement (les seuils de stock se règlent par magasin).
 pub async fn referencer(
     State(etat): State<Arc<Etat>>,
+    ctx: Contexte,
     Path(id): Path<i64>,
     Json(corps): Json<Value>,
 ) -> Result<Response, Erreur> {
@@ -710,8 +625,7 @@ pub async fn referencer(
     };
     let (nature, famille) = (texte("nature"), texte("famille_id"));
     let mut c = etat.pool.get().await?;
-    let tx = c.transaction().await?;
-    tx.execute("select set_config('stocks.utilisateur', $1, true)", &[&"poste local"]).await?;
+    let tx = ctx.transaction(&mut c).await?;
     let n = tx
         .execute(
             "insert into article_site (article_id, etablissement_id)
@@ -727,11 +641,11 @@ pub async fn referencer(
         )
         .await?;
     tx.commit().await?;
-    Ok(json_brut(json!({ "crees": n }).to_string(), StatusCode::OK))
+    Ok(reponse::json(json!({ "crees": n })))
 }
 
 pub async fn route_inconnue() -> Erreur {
-    Erreur(StatusCode::NOT_FOUND, "Adresse inconnue".into())
+    Erreur::introuvable("Adresse inconnue")
 }
 
 /// Code comparé sans tenir compte des majuscules ni des zéros des numéros (« med5 » : MED000005).
@@ -764,8 +678,8 @@ async fn id_du_code(c: &deadpool_postgres::Object, e: &Entite, code: &str) -> Re
         .await?;
     let exact = |i: usize| lignes[i].get::<_, bool>(1);
     match lignes.len() {
-        0 => Err(Erreur(StatusCode::NOT_FOUND, format!("Aucune fiche ne porte le code {code}"))),
-        2 if exact(0) == exact(1) => Err(Erreur(StatusCode::CONFLICT, format!("Plusieurs fiches portent le code {code}"))),
+        0 => Err(Erreur::introuvable(format!("Aucune fiche ne porte le code {code}"))),
+        2 if exact(0) == exact(1) => Err(Erreur::conflit(format!("Plusieurs fiches portent le code {code}"))),
         _ => Ok(lignes[0].get(0)),
     }
 }
@@ -796,7 +710,7 @@ pub async fn lire(
         Err(_) => id_du_code(&c, e, cle.trim()).await?,
     };
     let ligne = c.query_opt(&sql, &[&id]).await?.ok_or_else(introuvable)?;
-    Ok(json_brut(ligne.get(0), StatusCode::OK))
+    Ok(reponse::json(ligne.get::<_, String>(0)))
 }
 
 /// `POST /api/conditionnement` `{ texte: "boîte de 14", reference_id | article_id }` (ou « 14 », « carton de 10 »,
@@ -819,7 +733,7 @@ pub async fn conditionnement_texte(State(etat): State<Arc<Etat>>, Json(corps): J
 /// Garde les clés connues de l'entité ; une chaîne vide devient nulle.
 pub(crate) fn nettoyer(e: &Entite, corps: Value) -> Result<Map<String, Value>, Erreur> {
     let Value::Object(obj) = corps else {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "Objet JSON attendu".into()));
+        return Err(Erreur::invalide("Objet JSON attendu"));
     };
     let mut out = Map::new();
     for (k, v) in obj {
@@ -837,17 +751,15 @@ pub(crate) fn nettoyer(e: &Entite, corps: Value) -> Result<Map<String, Value>, E
         }
     }
     if out.is_empty() {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "Aucun champ reconnu".into()));
+        return Err(Erreur::invalide("Aucun champ reconnu"));
     }
     Ok(out)
 }
 
 /// `confirme` : ce que la base demande de confirmer (prix très différent, référence non équivalente…) a été vérifié.
-async fn ecrire(etat: &Etat, sql: &str, corps: &Map<String, Value>, id: Option<i64>, confirme: bool) -> Result<Option<String>, Erreur> {
+async fn ecrire(etat: &Etat, ctx: &Contexte, sql: &str, corps: &Map<String, Value>, id: Option<i64>, confirme: bool) -> Result<Option<String>, Erreur> {
     let mut c = etat.pool.get().await?;
-    let tx = c.transaction().await?;
-    // Pas encore d'authentification : l'auteur du journal est le poste local.
-    tx.execute("select set_config('stocks.utilisateur', $1, true)", &[&"poste local"]).await?;
+    let tx = ctx.transaction(&mut c).await?;
     if confirme {
         tx.execute("select set_config('stocks.prix_confirme', 'oui', true), set_config('stocks.confirme', 'oui', true)", &[]).await?;
     }
@@ -863,19 +775,20 @@ async fn ecrire(etat: &Etat, sql: &str, corps: &Map<String, Value>, id: Option<i
 /// `POST /api/e/{entite}` : crée une ligne ; les champs absents prennent leur valeur par défaut.
 pub async fn creer(
     State(etat): State<Arc<Etat>>,
+    ctx: Contexte,
     Path(nom): Path<String>,
     Json(corps): Json<Value>,
 ) -> Result<Response, Erreur> {
     let e = entite(&nom)?;
     if schema::mode(e.nom) == "lecture" {
-        return Err(Erreur(StatusCode::METHOD_NOT_ALLOWED, "Ce fichier est calculé : il ne se saisit pas".into()));
+        return Err(Erreur::non_permis("Ce fichier est calculé : il ne se saisit pas"));
     }
     let confirme = corps.get("_confirme") == Some(&json!(true));
     // Un champ laissé vide à la création prend la valeur par défaut de la base.
     let mut corps = nettoyer(e, corps)?;
     corps.retain(|_, v| !v.is_null());
     if corps.is_empty() {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "Fiche vide".into()));
+        return Err(Erreur::invalide("Fiche vide"));
     }
     let cols: Vec<&str> = corps.keys().map(|k| k.as_str()).collect();
     let sql = format!(
@@ -885,20 +798,21 @@ pub async fn creer(
         cols = cols.join(", "),
         rcols = cols.iter().map(|c| format!("r.{c}")).collect::<Vec<_>>().join(", "),
     );
-    let ligne = ecrire(&etat, &sql, &corps, None, confirme).await?.ok_or_else(introuvable)?;
-    Ok(json_brut(ligne, StatusCode::CREATED))
+    let ligne = ecrire(&etat, &ctx, &sql, &corps, None, confirme).await?.ok_or_else(introuvable)?;
+    Ok(reponse::cree(ligne))
 }
 
 /// `PUT /api/e/{entite}/{id}` : modifie les champs envoyés. `_prix_confirme` (tarif très différent de l'ancien) ou
 /// `_confirme` (ce que la base demande de confirmer) : vérifié.
 pub async fn modifier(
     State(etat): State<Arc<Etat>>,
+    ctx: Contexte,
     Path((nom, id)): Path<(String, i64)>,
     Json(corps): Json<Value>,
 ) -> Result<Response, Erreur> {
     let e = entite(&nom)?;
     if schema::mode(e.nom) != "normal" {
-        return Err(Erreur(StatusCode::METHOD_NOT_ALLOWED, "Ces fiches ne se modifient pas".into()));
+        return Err(Erreur::non_permis("Ces fiches ne se modifient pas"));
     }
     let prix_confirme = corps.get("_prix_confirme") == Some(&json!(true)) || corps.get("_confirme") == Some(&json!(true));
     let corps = nettoyer(e, corps)?;
@@ -910,22 +824,22 @@ pub async fn modifier(
         cols = cols.join(", "),
         rcols = cols.iter().map(|c| format!("r.{c}")).collect::<Vec<_>>().join(", "),
     );
-    let ligne = ecrire(&etat, &sql, &corps, Some(id), prix_confirme).await?.ok_or_else(introuvable)?;
-    Ok(json_brut(ligne, StatusCode::OK))
+    let ligne = ecrire(&etat, &ctx, &sql, &corps, Some(id), prix_confirme).await?.ok_or_else(introuvable)?;
+    Ok(reponse::json(ligne))
 }
 
 /// `DELETE /api/e/{entite}/{id}` : refusé si d'autres fiches y sont liées (désactiver à la place).
 pub async fn supprimer(
     State(etat): State<Arc<Etat>>,
+    ctx: Contexte,
     Path((nom, id)): Path<(String, i64)>,
 ) -> Result<StatusCode, Erreur> {
     let e = entite(&nom)?;
     if schema::mode(e.nom) != "normal" {
-        return Err(Erreur(StatusCode::METHOD_NOT_ALLOWED, "Ces fiches ne se suppriment pas".into()));
+        return Err(Erreur::non_permis("Ces fiches ne se suppriment pas"));
     }
     let mut c = etat.pool.get().await?;
-    let tx = c.transaction().await?;
-    tx.execute("select set_config('stocks.utilisateur', $1, true)", &[&"poste local"]).await?;
+    let tx = ctx.transaction(&mut c).await?;
     let n = tx.execute(&format!("delete from {} where id = $1", e.table), &[&id]).await?;
     tx.commit().await?;
     if n == 0 {
@@ -950,5 +864,5 @@ pub async fn journal(
         )
         .await?
         .get(0);
-    Ok(json_brut(texte, StatusCode::OK))
+    Ok(reponse::json(texte))
 }

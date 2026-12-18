@@ -1,15 +1,13 @@
 //! Évolution du stock dans le temps, remontée depuis le stock actuel en défaisant les mouvements.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use axum::extract::State;
 use axum::response::Response;
 use axum::Json;
 use serde_json::Value;
 
-use crate::crud::{json_brut, Erreur};
+use crate::socle::{reponse, Erreur, Params};
 use crate::Etat;
 
 /// Dix ans au plus.
@@ -24,7 +22,7 @@ pub async fn quantites(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) 
     let jours = duree(corps.get("jours").and_then(Value::as_i64));
     let series = corps.get("series").and_then(Value::as_array).cloned().unwrap_or_default();
     if series.len() > 500 {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "Trop de courbes demandées à la fois".into()));
+        return Err(Erreur::invalide("Trop de courbes demandées à la fois"));
     }
     let series = Value::Array(series).to_string();
     let c = etat.pool.get().await?;
@@ -59,7 +57,7 @@ pub async fn quantites(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) 
         )
         .await?
         .get(0);
-    Ok(json_brut(json, StatusCode::OK))
+    Ok(reponse::json(json))
 }
 
 /// `POST /api/evolution/pump` `{ jours, series: [{ article_id, etablissement_id }] }` : pour chaque série, le PUMP actuel
@@ -69,7 +67,7 @@ pub async fn pump(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Re
     let jours = duree(corps.get("jours").and_then(Value::as_i64));
     let series = corps.get("series").and_then(Value::as_array).cloned().unwrap_or_default();
     if series.len() > 500 {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "Trop de courbes demandées à la fois".into()));
+        return Err(Erreur::invalide("Trop de courbes demandées à la fois"));
     }
     let series = Value::Array(series).to_string();
     let c = etat.pool.get().await?;
@@ -94,7 +92,7 @@ pub async fn pump(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Re
         )
         .await?
         .get(0);
-    Ok(json_brut(json, StatusCode::OK))
+    Ok(reponse::json(json))
 }
 
 /// `GET /api/evolution/valeur?jours=…[&nature=…][&proprietaire_id=…][&stup=oui]` : valeur du stock de chaque magasin et
@@ -103,13 +101,12 @@ pub async fn pump(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Re
 /// la valeur varie avec les entrées et sorties, et avec le PUMP.
 pub async fn valeur(
     State(etat): State<Arc<Etat>>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Result<Response, Erreur> {
-    let lire = |k: &str| params.get(k).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
-    let jours = duree(lire("jours").and_then(|v| v.parse().ok()));
+    let jours = duree(params.entier("jours"));
     let pas = (jours + 119) / 120;
-    let proprietaire: Option<i64> = lire("proprietaire_id").and_then(|v| v.parse().ok());
-    let stup = lire("stup").is_some_and(|v| v == "oui");
+    let proprietaire: Option<i64> = params.entier("proprietaire_id");
+    let stup = params.oui("stup");
     let c = etat.pool.get().await?;
     let json: String = c
         .query_one(
@@ -198,9 +195,9 @@ pub async fn valeur(
               left join (select magasin_id, json_agg(json_build_array(tranche, montant)) as liste from variation group by 1) v
                      on v.magasin_id = m.id
              where a.magasin_id is not null or v.magasin_id is not null",
-            &[&jours, &pas, &lire("nature"), &proprietaire, &stup],
+            &[&jours, &pas, &params.texte("nature"), &proprietaire, &stup],
         )
         .await?
         .get(0);
-    Ok(json_brut(json, StatusCode::OK))
+    Ok(reponse::json(json))
 }

@@ -2,17 +2,15 @@
 //! dans un magasin par défaut ou, ligne par ligne, dans un autre (frigo, économat…). Toutes les lignes passent ensemble ou aucune (une seule transaction) :
 //! un colis n'est jamais à moitié saisi.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use axum::extract::State;
 use axum::response::Response;
 use axum::Json;
 use deadpool_postgres::Transaction;
 use serde_json::{Map, Value};
 
-use crate::crud::{json_brut, Erreur};
+use crate::socle::{reponse, Contexte, Erreur, Params};
 use crate::Etat;
 
 /// Champs communs à tout le colis (en-tête), repris sur chaque ligne sauf si la ligne les précise.
@@ -55,9 +53,8 @@ async fn inserer(tx: &Transaction<'_>, m: Map<String, Value>, n: usize) -> Resul
     match tx.query_one(&sql, &[&Value::Object(m).to_string()]).await {
         Ok(r) => Ok(serde_json::from_str(&r.get::<_, String>(0)).unwrap_or_default()),
         Err(e) => {
-            let Erreur(statut, msg) = Erreur::from(e);
             let quoi = nom.map(|a| format!(" ({a})")).unwrap_or_default();
-            Err(Erreur(statut, format!("Ligne {n}{quoi} : {msg}. Rien n'a été enregistré.")))
+            Err(Erreur::from(e).preciser(|msg| format!("Ligne {n}{quoi} : {msg}. Rien n'a été enregistré.")))
         }
     }
 }
@@ -70,9 +67,9 @@ async fn inserer(tx: &Transaction<'_>, m: Map<String, Value>, n: usize) -> Resul
 /// `solder` : lignes de commande dont le reste n'arrivera pas ; elles ne sont plus attendues.
 /// Rend les mouvements créés, dans l'ordre des lignes. En cas d'erreur, rien n'est enregistré et le
 /// message dit quelle ligne est en cause.
-pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
+pub async fn recevoir(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps): Json<Value>) -> Result<Response, Erreur> {
     let Value::Object(corps) = corps else {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "Objet JSON attendu".into()));
+        return Err(Erreur::invalide("Objet JSON attendu"));
     };
     let mut commun = Map::new();
     for k in EN_TETE {
@@ -82,19 +79,18 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
     }
     let lignes = corps.get("lignes").and_then(Value::as_array).cloned().unwrap_or_default();
     if lignes.is_empty() {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "Le colis ne contient aucune ligne".into()));
+        return Err(Erreur::invalide("Le colis ne contient aucune ligne"));
     }
 
     let mut c = etat.pool.get().await?;
-    let tx = c.transaction().await?;
-    tx.execute("select set_config('stocks.utilisateur', $1, true)", &[&"poste local"]).await?;
+    let tx = ctx.transaction(&mut c).await?;
     // Le colis a son numéro ; ses lignes s'y rattachent.
     let nombre = |v: Option<&Value>| v.and_then(|v| v.as_i64().or_else(|| v.as_str()?.trim().parse().ok()));
     let fournisseur = nombre(commun.get("fournisseur_id"))
-        .ok_or_else(|| Erreur(StatusCode::BAD_REQUEST, "Choisissez le fournisseur".into()))?;
+        .ok_or_else(|| Erreur::invalide("Choisissez le fournisseur"))?;
     let magasin = nombre(commun.get("magasin_destination_id"))
         .or_else(|| nombre(lignes[0].get("magasin_destination_id")))
-        .ok_or_else(|| Erreur(StatusCode::BAD_REQUEST, "Choisissez le magasin d'arrivée".into()))?;
+        .ok_or_else(|| Erreur::invalide("Choisissez le magasin d'arrivée"))?;
     let document = commun.get("document").and_then(Value::as_str).map(String::from);
     // Régime du colis : achat, dépôt, ou prêt attendu pour une intervention (sa date). Pas précisé : celui que donne la convention
     // de dépôt du fournisseur, si elle couvre tout le colis ou rien.
@@ -104,12 +100,12 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
     };
     commun.insert("regime".into(), regime.clone().into());
     if !["propre", "depot", "pret"].contains(&regime.as_str()) {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "Régime inconnu : achat, dépôt ou prêt".into()));
+        return Err(Erreur::invalide("Régime inconnu : achat, dépôt ou prêt"));
     }
     let texte = |k: &str| corps.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(String::from);
     let (intervention, commentaire) = if regime == "pret" { (texte("intervention_le"), texte("commentaire")) } else { (None, None) };
     if regime == "pret" && intervention.is_none() {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "Prêt : indiquez la date prévue de l'intervention".into()));
+        return Err(Erreur::invalide("Prêt : indiquez la date prévue de l'intervention"));
     }
     let reception: i64 = tx
         .query_one(
@@ -123,7 +119,7 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
     for (i, l) in lignes.iter().enumerate() {
         let n = i + 1;
         let Value::Object(l) = l else {
-            return Err(Erreur(StatusCode::BAD_REQUEST, format!("Ligne {n} : objet JSON attendu")));
+            return Err(Erreur::invalide(format!("Ligne {n} : objet JSON attendu")));
         };
         let mut m = commun.clone();
         m.insert("type".into(), Value::String("reception".into()));
@@ -134,13 +130,13 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
             }
         }
         if !m.contains_key("article_id") {
-            return Err(Erreur(StatusCode::BAD_REQUEST, format!("Ligne {n} : article obligatoire")));
+            return Err(Erreur::invalide(format!("Ligne {n} : article obligatoire")));
         }
         if !m.contains_key("magasin_destination_id") {
-            return Err(Erreur(StatusCode::BAD_REQUEST, format!("Ligne {n} : magasin d'arrivée obligatoire")));
+            return Err(Erreur::invalide(format!("Ligne {n} : magasin d'arrivée obligatoire")));
         }
         if !m.contains_key("quantite") && !m.contains_key("nombre") {
-            return Err(Erreur(StatusCode::BAD_REQUEST, format!("Ligne {n} : quantité obligatoire")));
+            return Err(Erreur::invalide(format!("Ligne {n} : quantité obligatoire")));
         }
         crees.push(inserer(&tx, m, n).await?.to_string());
     }
@@ -150,7 +146,7 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
         tx.execute("update commande_ligne l set soldee = true where id = any($1) and commande_reste(l) > 0", &[&solder]).await?;
     }
     tx.commit().await?;
-    Ok(json_brut(format!("[{}]", crees.join(",")), StatusCode::CREATED))
+    Ok(reponse::cree(format!("[{}]", crees.join(","))))
 }
 
 /// Régime d'un colis dont rien ne dit s'il est acheté ou en dépôt : celui de la convention du fournisseur dans ce magasin.
@@ -175,7 +171,7 @@ async fn regime_propose(tx: &Transaction<'_>, magasin: i64, fournisseur: i64, li
     match depot {
         0 => Ok("propre".into()),
         n if n == total => Ok("depot".into()),
-        _ => Err(Erreur(StatusCode::BAD_REQUEST, format!(
+        _ => Err(Erreur::invalide(format!(
             "Ce colis mêle des produits sous convention de dépôt ({}) et d'autres : faites deux réceptions, ou dites s'il est acheté ou en dépôt",
             r.get::<_, Option<String>>(2).unwrap_or_default()))),
     }
@@ -196,11 +192,10 @@ fn sans_vides(lignes: &[Value]) -> String {
 /// sert pour proposer le régime du colis.
 pub async fn conventions(
     State(etat): State<Arc<Etat>>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Result<Response, Erreur> {
-    let entier = |cle: &str| params.get(cle).and_then(|v| v.trim().parse::<i64>().ok());
-    let (Some(magasin), Some(fournisseur)) = (entier("magasin_id"), entier("fournisseur_id")) else {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "Magasin et fournisseur attendus".into()));
+    let (Some(magasin), Some(fournisseur)) = (params.entier("magasin_id"), params.entier("fournisseur_id")) else {
+        return Err(Erreur::invalide("Magasin et fournisseur attendus"));
     };
     let c = etat.pool.get().await?;
     let json: String = c
@@ -217,7 +212,7 @@ pub async fn conventions(
         )
         .await?
         .get(0);
-    Ok(json_brut(json, StatusCode::OK))
+    Ok(reponse::json(json))
 }
 
 /// Lignes de la pose d'un DMI prêté : le produit posé, tel que scanné.
@@ -230,19 +225,17 @@ const LIGNE_POSE: &[&str] =
 /// une pièce scannée qui attendait en prêt est reconnue à son lot et à son n° de série ; à défaut elle entre en prêt et sort
 /// aussitôt (réception créée avec la pose). Achat au tarif du fournisseur (ou au `prix_unitaire` indiqué). Tout ou rien ; rend
 /// la réception créée (s'il y en a une), le bon et les sorties.
-pub async fn poser_pret(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
-    let refus = |msg: &str| Erreur(StatusCode::BAD_REQUEST, msg.into());
+pub async fn poser_pret(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps): Json<Value>) -> Result<Response, Erreur> {
     let entier = |v: Option<&Value>| v.and_then(|v| v.as_i64().or_else(|| v.as_str()?.trim().parse().ok()));
     let nombre = |k: &str| entier(corps.get(k));
     let texte = |k: &str| corps.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(String::from);
-    let uf = nombre("uf_id").ok_or_else(|| refus("Choisissez l'UF où le DMI a été posé"))?;
+    let uf = nombre("uf_id").ok_or_else(|| Erreur::invalide("Choisissez l'UF où le DMI a été posé"))?;
     let lignes = corps.get("lignes").and_then(Value::as_array).cloned().unwrap_or_default();
     if lignes.is_empty() {
-        return Err(refus("Indiquez le DMI posé"));
+        return Err(Erreur::invalide("Indiquez le DMI posé"));
     }
     let mut c = etat.pool.get().await?;
-    let tx = c.transaction().await?;
-    tx.execute("select set_config('stocks.utilisateur', $1, true)", &[&"poste local"]).await?;
+    let tx = ctx.transaction(&mut c).await?;
     // Date de la pose : aujourd'hui (à l'heure de la saisie) ou un jour passé (à midi), jamais à venir.
     let jour = texte("le");
     let le: String = tx
@@ -252,8 +245,8 @@ pub async fn poser_pret(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>)
             &[&jour],
         )
         .await
-        .map_err(|_| refus("Date de pose illisible"))
-        .and_then(|r| if r.get::<_, Option<bool>>(1) == Some(true) { Err(refus("La date de pose ne peut pas être à venir")) } else { Ok(r.get(0)) })?;
+        .map_err(|_| Erreur::invalide("Date de pose illisible"))
+        .and_then(|r| if r.get::<_, Option<bool>>(1) == Some(true) { Err(Erreur::invalide("La date de pose ne peut pas être à venir")) } else { Ok(r.get(0)) })?;
     let document = texte("document");
     let mut reception: Option<i64> = None;
     let mut sorties: Vec<Value> = Vec::with_capacity(lignes.len());
@@ -268,7 +261,7 @@ pub async fn poser_pret(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>)
         pose.entry("quantite").or_insert(1.into());
         let stock = entier(l.get("stock_id"));
         if stock.is_none() && !pose.contains_key("article_id") {
-            return Err(refus(&format!("Ligne {n} : article obligatoire")));
+            return Err(Erreur::invalide(format!("Ligne {n} : article obligatoire")));
         }
         // Pièce d'un prêt en attente : choisie, ou reconnue à son lot et à son n° de série ; l'intervention la plus proche d'abord.
         let serie = pose.get("numero_serie").and_then(Value::as_str).unwrap_or_default().to_string();
@@ -297,16 +290,16 @@ pub async fn poser_pret(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>)
         match attente {
             Some(a) => {
                 if a.get::<_, bool>(1) {
-                    return Err(refus(&format!("Ligne {n} : ce DMI prêté n'était pas encore reçu à cette date ({})", a.get::<_, String>(2))));
+                    return Err(Erreur::invalide(format!("Ligne {n} : ce DMI prêté n'était pas encore reçu à cette date ({})", a.get::<_, String>(2))));
                 }
                 if let Ok(Value::Object(repris)) = serde_json::from_str(a.get(0)) {
                     pose.extend(repris);
                 }
             }
-            None if stock.is_some() => return Err(refus(&format!("Ligne {n} : ce DMI prêté n'est plus en attente (déjà posé ou rendu)"))),
+            None if stock.is_some() => return Err(Erreur::invalide(format!("Ligne {n} : ce DMI prêté n'est plus en attente (déjà posé ou rendu)"))),
             None => {
-                let fournisseur = nombre("fournisseur_id").ok_or_else(|| refus("Choisissez le fournisseur qui a prêté le DMI"))?;
-                let magasin = nombre("magasin_id").ok_or_else(|| refus("Choisissez le magasin par lequel passe le DMI"))?;
+                let fournisseur = nombre("fournisseur_id").ok_or_else(|| Erreur::invalide("Choisissez le fournisseur qui a prêté le DMI"))?;
+                let magasin = nombre("magasin_id").ok_or_else(|| Erreur::invalide("Choisissez le magasin par lequel passe le DMI"))?;
                 let recue = match reception {
                     Some(r) => r,
                     None => tx
@@ -362,7 +355,7 @@ pub async fn poser_pret(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>)
     let (code_rec, code_bon): (Option<String>, String) = (r.get(0), r.get(1));
     tx.commit().await?;
     let rendu = serde_json::json!({ "reception": code_rec, "bon": code_bon, "bon_id": sorties[0]["bon_id"], "sorties": sorties });
-    Ok(json_brut(rendu.to_string(), StatusCode::CREATED))
+    Ok(reponse::cree(rendu))
 }
 
 /// En-tête et lignes d'un bon préparé depuis le stock.
@@ -383,25 +376,23 @@ const TYPES_BON: &[&str] =
 /// magasin_source_id, lot… }] }` : un bon de plusieurs articles, sous un seul numéro. Tout ou rien.
 /// `bon_id` : bon du jour auquel ajouter ces lignes. Inventaire : chaque ligne dit son sens
 /// (`type` : `inventaire_plus` ou `inventaire_moins`).
-pub async fn preparer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
-    let refus = |msg: &str| Erreur(StatusCode::BAD_REQUEST, msg.into());
+pub async fn preparer(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps): Json<Value>) -> Result<Response, Erreur> {
     let genre = corps.get("type").and_then(Value::as_str).unwrap_or_default();
     if !TYPES_BON.contains(&genre) {
-        return Err(refus("Type de bon inconnu"));
+        return Err(Erreur::invalide("Type de bon inconnu"));
     }
     let lignes = corps.get("lignes").and_then(Value::as_array).cloned().unwrap_or_default();
     if lignes.is_empty() {
-        return Err(refus("Le bon ne contient aucune ligne"));
+        return Err(Erreur::invalide("Le bon ne contient aucune ligne"));
     }
     let mut c = etat.pool.get().await?;
-    let tx = c.transaction().await?;
-    tx.execute("select set_config('stocks.utilisateur', $1, true)", &[&"poste local"]).await?;
+    let tx = ctx.transaction(&mut c).await?;
     let mut crees: Vec<Value> = Vec::with_capacity(lignes.len());
     for (i, l) in lignes.iter().enumerate() {
         let mut m = Map::new();
         let sens = match l.get("type").and_then(Value::as_str) {
             Some(t @ ("inventaire_plus" | "inventaire_moins")) if genre == "inventaire" => t,
-            _ if genre == "inventaire" => return Err(refus("Ligne d'inventaire sans son sens (en plus ou en moins)")),
+            _ if genre == "inventaire" => return Err(Erreur::invalide("Ligne d'inventaire sans son sens (en plus ou en moins)")),
             _ => genre,
         };
         m.insert("type".into(), sens.into());
@@ -422,7 +413,7 @@ pub async fn preparer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
     let bon: String = tx.query_one("select code from bon where id = $1", &[&crees[0]["bon_id"].as_i64()]).await?.get(0);
     crees[0]["_bon"] = bon.into();
     tx.commit().await?;
-    Ok(json_brut(Value::Array(crees).to_string(), StatusCode::CREATED))
+    Ok(reponse::cree(Value::Array(crees)))
 }
 
 /// `GET /api/reception/lots?article_id=…[&magasin_id=…][&fournisseur_id=…]` : lots déjà connus de l'article, pour ne pas
@@ -430,11 +421,10 @@ pub async fn preparer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
 /// d'arrivée, puis ceux déjà livrés par ce fournisseur, puis les derniers reçus.
 pub async fn lots_connus(
     State(etat): State<Arc<Etat>>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Result<Response, Erreur> {
-    let entier = |cle: &str| params.get(cle).and_then(|v| v.trim().parse::<i64>().ok());
-    let (Some(article), magasin, fournisseur) = (entier("article_id"), entier("magasin_id"), entier("fournisseur_id")) else {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "Article manquant.".into()));
+    let (Some(article), magasin, fournisseur) = (params.entier("article_id"), params.entier("magasin_id"), params.entier("fournisseur_id")) else {
+        return Err(Erreur::invalide("Article manquant."));
     };
     let c = etat.pool.get().await?;
     let json: String = c
@@ -460,5 +450,5 @@ pub async fn lots_connus(
         )
         .await?
         .get(0);
-    Ok(json_brut(json, StatusCode::OK))
+    Ok(reponse::json(json))
 }

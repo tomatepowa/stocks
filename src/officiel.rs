@@ -1,17 +1,15 @@
 //! Référentiels officiels (ATC, LPP, UCD, CIP) et codes produits : import, libellés d'un article,
 //! recherche, article retrouvé par un code scanné, vue unifiée des codes entre référentiels.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::extract::{Path, State};
 use axum::response::Response;
 use axum::Json;
 use serde_json::{json, Value};
 
 use crate::collecte;
-use crate::crud::{json_brut, Erreur};
+use crate::socle::{reponse, Erreur, Params};
 use crate::Etat;
 
 /// Tables des référentiels officiels : seules celles-ci s'importent.
@@ -20,10 +18,6 @@ const TABLES: &[&str] = &[
     "ref_disponibilite", "ref_avis_has", "ref_mitm", "ref_eudamed", "ref_indication",
     "ref_acces_derogatoire", "ref_couteux_had",
 ];
-
-fn texte(params: &HashMap<String, String>, cle: &str) -> Option<String> {
-    params.get(cle).map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
-}
 
 /// `POST /api/officiel/import` `{"table", "libelle", "version", "fichier", "lignes": [...]}` :
 /// remplace tout le contenu de la table par les lignes (colonnes de même nom), et note la version.
@@ -34,14 +28,14 @@ fn texte(params: &HashMap<String, String>, cle: &str) -> Option<String> {
 pub async fn importer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
     let table = corps["table"].as_str().unwrap_or_default();
     if !TABLES.contains(&table) {
-        return Err(Erreur(StatusCode::BAD_REQUEST, format!("Référentiel inconnu : {table}")));
+        return Err(Erreur::invalide(format!("Référentiel inconnu : {table}")));
     }
     if let Some(etape) = corps["etape"].as_str() {
         return importer_par_paquets(etat, table, etape, &corps).await;
     }
     let lignes = corps["lignes"].as_array().map(|l| l.len()).unwrap_or(0) as i32;
     if lignes == 0 {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "Aucune ligne à importer".into()));
+        return Err(Erreur::invalide("Aucune ligne à importer"));
     }
     let json = corps["lignes"].to_string();
     let libelle = corps["libelle"].as_str().unwrap_or(table).to_string();
@@ -135,11 +129,11 @@ async fn importer_par_paquets(etat: Arc<Etat>, table: &str, etape: &str, corps: 
         ))
         .await?;
     } else if !["suite", "fin"].contains(&etape) {
-        return Err(Erreur(StatusCode::BAD_REQUEST, format!("Étape inconnue : {etape} (debut, suite ou fin)")));
+        return Err(Erreur::invalide(format!("Étape inconnue : {etape} (debut, suite ou fin)")));
     }
     let existe: bool = c.query_one("select to_regclass($1) is not null", &[&attente]).await?.get(0);
     if !existe {
-        return Err(Erreur(StatusCode::CONFLICT, "Import par paquets non commencé (étape « debut » manquante)".into()));
+        return Err(Erreur::conflit("Import par paquets non commencé (étape « debut » manquante)"));
     }
     if corps["lignes"].as_array().is_some_and(|l| !l.is_empty()) {
         c.execute(
@@ -150,14 +144,14 @@ async fn importer_par_paquets(etat: Arc<Etat>, table: &str, etape: &str, corps: 
     }
     if etape != "fin" {
         let n: i64 = c.query_one(&format!("select count(*) from {attente}"), &[]).await?.get(0);
-        return Ok(json_brut(json!({"table": table, "recues": n}).to_string(), StatusCode::OK));
+        return Ok(reponse::json(json!({"table": table, "recues": n})));
     }
     let libelle = corps["libelle"].as_str().unwrap_or(table).to_string();
     let version = corps["version"].as_str().map(str::to_string);
     let fichier = corps["fichier"].as_str().map(str::to_string);
     let n: i64 = c.query_one(&format!("select count(*) from {attente}"), &[]).await?.get(0);
     if n == 0 {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "Aucune ligne à importer".into()));
+        return Err(Erreur::invalide("Aucune ligne à importer"));
     }
     if collectee {
         return collecte::cloturer(&mut c, table, &attente, corps).await;
@@ -176,7 +170,7 @@ pub async fn appliquer_differences(
     c: &mut deadpool_postgres::Object, table: &str, attente: &str, libelle: &str, version: &Option<String>, fichier: &Option<String>,
 ) -> Result<(), Erreur> {
     let (cle, donnees) = cle_et_donnees(&*c, table).await?;
-    let cle = cle.ok_or_else(|| Erreur(StatusCode::BAD_REQUEST, format!("{table} n'a pas de clé : import par paquets impossible")))?;
+    let cle = cle.ok_or_else(|| Erreur::invalide(format!("{table} n'a pas de clé : import par paquets impossible")))?;
     let suivi: bool = c
         .query_one(
             "select exists (select from information_schema.columns
@@ -325,7 +319,7 @@ pub async fn imports(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> 
         .query_one("select coalesce(json_agg(r order by r.source), '[]')::text from ref_import r", &[])
         .await?
         .get(0);
-    Ok(json_brut(t, StatusCode::OK))
+    Ok(reponse::json(t))
 }
 
 /// `GET /api/officiel/carte` : qui utilise quoi. Les référentiels officiels et les catalogues des centrales, les
@@ -405,7 +399,7 @@ pub async fn carte(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
         )
         .await?
         .get(0);
-    Ok(json_brut(t, StatusCode::OK))
+    Ok(reponse::json(t))
 }
 
 /// `GET /api/officiel/article/{id}` : la classe ATC de l'article et ses niveaux ; d'après la BDPM, pour ses produits
@@ -432,7 +426,7 @@ pub async fn article(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Resu
         )
         .await?
         .get(0);
-    Ok(json_brut(t, StatusCode::OK))
+    Ok(reponse::json(t))
 }
 
 /// `GET /api/officiel/reference/{id}` : ce que disent les référentiels officiels des codes d'une référence
@@ -471,7 +465,7 @@ pub async fn reference(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Re
         )
         .await?
         .get(0);
-    Ok(json_brut(t, StatusCode::OK))
+    Ok(reponse::json(t))
 }
 
 /// Filtre des dispositifs d'EUDAMED (8 millions de lignes) sur les mots cherchés : une condition `like` par mot, la seule
@@ -492,10 +486,10 @@ fn filtre_eudamed(mots: &[String]) -> (String, Vec<String>) {
 /// commence par la recherche ou dont le libellé la contient.
 pub async fn rechercher(
     State(etat): State<Arc<Etat>>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Result<Response, Erreur> {
-    let q = texte(&params, "q").unwrap_or_default();
-    let sql = match params.get("type").map(String::as_str) {
+    let q = params.texte("q").unwrap_or_default();
+    let sql = match params.brut("type") {
         Some("cip") => "select to_json(r) as j from ref_cip r, mots
                          where r.cip13 like $1 || '%' or r.cip7 like $1 || '%'
                             or not exists (select 1 from unnest(mots.a) m where position(m in r.recherche) = 0)
@@ -522,15 +516,15 @@ pub async fn rechercher(
         Some("atc") => "select to_json(r) as j from ref_atc r
                          where r.code ilike $1 || '%' or contient_mots(r.libelle, $1)
                          order by r.code limit 25",
-        _ => return Err(Erreur(StatusCode::BAD_REQUEST, "Type de référentiel : cip, ucd, lpp, atc ou eudamed".into())),
+        _ => return Err(Erreur::invalide("Type de référentiel : cip, ucd, lpp, atc ou eudamed")),
     };
     // 25 propositions par défaut (listes de choix) ; jusqu'à 500 pour les outils.
-    let limite: i64 = params.get("limite").and_then(|v| v.parse().ok()).unwrap_or(25).clamp(1, 500);
+    let limite: i64 = params.entier("limite").unwrap_or(25).clamp(1, 500);
     let mut sql = sql.replace("limit 25", &format!("limit {limite}"));
     let mut c = etat.pool.get().await?;
     let c = c.transaction().await?;
     let mut motifs = Vec::new();
-    if params.get("type").is_some_and(|t| t == "eudamed") {
+    if params.brut("type").is_some_and(|t| t == "eudamed") {
         // Un mot courant (« set ») désigne trop de pages pour la mémoire par défaut : l'index serait délaissé (7 s au lieu de 1).
         c.batch_execute("set local work_mem = '32MB'").await?;
         let mots: Vec<String> = c
@@ -558,17 +552,17 @@ pub async fn rechercher(
         )
         .await?
         .get(0);
-    Ok(json_brut(t, StatusCode::OK))
+    Ok(reponse::json(t))
 }
 
 /// `GET /api/codes/trouver?code=…[&magasin_id=…]` : articles qui portent ce code (GTIN, EAN, CIP,
 /// UCD, IUD-ID, code-barres), limités à ceux qu'utilise le magasin s'il est donné.
 pub async fn trouver(
     State(etat): State<Arc<Etat>>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Result<Response, Erreur> {
-    let code = texte(&params, "code").ok_or_else(|| Erreur(StatusCode::BAD_REQUEST, "Code à rechercher".into()))?;
-    let magasin: Option<i64> = params.get("magasin_id").and_then(|v| v.parse().ok());
+    let code = params.texte("code").ok_or_else(|| Erreur::invalide("Code à rechercher"))?;
+    let magasin: Option<i64> = params.entier("magasin_id");
     let c = etat.pool.get().await?;
     let t: String = c
         .query_one(
@@ -594,7 +588,7 @@ pub async fn trouver(
         )
         .await?
         .get(0);
-    Ok(json_brut(t, StatusCode::OK))
+    Ok(reponse::json(t))
 }
 
 /// `GET /api/codes_unifies[?q=…]` : les codes portés par des articles de plusieurs référentiels
@@ -602,9 +596,9 @@ pub async fn trouver(
 /// référentiel, son stock et ce qu'en dit le référentiel officiel.
 pub async fn unifies(
     State(etat): State<Arc<Etat>>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Result<Response, Erreur> {
-    let q = texte(&params, "q");
+    let q = params.texte("q");
     let c = etat.pool.get().await?;
     let t: String = c
         .query_one(
@@ -636,7 +630,7 @@ pub async fn unifies(
         )
         .await?
         .get(0);
-    Ok(json_brut(t, StatusCode::OK))
+    Ok(reponse::json(t))
 }
 
 /// `GET /api/officiel/societes[?q=…][&limite=…]` : sociétés nommées par les référentiels officiels,
@@ -646,10 +640,10 @@ pub async fn unifies(
 /// porte déjà ce nom, s'il y en a une.
 pub async fn societes(
     State(etat): State<Arc<Etat>>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Result<Response, Erreur> {
-    let q = texte(&params, "q");
-    let limite: i64 = params.get("limite").and_then(|v| v.parse().ok()).unwrap_or(300).clamp(1, 3000);
+    let q = params.texte("q");
+    let limite: i64 = params.entier("limite").unwrap_or(300).clamp(1, 3000);
     let c = etat.pool.get().await?;
     let t: String = c
         .query_one(
@@ -692,7 +686,7 @@ pub async fn societes(
         )
         .await?
         .get(0);
-    Ok(json_brut(t, StatusCode::OK))
+    Ok(reponse::json(t))
 }
 
 /// `GET /api/officiel/equivalents?article_id=…` ou `?cip13=…` : présentations de la BDPM interchangeables avec les
@@ -701,14 +695,14 @@ pub async fn societes(
 /// signalées ; l'unité de la boîte est comparée à l'unité de stock de l'article.
 pub async fn equivalents(
     State(etat): State<Arc<Etat>>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Result<Response, Erreur> {
-    let article: Option<i64> = params.get("article_id").and_then(|v| v.parse().ok());
-    let cip = texte(&params, "cip13");
+    let article: Option<i64> = params.entier("article_id");
+    let cip = params.texte("cip13");
     if article.is_none() && cip.is_none() {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "article_id ou cip13 attendu".into()));
+        return Err(Erreur::invalide("article_id ou cip13 attendu"));
     }
-    let limite: i64 = params.get("limite").and_then(|v| v.parse().ok()).unwrap_or(60).clamp(1, 300);
+    let limite: i64 = params.entier("limite").unwrap_or(60).clamp(1, 300);
     let c = etat.pool.get().await?;
     let t: String = c
         .query_one(
@@ -758,7 +752,7 @@ pub async fn equivalents(
         )
         .await?
         .get(0);
-    Ok(json_brut(t, StatusCode::OK))
+    Ok(reponse::json(t))
 }
 
 #[cfg(test)]

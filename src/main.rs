@@ -21,6 +21,7 @@ mod reception;
 mod referentiels;
 mod registre;
 mod schema;
+mod socle;
 mod tarifs;
 
 use std::path::PathBuf;

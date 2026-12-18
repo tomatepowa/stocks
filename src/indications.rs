@@ -1,28 +1,22 @@
 //! Produits en sus : indications possibles d'un produit pour une UF, code noté sur une sortie, et liste des
 //! délivrances en sus d'une période (séjour, UCD, indication, quantité, valeur) pour la facturation.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::extract::{Path, State};
 use axum::response::Response;
 use axum::Json;
 use serde_json::Value;
 
-use crate::crud::{json_brut, Erreur};
+use crate::socle::{reponse, Contexte, Erreur, Params};
 use crate::Etat;
-
-fn entier(params: &HashMap<String, String>, cle: &str) -> Option<i64> {
-    params.get(cle).and_then(|v| v.parse().ok())
-}
 
 /// `GET /api/indications?article_id=…&uf_id=…[&reference_id=…][&le=…]` : rien à demander (`demander` : faux), ou les
 /// indications du produit en sus dans les listes de l'activité de l'UF, celles prises en charge d'abord (à la date `le` de
 /// la sortie, sinon aujourd'hui), et celles de ses accès dérogatoires en cours. `en_sus` : l'indication est attendue (un
 /// produit qui n'a que des accès dérogatoires peut aussi se délivrer dans son AMM). `couteux` (coûteux de la HAD), `dmi`
 /// (DMI en sus) : sans indication, mais dont le séjour est nécessaire.
-pub async fn possibles(State(etat): State<Arc<Etat>>, Query(params): Query<HashMap<String, String>>) -> Result<Response, Erreur> {
+pub async fn possibles(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let t: String = c
         .query_one(
@@ -44,38 +38,36 @@ pub async fn possibles(State(etat): State<Arc<Etat>>, Query(params): Query<HashM
                                          and (i.fin is null or i.fin >= d.le) as en_cours
                                 from ref_indication i where i.champ = any (d.champs) and i.ucd7 in (d.ucd, '*')) x))::text
                from d, a",
-            &[&entier(&params, "article_id"), &entier(&params, "reference_id"), &entier(&params, "uf_id"),
-              &params.get("le").filter(|v| !v.is_empty())],
+            &[&params.entier("article_id"), &params.entier("reference_id"), &params.entier("uf_id"),
+              &params.brut("le").filter(|v| !v.is_empty())],
         )
         .await?
         .get(0);
-    Ok(json_brut(t, StatusCode::OK))
+    Ok(reponse::json(t))
 }
 
 /// `PUT /api/mouvement/{id}/indication` `{"indication": "I000123"}` : complète ou corrige le code d'une sortie.
-pub async fn noter(State(etat): State<Arc<Etat>>, Path(id): Path<i64>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
+pub async fn noter(State(etat): State<Arc<Etat>>, ctx: Contexte, Path(id): Path<i64>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
     let code = corps["indication"].as_str().unwrap_or_default().trim().to_string();
     if code.is_empty() {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "Indiquez le code de l'indication".into()));
+        return Err(Erreur::invalide("Indiquez le code de l'indication"));
     }
     let mut c = etat.pool.get().await?;
-    let tx = c.transaction().await?;
-    tx.execute("select set_config('stocks.utilisateur', $1, true)", &[&"poste local"]).await?;
+    let tx = ctx.transaction(&mut c).await?;
     let l = tx
         .query_opt("update mouvement set indication = $2 where id = $1 returning json_build_object('id', id, 'indication', indication)::text", &[&id, &code])
         .await?
-        .ok_or_else(|| Erreur(StatusCode::NOT_FOUND, "Ligne introuvable".into()))?;
+        .ok_or_else(|| Erreur::introuvable("Ligne introuvable"))?;
     let t: String = l.get(0);
     tx.commit().await?;
-    Ok(json_brut(t, StatusCode::OK))
+    Ok(reponse::json(t))
 }
 
 /// `GET /api/en_sus?du=…&au=…&magasin_id=…[&manquantes=oui][&compte=oui]` : sorties et retours de médicaments en sus de la
 /// PUI du magasin, avec les accès dérogatoires et les coûteux de la HAD. Une sortie est incomplète sans séjour, ou sans
 /// indication (un coûteux n'en a pas). `compte` : seulement leur nombre.
-pub async fn delivres(State(etat): State<Arc<Etat>>, Query(params): Query<HashMap<String, String>>) -> Result<Response, Erreur> {
-    let date = |cle: &str| params.get(cle).filter(|v| !v.is_empty()).cloned();
-    let oui = |cle: &str| params.get(cle).is_some_and(|v| v == "oui");
+pub async fn delivres(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
+    let date = |cle: &str| params.brut(cle).filter(|v| !v.is_empty());
     let c = etat.pool.get().await?;
     let t: String = c
         .query_one(
@@ -96,9 +88,9 @@ pub async fn delivres(State(etat): State<Arc<Etat>>, Query(params): Query<HashMa
              select (case when $5 then json_build_object('total', (select count(*) from l where incomplete))
                           else json_build_object('lignes', (select coalesce(json_agg(l order by l.le desc, l.id desc), '[]') from l where incomplete or not $4),
                                                  'incompletes', (select count(*) from l where incomplete)) end)::text",
-            &[&date("du"), &date("au"), &entier(&params, "magasin_id"), &oui("manquantes"), &oui("compte")],
+            &[&date("du"), &date("au"), &params.entier("magasin_id"), &params.oui("manquantes"), &params.oui("compte")],
         )
         .await?
         .get(0);
-    Ok(json_brut(t, StatusCode::OK))
+    Ok(reponse::json(t))
 }

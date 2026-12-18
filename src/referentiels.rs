@@ -1,25 +1,20 @@
 //! Référentiels externes : comparer un article aux fiches des centrales, reprendre des champs,
 //! chercher dans un catalogue, importer un catalogue.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::extract::{Path, State};
 use axum::response::Response;
 use axum::Json;
 use serde_json::{json, Map, Value};
 
-use crate::crud::{json_brut, Erreur};
 use crate::schema;
+use crate::socle::{reponse, Contexte, Erreur, Params};
 use crate::Etat;
 
 fn champs_externes() -> Vec<&'static str> {
     schema::trouver("article").map(|e| e.champs.iter().filter(|c| c.externe).map(|c| c.col).collect()).unwrap_or_default()
-}
-
-fn requete(msg: &str) -> Erreur {
-    Erreur(StatusCode::BAD_REQUEST, msg.to_string())
 }
 
 /// `GET /api/article/{id}/sources` : pour chaque source active, le code de l'article chez elle et
@@ -47,33 +42,33 @@ pub async fn sources(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Resu
         )
         .await?
         .get(0);
-    Ok(json_brut(texte, StatusCode::OK))
+    Ok(reponse::json(texte))
 }
 
 /// `POST /api/article/{id}/reprendre` `{"choix": {"champ": source_id, …}}` : copie dans l'article
 /// la valeur de chaque champ chez la source choisie, et note la provenance.
 pub async fn reprendre(
     State(etat): State<Arc<Etat>>,
+    ctx: Contexte,
     Path(id): Path<i64>,
     Json(corps): Json<Value>,
 ) -> Result<Response, Erreur> {
     let externes = champs_externes();
-    let choix = corps.get("choix").and_then(Value::as_object).ok_or_else(|| requete("« choix » attendu"))?;
+    let choix = corps.get("choix").and_then(Value::as_object).ok_or_else(|| Erreur::invalide("« choix » attendu"))?;
     if choix.is_empty() {
-        return Err(requete("Aucun champ choisi"));
+        return Err(Erreur::invalide("Aucun champ choisi"));
     }
     let mut par_source: BTreeMap<i64, Vec<String>> = BTreeMap::new();
     for (champ, source) in choix {
         if !externes.contains(&champ.as_str()) {
-            return Err(requete(&format!("Le champ « {champ} » ne se reprend pas d'une source")));
+            return Err(Erreur::invalide(format!("Le champ « {champ} » ne se reprend pas d'une source")));
         }
-        let source = source.as_i64().ok_or_else(|| requete("Source invalide"))?;
+        let source = source.as_i64().ok_or_else(|| Erreur::invalide("Source invalide"))?;
         par_source.entry(source).or_default().push(champ.clone());
     }
 
     let mut c = etat.pool.get().await?;
-    let tx = c.transaction().await?;
-    tx.execute("select set_config('stocks.utilisateur', $1, true)", &[&"poste local"]).await?;
+    let tx = ctx.transaction(&mut c).await?;
 
     // Valeurs à reprendre, et provenance (source, code externe) de chacune.
     let mut valeurs = Map::new();
@@ -87,11 +82,11 @@ pub async fn reprendre(
                 &[&id, source],
             )
             .await?
-            .ok_or_else(|| requete("L'article n'est pas lié à cette source, ou sa fiche n'est pas au catalogue"))?;
+            .ok_or_else(|| Erreur::invalide("L'article n'est pas lié à cette source, ou sa fiche n'est pas au catalogue"))?;
         let code: String = ligne.get(0);
         let donnees: Value = serde_json::from_str(&ligne.get::<_, String>(1)).unwrap_or(Value::Null);
         for champ in champs {
-            let v = donnees.get(champ).cloned().ok_or_else(|| requete(&format!("La source n'a pas de valeur pour « {champ} »")))?;
+            let v = donnees.get(champ).cloned().ok_or_else(|| Erreur::invalide(format!("La source n'a pas de valeur pour « {champ} »")))?;
             valeurs.insert(champ.clone(), v);
             origine.push((champ.clone(), *source, code.clone()));
         }
@@ -108,7 +103,7 @@ pub async fn reprendre(
     let article: String = tx
         .query_opt(&sql, &[&corps_maj, &id])
         .await?
-        .ok_or_else(|| Erreur(StatusCode::NOT_FOUND, "Article inconnu".into()))?
+        .ok_or_else(|| Erreur::introuvable("Article inconnu"))?
         .get(0);
     for (champ, source, code) in &origine {
         let valeur = valeurs[champ].to_string();
@@ -123,19 +118,19 @@ pub async fn reprendre(
         .await?;
     }
     tx.commit().await?;
-    Ok(json_brut(article, StatusCode::OK))
+    Ok(reponse::json(article))
 }
 
 /// `GET /api/catalogue?source_id=…&q=…` : 20 fiches du catalogue d'une source dont le code, la
 /// désignation ou un code produit (UCD, CIP, GTIN, LPP) correspond.
 pub async fn rechercher(
     State(etat): State<Arc<Etat>>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Result<Response, Erreur> {
-    let source: i64 = params.get("source_id").and_then(|s| s.parse().ok()).ok_or_else(|| requete("source_id attendu"))?;
-    let q = params.get("q").map(|s| s.trim().to_string()).unwrap_or_default();
+    let source: i64 = params.entier("source_id").ok_or_else(|| Erreur::invalide("source_id attendu"))?;
+    let q = params.texte("q").unwrap_or_default();
     if q.is_empty() {
-        return Ok(json_brut("[]".into(), StatusCode::OK));
+        return Ok(reponse::json("[]"));
     }
     let c = etat.pool.get().await?;
     let texte: String = c
@@ -152,15 +147,15 @@ pub async fn rechercher(
         )
         .await?
         .get(0);
-    Ok(json_brut(texte, StatusCode::OK))
+    Ok(reponse::json(texte))
 }
 
 /// `POST /api/catalogue/import` `{"source_id", "fichier", "lignes": [{code_externe, designation, donnees, brut}]}` :
 /// ajoute ou remplace les fiches du catalogue de la source (par code article de la source).
-pub async fn importer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
-    let source = corps.get("source_id").and_then(Value::as_i64).ok_or_else(|| requete("source_id attendu"))?;
+pub async fn importer(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps): Json<Value>) -> Result<Response, Erreur> {
+    let source = corps.get("source_id").and_then(Value::as_i64).ok_or_else(|| Erreur::invalide("source_id attendu"))?;
     let fichier = corps.get("fichier").and_then(Value::as_str).unwrap_or("").to_string();
-    let lignes = corps.get("lignes").and_then(Value::as_array).ok_or_else(|| requete("« lignes » attendu"))?;
+    let lignes = corps.get("lignes").and_then(Value::as_array).ok_or_else(|| Erreur::invalide("« lignes » attendu"))?;
     let externes = champs_externes();
     // Seuls les champs d'article reprenables sont gardés dans `donnees`.
     let mut propres = Vec::with_capacity(lignes.len());
@@ -188,11 +183,10 @@ pub async fn importer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
         }));
     }
     if propres.is_empty() {
-        return Err(requete("Aucune ligne avec un code article de la source"));
+        return Err(Erreur::invalide("Aucune ligne avec un code article de la source"));
     }
     let mut c = etat.pool.get().await?;
-    let tx = c.transaction().await?;
-    tx.execute("select set_config('stocks.utilisateur', $1, true)", &[&"poste local"]).await?;
+    let tx = ctx.transaction(&mut c).await?;
     let lot = Value::Array(propres).to_string();
     let n = tx
         .execute(
@@ -210,7 +204,7 @@ pub async fn importer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
     )
     .await?;
     tx.commit().await?;
-    Ok(json_brut(json!({ "lignes": n }).to_string(), StatusCode::OK))
+    Ok(reponse::json(json!({ "lignes": n })))
 }
 
 /// `GET /api/catalogue/imports` : derniers imports, avec la taille de chaque catalogue.
@@ -227,5 +221,5 @@ pub async fn imports(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> 
         )
         .await?
         .get(0);
-    Ok(json_brut(texte, StatusCode::OK))
+    Ok(reponse::json(texte))
 }

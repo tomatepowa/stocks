@@ -1,28 +1,19 @@
 //! Mises à jour des référentiels officiels : ce que le collecteur (outils/collecteur.py) doit vérifier, les versions
 //! qu'il envoie, leur comparaison avec celles en place, et la décision (appliquer, écarter).
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
-use axum::http::{header, StatusCode};
+use axum::extract::{Path, State};
+use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use deadpool_postgres::{GenericClient, Object, Transaction};
 use serde_json::{json, Value};
 
-use crate::crud::{json_brut, Erreur};
 use crate::officiel;
+use crate::socle::{reponse, Contexte, Erreur, Params};
 use crate::Etat;
-
-fn requete(msg: impl Into<String>) -> Erreur {
-    Erreur(StatusCode::BAD_REQUEST, msg.into())
-}
-
-fn fait() -> Response {
-    json_brut(json!({"ok": true}).to_string(), StatusCode::OK)
-}
 
 /// Table où attendent les lignes d'une version à valider.
 fn attente(table: &str) -> String {
@@ -366,12 +357,8 @@ pub async fn cloturer(c: &mut Object, table: &str, recu: &str, corps: &Value) ->
     if appliquee {
         appliquer_version(c, id, "automatique").await?;
     }
-    Ok(json_brut(
-        json!({"version_id": id, "lignes": lignes, "ajoutees": ajoutees, "modifiees": modifiees, "retirees": retirees,
-               "alerte": alerte, "appliquee": appliquee})
-        .to_string(),
-        StatusCode::OK,
-    ))
+    Ok(reponse::json(json!({"version_id": id, "lignes": lignes, "ajoutees": ajoutees, "modifiees": modifiees, "retirees": retirees,
+                            "alerte": alerte, "appliquee": appliquee})))
 }
 
 /// Une seule version d'un même référentiel traitée à la fois.
@@ -410,13 +397,13 @@ async fn appliquer_version(c: &mut Object, id: i64, par: &str) -> Result<(), Err
     let l = tx
         .query_opt("select referentiel, libelle, version, fichier, ajoutees, modifiees, retirees from collecte_version where id = $1", &[&id])
         .await?
-        .ok_or_else(|| Erreur(StatusCode::NOT_FOUND, "Version introuvable".into()))?;
+        .ok_or_else(|| Erreur::introuvable("Version introuvable"))?;
     let table: String = l.get(0);
     let (libelle, version, fichier): (String, Option<String>, Option<String>) = (l.get(1), l.get(2), l.get(3));
     verrouiller(&tx, &table).await?;
     let statut: String = tx.query_one("select statut from collecte_version where id = $1", &[&id]).await?.get(0);
     if statut != "en_attente" {
-        return Err(Erreur(StatusCode::CONFLICT, "Cette version a déjà été traitée".into()));
+        return Err(Erreur::conflit("Cette version a déjà été traitée"));
     }
     let neuve = attente(&table);
     tx.execute("update collecte_version set statut = 'appliquee', decidee_le = now(), decidee_par = $2 where id = $1", &[&id, &par]).await?;
@@ -454,11 +441,11 @@ const A_FAIRE: &str = "(s.en_cours_depuis is null or s.en_cours_depuis < now() -
 
 /// `GET /api/collecte` : le collecteur, chaque source, ses fichiers et ses référentiels (version en place, version en
 /// attente), les dernières décisions. `?compte=oui` : seulement le nombre de versions à valider.
-pub async fn lire(State(etat): State<Arc<Etat>>, Query(p): Query<HashMap<String, String>>) -> Result<Response, Erreur> {
+pub async fn lire(State(etat): State<Arc<Etat>>, p: Params) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
-    if p.contains_key("compte") {
+    if p.brut("compte").is_some() {
         let n: i64 = c.query_one("select count(*) from collecte_version where statut = 'en_attente'", &[]).await?.get(0);
-        return Ok(json_brut(json!({"total": n}).to_string(), StatusCode::OK));
+        return Ok(reponse::json(json!({"total": n})));
     }
     let t: String = c
         .query_one(
@@ -503,7 +490,7 @@ pub async fn lire(State(etat): State<Arc<Etat>>, Query(p): Query<HashMap<String,
         )
         .await?
         .get(0);
-    Ok(json_brut(t, StatusCode::OK))
+    Ok(reponse::json(t))
 }
 
 /// `GET /api/collecte/version/{id}` : la version et ce qu'elle change pour nos produits.
@@ -522,33 +509,33 @@ pub async fn version(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Resu
         )
         .await?
         .map(|l| l.get(0));
-    t.map(|t| json_brut(t, StatusCode::OK)).ok_or_else(|| Erreur(StatusCode::NOT_FOUND, "Version introuvable".into()))
+    t.map(reponse::json).ok_or_else(|| Erreur::introuvable("Version introuvable"))
 }
 
 /// `GET /api/collecte/version/{id}/lignes?genre=modifiee&q=…&depart=0` : les lignes qu'une version en attente ajoute,
 /// modifie ou retire, par cent ; `total` : celles qui répondent à la recherche, dans chaque genre.
 pub async fn lignes(
-    State(etat): State<Arc<Etat>>, Path(id): Path<i64>, Query(p): Query<HashMap<String, String>>,
+    State(etat): State<Arc<Etat>>, Path(id): Path<i64>, p: Params,
 ) -> Result<Response, Erreur> {
     let mut c = etat.pool.get().await?;
     let tx = c.transaction().await?;
     let table: String = tx
         .query_opt("select referentiel from collecte_version where id = $1", &[&id])
         .await?
-        .ok_or_else(|| Erreur(StatusCode::NOT_FOUND, "Version introuvable".into()))?
+        .ok_or_else(|| Erreur::introuvable("Version introuvable"))?
         .get(0);
     verrouiller(&tx, &table).await?;
     let l = tx
         .query_one("select statut, (coalesce(ajoutees, 0) + coalesce(modifiees, 0) + coalesce(retirees, 0))::bigint from collecte_version where id = $1", &[&id])
         .await?;
     if l.get::<_, String>(0) != "en_attente" {
-        return Err(Erreur(StatusCode::CONFLICT, "Cette version a déjà été traitée".into()));
+        return Err(Erreur::conflit("Cette version a déjà été traitée"));
     }
     if !lister_ecarts(&tx, &table, l.get(1)).await? {
-        return Ok(json_brut(json!({"trop": true, "lignes": [], "total": {}}).to_string(), StatusCode::OK));
+        return Ok(reponse::json(json!({"trop": true, "lignes": [], "total": {}})));
     }
-    let genre = p.get("genre").map(String::as_str).unwrap_or("modifiee");
-    let depart: i64 = p.get("depart").and_then(|d| d.parse().ok()).unwrap_or(0).max(0);
+    let genre = p.brut("genre").unwrap_or("modifiee");
+    let depart: i64 = p.entier("depart").unwrap_or(0).max(0);
     let t: String = tx
         .query_one(
             &format!(
@@ -561,17 +548,17 @@ pub async fn lignes(
                                  from (select * from trouvees where genre = $1 order by rang limit 100 offset $3) x))::text",
                 ecarts(&table)
             ),
-            &[&genre, &p.get("q").map(String::as_str).unwrap_or_default(), &depart],
+            &[&genre, &p.brut("q").unwrap_or_default(), &depart],
         )
         .await?
         .get(0);
     tx.commit().await?;
-    Ok(json_brut(t, StatusCode::OK))
+    Ok(reponse::json(t))
 }
 
 /// `POST /api/collecte/version/{id}/{action}` : `appliquer` (confirmer si le fichier a anormalement baissé) ou `ecarter`.
 pub async fn decider(
-    State(etat): State<Arc<Etat>>, Path((id, action)): Path<(i64, String)>, Json(corps): Json<Value>,
+    State(etat): State<Arc<Etat>>, ctx: Contexte, Path((id, action)): Path<(i64, String)>, Json(corps): Json<Value>,
 ) -> Result<Response, Erreur> {
     let mut c = etat.pool.get().await?;
     match action.as_str() {
@@ -581,29 +568,29 @@ pub async fn decider(
                 .await?
                 .and_then(|l| l.get(0));
             if let (Some(a), false) = (alerte, corps["_confirme"] == true) {
-                return Err(Erreur(StatusCode::CONFLICT, format!("À confirmer : {a}. Appliquer quand même cette version ?")));
+                return Err(Erreur::conflit(format!("À confirmer : {a}. Appliquer quand même cette version ?")));
             }
-            appliquer_version(&mut c, id, "poste local").await?;
+            appliquer_version(&mut c, id, ctx.auteur()).await?;
         }
         "ecarter" => {
             let tx = c.transaction().await?;
             let table: String = tx
                 .query_opt("select referentiel from collecte_version where id = $1", &[&id])
                 .await?
-                .ok_or_else(|| Erreur(StatusCode::NOT_FOUND, "Version introuvable".into()))?
+                .ok_or_else(|| Erreur::introuvable("Version introuvable"))?
                 .get(0);
             verrouiller(&tx, &table).await?;
             tx.execute(
-                "update collecte_version set statut = 'ecartee', decidee_le = now(), decidee_par = 'poste local' where id = $1",
-                &[&id],
+                "update collecte_version set statut = 'ecartee', decidee_le = now(), decidee_par = $2 where id = $1",
+                &[&id, &ctx.auteur()],
             )
             .await?;
             effacer_attente(&tx, &table).await?;
             tx.commit().await?;
         }
-        _ => return Err(requete(format!("Action inconnue : {action}"))),
+        _ => return Err(Erreur::invalide(format!("Action inconnue : {action}"))),
     }
-    Ok(fait())
+    Ok(reponse::fait())
 }
 
 /// `PUT /api/collecte/source/{source}` `{"actif", "rythme_jours"}`.
@@ -617,18 +604,18 @@ pub async fn regler_source(State(etat): State<Arc<Etat>>, Path(source): Path<Str
             &[&source, &corps["actif"].as_bool(), &rythme],
         )
         .await?;
-    if n == 0 { Err(requete("Source inconnue")) } else { Ok(fait()) }
+    if n == 0 { Err(Erreur::invalide("Source inconnue")) } else { Ok(reponse::fait()) }
 }
 
 /// `PUT /api/collecte/referentiel/{table}` `{"application": "validation" | "auto"}`.
 pub async fn regler_referentiel(State(etat): State<Arc<Etat>>, Path(table): Path<String>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
     let mode = corps["application"].as_str().unwrap_or_default();
     if !["validation", "auto"].contains(&mode) {
-        return Err(requete("Application : « validation » ou « auto »"));
+        return Err(Erreur::invalide("Application : « validation » ou « auto »"));
     }
     let c = etat.pool.get().await?;
     let n = c.execute("update collecte_referentiel set application = $2 where referentiel = $1", &[&table, &mode]).await?;
-    if n == 0 { Err(requete("Référentiel inconnu")) } else { Ok(fait()) }
+    if n == 0 { Err(Erreur::invalide("Référentiel inconnu")) } else { Ok(reponse::fait()) }
 }
 
 /// `POST /api/collecte/verifier` `{"source"}` (sans source : toutes) : à vérifier au prochain passage du collecteur.
@@ -639,21 +626,21 @@ pub async fn verifier(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
         &[&corps["source"].as_str()],
     )
     .await?;
-    Ok(fait())
+    Ok(reponse::fait())
 }
 
 /// `POST /api/collecte/depot?nom=…` (le fichier en corps) : fichier déposé à la main, reconnu à son nom.
-pub async fn deposer(State(etat): State<Arc<Etat>>, Query(p): Query<HashMap<String, String>>, contenu: Bytes) -> Result<Response, Erreur> {
-    let nom = p.get("nom").map(|n| n.trim()).unwrap_or_default();
+pub async fn deposer(State(etat): State<Arc<Etat>>, p: Params, contenu: Bytes) -> Result<Response, Erreur> {
+    let nom = p.brut("nom").map(str::trim).unwrap_or_default();
     if contenu.is_empty() {
-        return Err(requete("Fichier vide"));
+        return Err(Erreur::invalide("Fichier vide"));
     }
     let mut c = etat.pool.get().await?;
     let tx = c.transaction().await?;
     let sources: Vec<String> = tx
         .query_opt("select sources from collecte_fichier where $1 ~* ('^' || motif || '$')", &[&nom])
         .await?
-        .ok_or_else(|| requete(format!("Fichier non reconnu : {nom}. Gardez le nom d'origine du téléchargement.")))?
+        .ok_or_else(|| Erreur::invalide(format!("Fichier non reconnu : {nom}. Gardez le nom d'origine du téléchargement.")))?
         .get(0);
     tx.execute(
         "insert into collecte_depot (nom, contenu) values ($1, $2)
@@ -663,7 +650,7 @@ pub async fn deposer(State(etat): State<Arc<Etat>>, Query(p): Query<HashMap<Stri
     .await?;
     tx.execute("update collecte_source set demandee_le = now() where source = any($1)", &[&sources]).await?;
     tx.commit().await?;
-    Ok(fait())
+    Ok(reponse::fait())
 }
 
 // ------------------------------------------------------------------ Côté collecteur
@@ -695,7 +682,7 @@ pub async fn travail(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) ->
         )
         .await?
         .get(0);
-    Ok(json_brut(t, StatusCode::OK))
+    Ok(reponse::json(t))
 }
 
 /// `GET /api/collecte/depot/{id}` : le fichier déposé ; `DELETE` : le collecteur l'a rangé.
@@ -704,13 +691,13 @@ pub async fn depot(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result
     let l = c
         .query_opt("select contenu from collecte_depot where id = $1", &[&id])
         .await?
-        .ok_or_else(|| Erreur(StatusCode::NOT_FOUND, "Fichier déposé introuvable".into()))?;
+        .ok_or_else(|| Erreur::introuvable("Fichier déposé introuvable"))?;
     Ok(([(header::CONTENT_TYPE, "application/octet-stream")], l.get::<_, Vec<u8>>(0)).into_response())
 }
 
 pub async fn depot_range(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
     etat.pool.get().await?.execute("delete from collecte_depot where id = $1", &[&id]).await?;
-    Ok(fait())
+    Ok(reponse::fait())
 }
 
 /// `POST /api/collecte/source/{source}/etat` `{"etape": "debut" | "fin", "erreur", "bilan"}`.
@@ -727,9 +714,9 @@ pub async fn suivre(State(etat): State<Arc<Etat>>, Path(source): Path<String>, J
             )
             .await?
         }
-        _ => return Err(requete("Étape : « debut » ou « fin »")),
+        _ => return Err(Erreur::invalide("Étape : « debut » ou « fin »")),
     };
-    Ok(fait())
+    Ok(reponse::fait())
 }
 
 /// Où en est la vérification en cours. Sans `total`, la durée est inconnue. Une étape (ou son détail) qui change repart
@@ -744,7 +731,7 @@ const AVANCER: &str = "update collecte_source s
 pub async fn avancer(State(etat): State<Arc<Etat>>, Path(source): Path<String>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
     let etape = corps["etape"].as_str().unwrap_or_default();
     if !["telechargement", "lecture", "envoi", "comparaison", "mise_en_place"].contains(&etape) {
-        return Err(requete("Étape : « telechargement », « lecture », « envoi », « comparaison » ou « mise_en_place »"));
+        return Err(Erreur::invalide("Étape : « telechargement », « lecture », « envoi », « comparaison » ou « mise_en_place »"));
     }
     etat.pool
         .get()
@@ -754,7 +741,7 @@ pub async fn avancer(State(etat): State<Arc<Etat>>, Path(source): Path<String>, 
             &[&source, &etape, &corps["detail"].as_str(), &corps["fait"].as_i64(), &corps["total"].as_i64(), &corps["lignes"].as_i64()],
         )
         .await?;
-    Ok(fait())
+    Ok(reponse::fait())
 }
 
 /// Mise en place d'un très gros référentiel : le travail en cours (sans effet si sa source n'est pas en vérification).
@@ -767,14 +754,14 @@ pub async fn noter_travail(c: &impl GenericClient, table: &str, travail: &str) -
 
 /// `GET /api/collecte/connue?referentiel=…&empreinte=…` : ce contenu est-il celui de la dernière version reçue (en
 /// attente, appliquée ou écartée) ? Il n'est alors pas renvoyé.
-pub async fn connue(State(etat): State<Arc<Etat>>, Query(p): Query<HashMap<String, String>>) -> Result<Response, Erreur> {
+pub async fn connue(State(etat): State<Arc<Etat>>, p: Params) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let oui: bool = c
         .query_one(
             "select coalesce((select empreinte = $2 from collecte_version where referentiel = $1 order by id desc limit 1), false)",
-            &[&p.get("referentiel"), &p.get("empreinte")],
+            &[&p.brut("referentiel"), &p.brut("empreinte")],
         )
         .await?
         .get(0);
-    Ok(json_brut(json!({"connue": oui}).to_string(), StatusCode::OK))
+    Ok(reponse::json(json!({"connue": oui})))
 }

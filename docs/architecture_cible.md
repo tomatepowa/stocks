@@ -19,7 +19,7 @@ Une règle vit à un seul endroit. L'écran peut l'anticiper (griser un bouton, 
 | Étape | Contenu | État |
 |---|---|---|
 | 0. Outils | Node, Vite, Vue, TypeScript, tests de navigateur, intégration à Docker et à GitHub | **fait** |
-| 1. Socle Rust | Erreurs, réponses et lecture des paramètres hors de `crud.rs` ; structures serde ; **OpenAPI** (utoipa à essayer) pour en tirer les types TypeScript et la documentation de l'API ; **contexte de requête** (qui agit, quels droits, quel périmètre) à la place du « poste local » | à faire |
+| 1. Socle Rust | Erreurs, réponses et lecture des paramètres hors de `crud.rs` ; structures serde ; **OpenAPI** (utoipa à essayer) pour en tirer les types TypeScript et la documentation de l'API ; **contexte de requête** (qui agit, quels droits, quel périmètre) à la place du « poste local » | **en cours** : erreurs, réponses, paramètres et contexte faits (`src/socle/`) ; restent les structures serde et OpenAPI |
 | 2. Opérations | Routes et opérations séparées, un droit déclaré sur chacune ; `crud::lister` découpé ; `appliquer_mouvement` découpé en étapes | à faire |
 | 3. Connexion et profils | Comptes, sessions, profils paramétrables ; connexion par **OIDC** (Keycloak ou annuaire du client, Pro Santé Connect possible) et LDAP, compte de secours local | à faire |
 | 4. Essai Vue | Un seul écran, la préparation d'un bon (`web/preparer.js`) ; on compare taille, confort et anomalies, puis on confirme ou on arrête | à faire |
@@ -31,6 +31,17 @@ l'ancien style.
 
 À chaque étape, le comportement ne change pas : les cas de `tests/` et les parcours de `front/parcours/` réussissent avant et après.
 Nettoyage et nouvelle fonction ne vont pas dans le même envoi.
+
+## Le socle Rust (`src/socle/`)
+
+- **`Erreur`** : un motif (`Motif` : invalide, introuvable, conflit…) et un message en français. `Erreur::invalide("…")` dans une opération ; le
+  code HTTP n'est choisi qu'à la réponse. Une erreur SQL devient une `Erreur` par `?`.
+- **`reponse`** : `json` (200), `cree` (201), `fait` (`{"ok": true}`).
+- **`Params`** : paramètres d'une adresse, lus partout de la même façon ; vide ou illisible compte pour absent.
+- **`Contexte`** : qui agit. Une route qui écrit au nom de quelqu'un le demande et ouvre sa transaction par `ctx.transaction(&mut c)`. L'auteur
+  est encore toujours le « poste local » ; les droits et leur périmètre s'y ajouteront à l'étape 2, la session à l'étape 3.
+- **Une seule connexion à la base par demande** : en demander une deuxième en gardant la première bloque tout le serveur dès que les
+  16 connexions sont prises en même temps (cas REC11).
 
 ## Préparer les droits
 

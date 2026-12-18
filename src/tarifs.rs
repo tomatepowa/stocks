@@ -1,32 +1,28 @@
 //! Tarifs d'un fournisseur, tous ses articles ensemble : lecture, changements relus puis appliqués d'un coup, et prix
 //! payés qui ne correspondent plus au tarif.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use axum::extract::State;
 use axum::response::Response;
 use axum::Json;
 use serde_json::{json, Value};
 
-use crate::crud::{json_brut, Erreur};
+use crate::socle::{reponse, Contexte, Erreur, Params};
 use crate::Etat;
 
 /// `GET /api/tarifs?fournisseur_id=…` : ses tarifs actifs. `ecarts=oui[&magasin_id=…]` : seulement ceux dont le dernier
 /// prix payé (dans ce lieu) diffère, tous fournisseurs confondus si aucun n'est donné. `compte=oui` : leur nombre.
 pub async fn lister(
     State(etat): State<Arc<Etat>>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Result<Response, Erreur> {
-    let entier = |k: &str| params.get(k).and_then(|v| v.parse::<i64>().ok());
-    let oui = |k: &str| params.get(k).is_some_and(|v| v == "oui");
-    let (fournisseur, magasin, ecarts) = (entier("fournisseur_id"), entier("magasin_id"), oui("ecarts"));
+    let (fournisseur, magasin, ecarts) = (params.entier("fournisseur_id"), params.entier("magasin_id"), params.oui("ecarts"));
     if fournisseur.is_none() && !ecarts {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "Choisissez le fournisseur".into()));
+        return Err(Erreur::invalide("Choisissez le fournisseur"));
     }
     let c = etat.pool.get().await?;
-    if oui("compte") {
+    if params.oui("compte") {
         let n: i64 = c
             .query_one(
                 "select count(*) from tarifs_a_verifier($1) v join article_fournisseur f on f.id = v.tarif_id
@@ -35,7 +31,7 @@ pub async fn lister(
             )
             .await?
             .get(0);
-        return Ok(json_brut(json!({ "total": n }).to_string(), StatusCode::OK));
+        return Ok(reponse::json(json!({ "total": n })));
     }
     let t: String = c
         .query_one(
@@ -64,26 +60,25 @@ pub async fn lister(
         )
         .await?
         .get(0);
-    Ok(json_brut(t, StatusCode::OK))
+    Ok(reponse::json(t))
 }
 
 /// `POST /api/tarifs` `{ lignes: […] }`, tout ou rien. Une ligne : `{ id, avant, prix, confirme }` change un tarif (`avant` :
 /// prix affiché, refusé s'il a changé entre-temps) ; `{ id, garder: true }` garde le tarif malgré le prix payé ;
 /// `{ article_id, fournisseur_id, conditionnement_id, prix }` ajoute un article au fournisseur. Prix par unité de stock.
-pub async fn appliquer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
+pub async fn appliquer(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps): Json<Value>) -> Result<Response, Erreur> {
     let lignes = corps.get("lignes").and_then(Value::as_array).cloned().unwrap_or_default();
     if lignes.is_empty() {
-        return Err(Erreur(StatusCode::BAD_REQUEST, "Aucun tarif à changer".into()));
+        return Err(Erreur::invalide("Aucun tarif à changer"));
     }
     let mut c = etat.pool.get().await?;
-    let tx = c.transaction().await?;
-    tx.execute("select set_config('stocks.utilisateur', $1, true)", &[&"poste local"]).await?;
+    let tx = ctx.transaction(&mut c).await?;
     for l in &lignes {
         let id = |k: &str| l.get(k).and_then(Value::as_i64);
         let vrai = |k: &str| l.get(k).and_then(Value::as_bool).unwrap_or(false);
         let prix = |k: &str| l.get(k).and_then(Value::as_f64).map(|n| format!("{n:.4}"));
         let refus = |nom: Option<String>, msg: String| {
-            Erreur(StatusCode::BAD_REQUEST, format!("{}{msg}. Rien n'a été enregistré.", nom.map(|n| format!("{n} : ")).unwrap_or_default()))
+            Erreur::invalide(format!("{}{msg}. Rien n'a été enregistré.", nom.map(|n| format!("{n} : ")).unwrap_or_default()))
         };
         let Some(tarif) = id("id") else {
             let prix = prix("prix").ok_or_else(|| refus(None, "Prix manquant".into()))?;
@@ -123,9 +118,9 @@ pub async fn appliquer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) 
         {
             Ok(0) => return Err(refus(nom, "le tarif a changé entre-temps, rechargez la page".into())),
             Ok(_) => {}
-            Err(e) => return Err(refus(nom, Erreur::from(e).1)),
+            Err(e) => return Err(refus(nom, Erreur::from(e).message)),
         }
     }
     tx.commit().await?;
-    Ok(json_brut(json!({ "lignes": lignes.len() }).to_string(), StatusCode::OK))
+    Ok(reponse::json(json!({ "lignes": lignes.len() })))
 }

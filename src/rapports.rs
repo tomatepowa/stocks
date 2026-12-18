@@ -1,34 +1,24 @@
 //! Rappel de lot et cessions entre établissements, déduits du stock et des mouvements.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::extract::{Path, State};
 use axum::response::Response;
 
-use crate::crud::{json_brut, Erreur};
+use crate::socle::{reponse, Erreur, Params};
 use crate::Etat;
-
-fn entier(params: &HashMap<String, String>, cle: &str) -> Option<i64> {
-    params.get(cle).and_then(|v| v.trim().parse().ok())
-}
-
-fn texte(params: &HashMap<String, String>, cle: &str) -> Option<String> {
-    params.get(cle).map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
-}
 
 /// `GET /api/rappel?lot=…[&code=GTIN|CIP|UCD][&article_id=…]` : lots concernés (tous les articles qui
 /// portent ce code ou ce GTIN de fabricant), où ils sont encore en stock, et chaque mouvement, dont
 /// les délivrances nominatives à retrouver.
 pub async fn rappel(
     State(etat): State<Arc<Etat>>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Result<Response, Erreur> {
-    let lot = texte(&params, "lot")
-        .ok_or_else(|| Erreur(StatusCode::BAD_REQUEST, "Indiquez le n° de lot rappelé".into()))?;
-    let code = texte(&params, "code");
-    let article = entier(&params, "article_id");
+    let lot = params.texte("lot")
+        .ok_or_else(|| Erreur::invalide("Indiquez le n° de lot rappelé"))?;
+    let code = params.texte("code");
+    let article = params.entier("article_id");
     let c = etat.pool.get().await?;
     let json: String = c
         .query_one(
@@ -89,7 +79,7 @@ pub async fn rappel(
         )
         .await?
         .get(0);
-    Ok(json_brut(json, StatusCode::OK))
+    Ok(reponse::json(json))
 }
 
 /// `GET /api/cessions?du=AAAA-MM-JJ&au=AAAA-MM-JJ[&etablissement_id=…]` : mouvements qui font changer
@@ -97,11 +87,11 @@ pub async fn rappel(
 /// la synthèse par couple cédant → cessionnaire (même entité juridique ou non).
 pub async fn cessions(
     State(etat): State<Arc<Etat>>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Result<Response, Erreur> {
-    let du = texte(&params, "du").ok_or_else(|| Erreur(StatusCode::BAD_REQUEST, "Indiquez la période (du, au)".into()))?;
-    let au = texte(&params, "au").ok_or_else(|| Erreur(StatusCode::BAD_REQUEST, "Indiquez la période (du, au)".into()))?;
-    let etab = entier(&params, "etablissement_id");
+    let du = params.texte("du").ok_or_else(|| Erreur::invalide("Indiquez la période (du, au)"))?;
+    let au = params.texte("au").ok_or_else(|| Erreur::invalide("Indiquez la période (du, au)"))?;
+    let etab = params.entier("etablissement_id");
     let c = etat.pool.get().await?;
     let json: String = c
         .query_one(
@@ -148,7 +138,7 @@ pub async fn cessions(
         )
         .await?
         .get(0);
-    Ok(json_brut(json, StatusCode::OK))
+    Ok(reponse::json(json))
 }
 
 /// `GET /api/vue_stock` : chaque ligne de stock avec son lieu (PUI, établissement, magasin,
@@ -184,7 +174,7 @@ pub async fn vue_stock(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur
         )
         .await?
         .get(0);
-    Ok(json_brut(json, StatusCode::OK))
+    Ok(reponse::json(json))
 }
 
 /// `GET /api/magasin/{id}/synthese?au=date&jusqua=date` : le magasin en bref, pour l'en-tête de sa fiche : ce qu'il
@@ -193,10 +183,10 @@ pub async fn vue_stock(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur
 pub async fn synthese_magasin(
     State(etat): State<Arc<Etat>>,
     Path(id): Path<i64>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Result<Response, Erreur> {
-    let au = texte(&params, "au").unwrap_or_default();
-    let jusqua = texte(&params, "jusqua").unwrap_or_default();
+    let au = params.texte("au").unwrap_or_default();
+    let jusqua = params.texte("jusqua").unwrap_or_default();
     let c = etat.pool.get().await?;
     let json: String = c
         .query_one(
@@ -226,5 +216,5 @@ pub async fn synthese_magasin(
         )
         .await?
         .get(0);
-    Ok(json_brut(json, StatusCode::OK))
+    Ok(reponse::json(json))
 }
