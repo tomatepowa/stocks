@@ -121,7 +121,7 @@ async function libelleFiltre(e, col, v) {
   const op = /^[%^!~:]/.test(col) ? col[0] : "", c = champDe(e, col.slice(op.length));
   if (!c) return null;
   // Dans un lien, « contient » cherche dans l'étiquette de la fiche liée ; « : » : des bornes, telles qu'on les tape.
-  const valeur = op === ":" ? esc(texteBornes(c, v)) : op === "%" ? esc(v) : c.genre === "ref" ? avecCodes(await etiquette(c.extra, v))
+  const valeur = op === ":" ? esc(DATES.includes(c.genre) ? libellePeriode(v, jourDePeriode(c.col), c.col) : texteBornes(c, v)) : op === "%" ? esc(v) : c.genre === "ref" ? avecCodes(await etiquette(c.extra, v))
     : c.genre === "booleen" ? (v === "true" ? "Oui" : "Non")
     : c.genre === "choix" ? (c.col === "nature" ? typeProduitHtml(v) : esc((c.extra.find(([k]) => k === v) || [v, v])[1]))
     : esc(v);

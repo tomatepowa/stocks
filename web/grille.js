@@ -292,7 +292,7 @@ function caseFiltre(e, c) {
 function accorderFiltres(g) {
   for (const x of $$(".g-filtre", g.cadre)) {
     const c = g.cols.find((k) => k.col === x.dataset.filtre), v = g.m.filtres[cleColonne(c)] ?? "";
-    if (x !== document.activeElement) { x.value = cleColonne(c)[0] === ":" ? texteBornes(c, v) : v; x.classList.remove("refus"); }
+    if (x !== document.activeElement) { x.value = cleColonne(c)[0] === ":" ? texteBornes(c, resoudrePeriode(v, jourDePeriode(c.col))) : v; x.classList.remove("refus"); }
     x.classList.toggle("pose", v !== "");
   }
 }

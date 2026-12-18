@@ -353,11 +353,6 @@ fn filtre_special(cle: &str, table: &str) -> Option<&'static str> {
         ),
         // Sous convention ou en dépôt (« depot ») : sans les produits seulement achetés.
         ("_suivi", "suivi_depot") => Some("((t.convenu is not null or t.depot > 0) and $::text <> '')"),
-        // « du..au » : péremption à partir du premier jour et avant le second, l'un ou l'autre facultatif.
-        ("_peremption", "stock") => Some(
-            "(t.quantite > 0 and t.peremption >= coalesce(nullif(split_part($::text, '..', 1), '')::date, '-infinity')
-              and t.peremption < coalesce(nullif(split_part($::text, '..', 2), '')::date, 'infinity'))",
-        ),
         // Articles suivis par un seuil dans ce lieu et dont il ne reste rien d'utilisable.
         ("_rupture", "article") => Some(
             "(t.actif and refus_statut(t.id, 'commandable') is null
@@ -391,7 +386,6 @@ fn filtre_special(cle: &str, table: &str) -> Option<&'static str> {
         ("_pui", "mouvement") => Some(
             "exists (select 1 from magasin m where m.id in (t.magasin_source_id, t.magasin_destination_id) and m.pui_id = $::text::bigint)",
         ),
-        ("_depuis", "mouvement") => Some("t.le >= $::text::date"),
         // Articles dont une référence porte ce code (CIP, UCD, GTIN, code-barres) ou ce code LPP ; ou ce laboratoire.
         ("_code", "article") => Some(
             "(t.id in (select ac.article_id from article_code ac where ac.code like $::text || '%')

@@ -4,12 +4,12 @@
 "use strict";
 
 const SECTEURS = { ex_dg: "Public / ESPIC (ex-DG)", ex_oqn: "Privé (ex-OQN)" };
-const REGLAGES_FICHCOMP = { etablissement: "", du: "", au: "", regroupement: "" };
+const REGLAGES_FICHCOMP = { etablissement: "", periode: "", regroupement: "" };
 
 /** Du 1er janvier à la fin du mois dernier : l'envoi à l'ATIH reprend l'année depuis janvier. En janvier : l'année d'avant. */
 function periodeFichcomp() {
   const [a, m] = aujourdhuiIso().split("-").map(Number), annee = m === 1 ? a - 1 : a, mois = m === 1 ? 12 : m - 1;
-  return { du: `${annee}-01-01`, au: `${annee}-${String(mois).padStart(2, "0")}-${new Date(annee, mois, 0).getDate()}` };
+  return ecrireBornes([jourUtc(annee, 1, 1), jourUtc(annee, mois + 1, 1)]);
 }
 
 async function pageFichcomp() {
@@ -17,22 +17,22 @@ async function pageFichcomp() {
   marquerMenu("fichcomp", "Contrôler");
   const etabs = (await api(`/api/e/etablissement?limit=200${l && l.pui_id ? `&pui_id=${l.pui_id}` : ""}`)).filter((e) => e.actif !== false);
   if (!etabs.some((e) => String(e.id) === r.etablissement)) r.etablissement = String(((l && etabs.find((e) => e.id === l.etablissement_id)) || etabs[0] || {}).id || "");
-  if (!r.du || !r.au) Object.assign(r, periodeFichcomp());
+  r.periode ||= periodeFichcomp();
   const regroupement = r.regroupement || parametre("fichcomp_regroupement", "administration");
   const option = (v, t, choisi) => `<option value="${esc(v)}"${String(v) === String(choisi) ? " selected" : ""}>${esc(t)}</option>`;
   $("#page").innerHTML = `<div class="tete-liste"><h1>FICHCOMP et lignes de facture</h1><span class="compte">${esc(l ? l.nom : "")}</span></div>
     <form class="ligne-champs" id="fc-form">
       <label class="filtre"><span>Établissement</span><select name="etablissement">${etabs.map((e) => option(e.id, `${e.code} – ${e.nom_usuel || e.raison_sociale}`, r.etablissement)).join("")}</select></label>
-      <label class="filtre"><span>Du</span><input type="date" name="du" value="${esc(r.du)}"></label>
-      <label class="filtre"><span>Au</span><input type="date" name="au" value="${esc(r.au)}"></label>
+      <div class="filtre"><span>Délivrances</span><div id="fc-periode"></div></div>
       <label class="filtre"><span>Une ligne par</span><select name="regroupement">${option("administration", "jour de délivrance", regroupement)}${option("sejour", "séjour (dernière date)", regroupement)}</select></label>
     </form><div id="fc-resultat"></div>`;
   const form = $("#fc-form");
   form.addEventListener("submit", (ev) => ev.preventDefault());
   form.addEventListener("change", () => {
-    for (const k of Object.keys(REGLAGES_FICHCOMP)) r[k] = form.elements[k].value;
+    for (const k of ["etablissement", "regroupement"]) r[k] = form.elements[k].value;
     dessinerFichcomp();
   });
+  periodePage($("#fc-periode"), r, dessinerFichcomp, { tout: false });
   await dessinerFichcomp();
 }
 
@@ -56,7 +56,7 @@ async function dessinerFichcomp() {
   const r = etat.fichcomp, zone = $("#fc-resultat");
   noterReglages("fichcomp", r, REGLAGES_FICHCOMP);
   let d;
-  try { d = await api(`/api/fichcomp?${new URLSearchParams({ etablissement_id: r.etablissement, du: r.du, au: r.au, regroupement: r.regroupement })}`); } catch (err) { zone.innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; return; }
+  try { d = await api(`/api/fichcomp?${new URLSearchParams({ etablissement_id: r.etablissement, ...joursPeriode(r.periode), regroupement: r.regroupement })}`); } catch (err) { zone.innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; return; }
   const fichiers = [...d.fichiers.map((f) => ({ ...f, titre: `FICHCOMP ${f.libelle}`, detail: `type ${f.type} · ${f.longueur} caractères`, mime: "text/plain" })),
     ...(d.facture ? [{ ...d.facture, titre: "Lignes pour la facture du séjour", detail: "CSV, données du RSF H", nature: "Pas de FICHCOMP dans ce cas : à reprendre par le logiciel de facturation", activite: "", mime: "text/csv", marque: "﻿" }] : []),
     ...(d.facture_dmi ? [{ ...d.facture_dmi, titre: "DMI pour la facture du séjour", detail: "CSV, données du RSF P", nature: "Pas de FICHCOMP dans ce cas : à reprendre par le logiciel de facturation", activite: "", mime: "text/csv", marque: "\ufeff" }] : [])];
@@ -85,7 +85,7 @@ async function dessinerFichcomp() {
     if (!(await demander(`Envoyer ${pluriel(e.lignes, "ligne")} au logiciel de facturation ?\nChaque délivrance n'y part qu'une fois ; un retour ou une indication corrigée y part ensuite en crédit.`, "Envoyer"))) return;
     envoyer.disabled = true;
     try {
-      const f = await api("/api/facturation/envoyer", { method: "POST", body: JSON.stringify({ etablissement_id: Number(r.etablissement), du: r.du, au: r.au }) });
+      const f = await api("/api/facturation/envoyer", { method: "POST", body: JSON.stringify({ etablissement_id: Number(r.etablissement), ...joursPeriode(r.periode) }) });
       await dessinerFichcomp();
       $("#fc-envoi-message").innerHTML = `<p class="message ${f.en_attente ? "attention" : "ok"}">${pluriel(f.messages, "message")}, un par séjour${f.en_attente ? ` ; pas encore accepté${f.en_attente > 1 ? "s" : ""} : ${f.en_attente}, voir <a href="#echanges">Échanges</a>` : ` : accepté${f.messages > 1 ? "s" : ""}`}.</p>`;
     } catch (err) { $("#fc-envoi-message").innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; envoyer.disabled = false; }

@@ -37,5 +37,5 @@ def verifier(S, R):
     # Liste des lots qui périment bientôt (filtre de la vue « à surveiller ») : seulement le lot proche.
     j = datetime.date.today()
     fin = (j + datetime.timedelta(days=92)).isoformat()
-    proches = [s["lot"] for s in lister("stock", article_id=R["article"], _peremption=f"{j}..{fin}")]
+    proches = [s["lot"] for s in lister("stock", article_id=R["article"], **{":peremption": f">={j} <{fin}"})]
     assert proches == [f"{CODE}-PROCHE"], proches

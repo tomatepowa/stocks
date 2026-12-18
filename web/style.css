@@ -1992,3 +1992,47 @@ dialog.cp-fenetre.large { width: min(1180px, calc(100% - 32px)); max-width: none
 .cp-domaines .cp-droits { break-inside: avoid; margin-bottom: 10px; }
 .cp-secret { margin: 0; padding: 14px; border-radius: var(--rayon); background: var(--accent-fond); font: 600 18px/1.4 var(--mono); text-align: center; overflow-wrap: anywhere; user-select: all; }
 .cp-historique .tableau { margin-top: 8px; }
+
+/* ------------------------------------------------------------------ Période : « ‹ Décembre 2026 › » (periode.js) */
+
+.periode { position: relative; display: inline-flex; max-width: 100%; }
+.periode > button { height: 30px; border-radius: 0; background: #fff; font-size: 13px; }
+.periode > .pr-fleche { width: 28px; padding: 0; justify-content: center; font-size: 16px; color: var(--accent); }
+.periode > .pr-fleche:first-child { border-radius: var(--rayon-petit) 0 0 var(--rayon-petit); }
+.periode > .pr-fleche:nth-child(3) { border-radius: 0 var(--rayon-petit) var(--rayon-petit) 0; }
+.periode > .pr-fleche:disabled { color: var(--fg-pale); opacity: .55; }
+.periode > .pr-nom { min-width: 150px; margin: 0 -1px; padding: 0 10px; justify-content: center; gap: 4px; white-space: nowrap; font-weight: 500; }
+.periode > .pr-nom span { color: var(--fg-doux); font-weight: 400; }
+.periode.pose > .pr-nom { background: var(--accent-fond); color: var(--accent-fonce); font-weight: 600; }
+.periode > button:hover:not(:disabled), .periode > button:focus-visible { position: relative; z-index: 1; }
+.barre-filtres .periode { margin-right: 5px; }
+.barre-filtres .periode > button { height: 26px; font-size: 12px; }
+.pr-boite { position: absolute; z-index: 25; top: calc(100% + 4px); left: 0; width: max-content; padding: 10px 12px; color: var(--fg); font-size: 13px;
+  background: #fff; border: 1px solid var(--trait-fort); border-radius: var(--rayon); box-shadow: var(--ombre); }
+.pr-dates { margin-bottom: 8px; }
+.pr-corps { display: grid; grid-template-columns: 128px 168px 238px; gap: 12px; }
+.pr-groupe { margin-bottom: 8px; }
+.pr-groupe h4 { margin: 0 0 2px; padding: 0 8px; font-size: 12px; font-weight: 600; color: var(--fg-doux); }
+.pr-groupe button { display: block; width: 100%; height: 26px; min-height: 0; padding: 0 8px; border: 0; background: transparent; text-align: left; font-size: 13px; font-weight: 400; border-radius: var(--rayon-petit); }
+.pr-groupe button:hover { background: var(--accent-fond); }
+.pr-groupe button.pose { background: var(--accent); color: #fff; }
+.pr-calendrier { padding-left: 12px; border-left: 1px solid var(--trait); }
+.pr-calendrier input { width: 100%; height: 28px; min-height: 0; margin-top: 6px; padding: 0 8px; font-size: 12px; }
+.pr-calendrier input.refus { border-color: var(--alerte); background: var(--alerte-fond); }
+.pr-mois { display: flex; align-items: center; margin-bottom: 2px; }
+.pr-mois button { width: 24px; height: 24px; min-height: 0; padding: 0; justify-content: center; border: 0; background: transparent; color: var(--accent); }
+.pr-mois button:disabled { color: var(--fg-pale); opacity: .5; }
+.pr-mois .pr-titre { flex: 1; width: auto; font-size: 13px; font-weight: 600; color: var(--fg); }
+.pr-mois button:hover:not(:disabled) { background: var(--accent-fond); }
+.pr-jours { display: grid; grid-template-columns: repeat(7, 1fr); }
+.pr-jours i { font-style: normal; font-size: 11px; text-align: center; color: var(--fg-doux); }
+.pr-jours button { height: 24px; min-height: 0; padding: 0; justify-content: center; border: 1px solid transparent; border-radius: 4px; background: transparent; font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.pr-jours button.autre { color: var(--fg-pale); }
+.pr-jours button.pris { background: var(--accent-fond); color: var(--accent-fonce); font-weight: 600; }
+.pr-jours button.jour { border-color: var(--accent); }
+.pr-jours button.ancre { background: var(--accent); color: #fff; }
+.pr-jours button:hover:not(:disabled) { border-color: var(--trait-fort); }
+.pr-jours button:disabled { opacity: .4; }
+.pr-pied { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 11px; line-height: 1.25; color: var(--fg-doux); }
+.pr-pied button { flex: none; }
+.journal-periode { margin: 4px 0 8px; }

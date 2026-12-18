@@ -282,6 +282,7 @@ Chaque cas porte son code dans tout ce qu'il crée.
 
 - ✅ LST01 Grille des listes : tri et filtre de chaque colonne, y compris celles des fiches liées ; contient, valeur, bornes (« 2030 », « >10 », « 10..20 »), vide ; filtre illisible refusé.
 - ✅ LST02 Recherche sans accents, partout (listes, cases des colonnes, valeurs proposées, achats, séjours, référentiels, recherches à l'écran) : « parace » = « paracé » = « PARACÉ » ; « coeur » trouve « cœur ».
+- ✅ LST03 Filtre de période commun « ‹ Décembre 2026 › » : raccourcis du calendrier et glissants, flèches sans trou ni recouvrement, libellé ; même filtre que la case de la colonne.
 
 ## Comptes et profils : CPT
 

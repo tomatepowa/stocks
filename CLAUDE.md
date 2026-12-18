@@ -106,6 +106,7 @@ référentiels officiels dans [README.md](README.md).
 | `web/bons.js` | Fiches des réceptions et des bons numérotés, détail de leurs lignes |
 | `web/adresses.js` | Adresses lisibles, pages outils, liens internes |
 | `web/filtres.js` | Recherche des listes : mots cumulés, raccourcis `clé:valeur` (`labo:`, `nature:`, `-clé:` pour exclure), filtres d'un clic, pastilles (un clic inverse « est » / « sauf »), menu « Ajouter un filtre » des listes (critères tirés du schéma, `criteresFiltre`) |
+| `web/periode.js` | Filtre de période commun « ‹ Décembre 2026 › » (`activerPeriode`, `periodePage`) : codes relatifs (« mois », « 7j ») ou bornes ; dates de chaque liste dans `DATES_LISTES` (« > » : à venir). Jamais deux champs « du, au » pour filtrer |
 | `web/tunnel.js` | Tunnels : pendant une saisie, une fiche (ou une page) s'ouvre par-dessus dans un cadre qui charge le logiciel entier ; création depuis une liste de choix (`activerCombo(…, { creer: true })`), fiche choisie d'office ; libellés repris par la page du dessous (`rafraichirFiche`) |
 | `web/etapes.js` | Parcours du produit : lieu de travail, menu par étapes, accueil « À faire », filtres par adresse |
 | `web/parametres.js`, `codes.js`, `plan.js`, `vuestock.js`, `reception.js` | Paramètres généraux, codes et scan GS1, plan de la structure, vue du stock, réception |

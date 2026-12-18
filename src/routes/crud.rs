@@ -47,8 +47,8 @@ pub async fn valeurs(ctx: Contexte, Path((nom, col)): Path<(String, String)>, pa
 /// `_utilisable_par` (articles) : articles des référentiels qu'utilise l'établissement.
 /// `_reception` (magasins) : magasins pouvant recevoir cet article d'un fournisseur.
 /// `_en_stock` (articles) : articles en stock dans ce magasin.
-/// `_lieu` : lignes d'une pharmacie ou d'un économat (magasins commandés ensemble) ; `_attendue`, `_peremption`,
-/// `_rupture`, `_a_remplir`, `_depuis` : travail en attente (accueil).
+/// `_lieu` : lignes d'une pharmacie ou d'un économat (magasins commandés ensemble) ; `_attendue`,
+/// `_rupture`, `_a_remplir` : travail en attente (accueil).
 /// `%col`, `^col`, `!col`, `:col` : contient (chaque mot ; sur un lien, dans son étiquette), commence par, sauf, bornes
 /// (`>=2026-12-01 <2027-01-01`, `>10`), `vide` ou `rempli`. Une colonne peut être celle d'une fiche liée : `article_id.designation`.
 /// `_cols=a,b.c` : colonnes affichées en plus (fiches liées, étiquettes des liens hors des colonnes d'origine).

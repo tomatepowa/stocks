@@ -499,7 +499,7 @@ const OUTILS = {
   receptionner: ["Réceptionner un colis", "⤓", "Plusieurs produits d'un même bon de livraison, en une fois."],
   vue_stock: ["Vue du stock", "⊞", "Stock par établissement, magasin et lot, valorisé, péremptions."],
   plan: ["Plan de la structure", "⌗", "Établissements, PUI, magasins et circuits, d'un coup d'œil."],
-  registre: ["Registre des stupéfiants", "§", "Entrées, sorties et soldes par mois, imprimable."],
+  registre: ["Registre des stupéfiants", "§", "Entrées, sorties et soldes d'une période, imprimable."],
   rappel: ["Rappel de lot", "⚑", "Où est le lot, à qui il a été délivré."],
   en_sus: ["Produits en sus délivrés", "€+", "Séjour, UCD et indication de chaque délivrance en sus ; ce qui manque avant la facturation."],
   fichcomp: ["FICHCOMP et lignes de facture", "⇩", "Médicaments et DMI en sus, accès dérogatoires, coûteux de la HAD : les fichiers à transmettre, selon le secteur et l'activité."],
@@ -526,7 +526,7 @@ const OUTILS = {
   pose_pret: ["Poser un DMI prêté", "⊕", "Une pièce d'un prêt en attente, ou une pièce jamais reçue : le séjour se saisit à la pose.", "#receptionner?regime=pose"],
   rendre_pret: ["Rendre un prêt", "↩", "Rendre au fournisseur ce qui n'a pas été posé.", "#preparer?type=retour_fournisseur&regime=pret"],
   hybrides: ["Stocks hybrides", "◐", "Produits à la fois achetés et en dépôt au même endroit, avec la date du dernier achat.", "#suivi_depot?hybride=true&_voir=magasin_id,article_id,article_id.designation,reference_id,achat,depot,convenu,ecart,ordre_sortie,fournisseur_id,dernier_achat"],
-  poses: ["Poses à régulariser", "⊕", "DMI en dépôt ou prêtés, posés ce mois-ci : achetés au tarif du fournisseur, à lui commander.", "#mouvement?type=sortie&!regime=propre&_depuis=mois&_voir=le,numero,article_id,article_id.designation,lot,numero_serie,quantite,uf_id,sejour,regime,deposant_id,valeur_unitaire"],
+  poses: ["Poses à régulariser", "⊕", "DMI en dépôt ou prêtés, posés ce mois-ci : achetés au tarif du fournisseur, à lui commander.", "#mouvement?type=sortie&!regime=propre&:le=mois&_voir=le,numero,article_id,article_id.designation,lot,numero_serie,quantite,uf_id,sejour,regime,deposant_id,valeur_unitaire"],
 };
 /** Un outil prend la couleur de ce qu'il ouvre ou prépare (fichier d'IDENTITE) : un bon, une commande, un article… */
 const TEINTES_OUTILS = {
@@ -780,7 +780,8 @@ const memo = (e) => (etat.memo[e.nom] ??= { filtres: filtresAdresse(e.nom), q: "
 async function dessinerBarreFiltres() {
   const e = etat.courant, m = memo(e), rapides = filtresRapides(e, true);
   $("#rapides-liste").innerHTML = filtresRapidesHtml(e, m, true);
-  const puces = await pucesFiltresHtml(e, m, (col, v) => rapides.some((f) => f.col === col && f.val === v));
+  const date = dateListe(e, m);  // dite par le bouton de période
+  const puces = await pucesFiltresHtml(e, m, (col, v) => (date && col === `:${date.col}`) || rapides.some((f) => f.col === col && f.val === v));
   if (etat.courant === e && $("#puces-filtres")) $("#puces-filtres").innerHTML = puces;
 }
 
@@ -819,6 +820,7 @@ async function pageListe() {
     </div>
     ${ongletsCircuit(e, m)}
     <div class="barre-filtres">
+      ${datesListe(e).length ? `<div id="periode-liste"></div>` : ""}
       <span class="suite" id="rapides-liste"></span><span class="suite" id="puces-filtres"></span>
       ${criteresFiltre(e, m).length ? `<button type="button" class="ajouter-filtre" id="ajouter-filtre" aria-expanded="false">＋ Ajouter un filtre</button>` : ""}
       <span class="espace"></span><span class="ancre-colonnes">${boutonColonnes()}</span>
@@ -835,12 +837,13 @@ async function pageListe() {
     });
   }
 
-  let grille = null;
+  let grille = null, periode = null;
   const recharger = () => grille && grille.recharger();
   const surFiltres = () => {
     marquerMenu(e.nom, m.etape);
     marquerCircuit(circuitDe(e.nom, m.filtres));
     dessinerBarreFiltres();
+    if (periode) periode.accorder();
     for (const b of onglets) b.classList.toggle("actif", (m.filtres[colOnglets(e)] || "") === b.dataset.circuit);
     recharger();
   };
@@ -855,8 +858,20 @@ async function pageListe() {
   });
   $("#puces-filtres").addEventListener("click", (ev) => {
     const col = clicPuce(e, m, ev);
+    if (col && periode) periode.accorder();
     // Un filtre de travail en attente (« _… ») change aussi l'action proposée en tête : page redessinée.
     if (col) { if (col[0] === "_") pageListe(); else surFiltres(); }
+  });
+  if ($("#periode-liste")) periode = activerPeriode($("#periode-liste"), {
+    dates: datesListe(e), vide: true,
+    lire: () => { const d = dateListe(e, m); return { valeur: m.filtres[`:${d.col}`], col: d.col, avenir: d.avenir }; },
+    choisir: (v, col) => {
+      for (const d of datesListe(e)) delete m.filtres[`:${d.col}`];
+      m.date = col;
+      if (v) m.filtres[`:${col}`] = v;
+      // « Périmés » propose de les retirer : l'action en tête change avec la période.
+      if (String(actionListe(e.nom, m.filtres)) !== String(action)) pageListe(); else surFiltres();
+    },
   });
   if ($("#nouveau")) $("#nouveau").addEventListener("click", () => {
     const f = Object.fromEntries(Object.entries(m.filtres).filter(([k]) => /^\w+$/.test(k) && k[0] !== "_"));
@@ -2407,13 +2422,11 @@ async function pageAdminPui() {
 // ------------------------------------------------------------------ Registre des stupéfiants
 
 /** Registre déduit des mouvements : périmètre (PUI, établissement ou magasin), période, article facultatif. */
-const REGLAGES_REGISTRE = { pui: "", etab: "", magasin: "", mois: "", article: "" };
+const REGLAGES_REGISTRE = { pui: "", etab: "", magasin: "", periode: "mois", article: "" };
 async function pageRegistre() {
-  const r = lireReglages("registre", (etat.registre ??= {}), REGLAGES_REGISTRE);
+  const r = lireReglages("registre", (etat.registre ??= { ...REGLAGES_REGISTRE }), REGLAGES_REGISTRE);
   const [puis, etabs] = await Promise.all([api("/api/e/pui"), api("/api/e/etablissement?actif=true")]);
   if (!r.pui && !r.magasin && !r.etab && puis.length) r.pui = String((etat.lieu && etat.lieu.pui_id) || puis[0].id);
-  const auj = new Date();
-  r.mois ||= `${auj.getFullYear()}-${String(auj.getMonth() + 1).padStart(2, "0")}`;
   $("#page").innerHTML = `
     <div class="tete-liste sans-impression"><h1>Registre des stupéfiants</h1></div>
     <div class="ligne-champs sans-impression">
@@ -2422,7 +2435,7 @@ async function pageRegistre() {
       <label class="filtre"><span>ou un établissement (son stock)</span><select id="reg-etab"><option value="">—</option>
         ${etabs.map((e) => `<option value="${e.id}" ${r.etab === String(e.id) ? "selected" : ""}>${esc(e._etiquette)}</option>`).join("")}</select></label>
       <div class="filtre"><span>ou un magasin précis</span>${await comboHtml("reg-magasin", "magasin", r.magasin, { placeholder: "Armoire, dépôt…" })}</div>
-      <label class="filtre"><span>Mois</span><input type="month" id="reg-mois" value="${r.mois}"></label>
+      <div class="filtre"><span>Période</span><div id="reg-periode"></div></div>
       <div class="filtre"><span>Article (facultatif)</span>${await comboHtml("reg-article", "article", r.article, { placeholder: "Tous les stupéfiants" })}</div>
       <span class="espace"></span>
       <button type="button" id="reg-csv">Exporter (CSV)</button>
@@ -2441,20 +2454,20 @@ async function pageRegistre() {
     if (r.etab) { r.magasin = r.pui = ""; $("#reg-pui").value = ""; remplirCombo("reg-magasin", "", "", $("#page")); }
     dessinerRegistre();
   });
-  $("#reg-mois").addEventListener("change", (ev) => { r.mois = ev.target.value; dessinerRegistre(); });
+  periodePage($("#reg-periode"), r, dessinerRegistre);
   $("#reg-imprimer").addEventListener("click", () => window.print());
   $("#reg-csv").addEventListener("click", exporterRegistre);
   await dessinerRegistre();
 }
 
-function periodeRegistre() {
-  const [a, m] = etat.registre.mois.split("-").map(Number);
-  const fin = new Date(a, m, 0).getDate();
-  return { du: `${a}-${String(m).padStart(2, "0")}-01`, au: `${a}-${String(m).padStart(2, "0")}-${fin}` };
+/** Du premier au dernier jour, toujours dits : « Toutes les dates » part d'avant le premier mouvement et s'arrête aujourd'hui. */
+function bornesRapport(v) {
+  const { du, au } = joursPeriode(v);
+  return { du: du || "2000-01-01", au: au || aujourdhuiIso() };
 }
 
 async function chargerRegistre() {
-  const r = etat.registre, { du, au } = periodeRegistre();
+  const r = etat.registre, { du, au } = bornesRapport(r.periode);
   const p = new URLSearchParams({ du, au });
   if (r.magasin) p.set("magasin_id", r.magasin); else if (r.etab) p.set("etablissement_id", r.etab); else if (r.pui) p.set("pui_id", r.pui); else return null;
   if (r.article) p.set("article_id", r.article);
@@ -2478,7 +2491,7 @@ async function dessinerRegistre() {
   let html = `<div class="entete-registre">
       <div><strong>${entete || "Établissement non renseigné"}</strong></div>
       <div>Registre des stupéfiants · ${avecCodes(e.perimetre || "")}${e.pharmacien_gerant ? ` · pharmacien gérant : ${esc(e.pharmacien_gerant)}` : ""}</div>
-      <div>Période du ${date(d.du)} au ${date(d.au)} · édité le ${new Date().toLocaleString("fr-FR")}</div></div>`;
+      <div>${joursPeriode(etat.registre.periode).du ? `Période du ${date(d.du)} au ${date(d.au)}` : `Tous les mouvements jusqu'au ${date(d.au)}`} · édité le ${new Date().toLocaleString("fr-FR")}</div></div>`;
   if (!d.articles.length) {
     zone.innerHTML = html + `<p class="vide">Aucun mouvement de stupéfiant dans ce périmètre.</p>`;
     return;
@@ -2533,7 +2546,7 @@ async function exporterRegistre() {
   }
   const lien = document.createElement("a");
   lien.href = URL.createObjectURL(new Blob(["\uFEFF" + lignes.join("\r\n")], { type: "text/csv;charset=utf-8" }));
-  lien.download = `registre-stupefiants-${etat.registre.mois}.csv`;
+  lien.download = `registre-stupefiants-${nomPeriode(etat.registre.periode)}.csv`;
   lien.click();
   URL.revokeObjectURL(lien.href);
 }
@@ -2605,24 +2618,22 @@ async function dessinerRappel() {
 // ------------------------------------------------------------------ Cessions entre établissements
 
 /** Cessions : marchandise passée d'un établissement propriétaire à un autre, valorisée au PUMP du cédant. */
-const REGLAGES_CESSIONS = { mois: "", etab: "" };
+const REGLAGES_CESSIONS = { periode: "mois", etab: "" };
 async function pageCessions() {
-  const r = lireReglages("cessions", (etat.cessions ??= {}), REGLAGES_CESSIONS);
-  const auj = new Date();
-  r.mois ||= `${auj.getFullYear()}-${String(auj.getMonth() + 1).padStart(2, "0")}`;
+  const r = lireReglages("cessions", (etat.cessions ??= { ...REGLAGES_CESSIONS }), REGLAGES_CESSIONS);
   const etabs = await api("/api/e/etablissement?actif=true");
   $("#page").innerHTML = `
     <div class="tete-liste sans-impression"><h1>Cessions entre établissements</h1>
       <span class="compte">Transferts et délivrances qui changent d'établissement propriétaire, à facturer</span></div>
     <div class="ligne-champs sans-impression">
-      <label class="filtre"><span>Mois</span><input type="month" id="ces-mois" value="${r.mois}"></label>
+      <div class="filtre"><span>Période</span><div id="ces-periode"></div></div>
       <label class="filtre"><span>Établissement (cédant ou cessionnaire)</span><select id="ces-etab"><option value="">Tous</option>
         ${etabs.map((e) => `<option value="${e.id}" ${r.etab === String(e.id) ? "selected" : ""}>${esc(e._etiquette)}</option>`).join("")}</select></label>
       <span class="espace"></span><button type="button" id="ces-csv">Exporter (CSV)</button>
       <button type="button" class="principal" id="ces-imprimer">Imprimer ou PDF</button>
     </div>
     <div id="cessions"></div>`;
-  $("#ces-mois").addEventListener("change", (ev) => { r.mois = ev.target.value; dessinerCessions(); });
+  periodePage($("#ces-periode"), r, dessinerCessions);
   $("#ces-etab").addEventListener("change", (ev) => { r.etab = ev.target.value; dessinerCessions(); });
   $("#ces-imprimer").addEventListener("click", () => window.print());
   $("#ces-csv").addEventListener("click", exporterCessions);
@@ -2630,9 +2641,7 @@ async function pageCessions() {
 }
 
 async function chargerCessions() {
-  const r = etat.cessions, [a, m] = r.mois.split("-").map(Number);
-  const mm = String(m).padStart(2, "0");
-  const p = new URLSearchParams({ du: `${a}-${mm}-01`, au: `${a}-${mm}-${new Date(a, m, 0).getDate()}` });
+  const r = etat.cessions, p = new URLSearchParams(bornesRapport(r.periode));
   if (r.etab) p.set("etablissement_id", r.etab);
   return api(`/api/cessions?${p}`);
 }
@@ -2642,7 +2651,7 @@ async function dessinerCessions() {
   noterReglages("cessions", etat.cessions, REGLAGES_CESSIONS);
   let d;
   try { d = await chargerCessions(); } catch (err) { zone.innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; return; }
-  if (!d.lignes.length) { zone.innerHTML = `<p class="vide">Aucune cession ce mois-ci.</p>`; return; }
+  if (!d.lignes.length) { zone.innerHTML = `<p class="vide">Aucune cession sur cette période.</p>`; return; }
   const eur = (v) => `${nf.format(Number(v || 0))} €`;
   const type = (v) => (etat.entites.mouvement.champs.find((c) => c.col === "type").extra.find(([k]) => k === v) || [v, v])[1];
   zone.innerHTML = `
@@ -2673,7 +2682,7 @@ async function exporterCessions() {
   }
   const lien = document.createElement("a");
   lien.href = URL.createObjectURL(new Blob(["\uFEFF" + lignes.join("\r\n")], { type: "text/csv;charset=utf-8" }));
-  lien.download = `cessions-${etat.cessions.mois}.csv`;
+  lien.download = `cessions-${nomPeriode(etat.cessions.periode)}.csv`;
   lien.click();
   URL.revokeObjectURL(lien.href);
 }
@@ -2751,8 +2760,8 @@ async function syntheseMagasinHtml(m) {
     <div class="mg-tuiles">
       ${tuile(nf.format(s.articles), `${pl(s.articles, "article")} en stock`, s.articles ? stock : "")}
       ${tuile(euros(s.valeur), "valeur au PUMP")}
-      ${tuile(nf.format(s.perimes), `${pl(s.perimes, "lot périmé", "lots périmés")}`, s.perimes ? `${stock}&_peremption=perime` : "", s.perimes ? "alerte" : "")}
-      ${tuile(nf.format(s.a_perimer), `${pl(s.a_perimer, "lot")} à périmer (${moisAlerte()} mois)`, s.a_perimer ? `${stock}&_peremption=proche` : "", s.a_perimer ? "attention" : "")}
+      ${tuile(nf.format(s.perimes), `${pl(s.perimes, "lot périmé", "lots périmés")}`, s.perimes ? `${stock}&:peremption=depasse` : "", s.perimes ? "alerte" : "")}
+      ${tuile(nf.format(s.a_perimer), `${pl(s.a_perimer, "lot")} à périmer (${moisAlerte()} mois)`, s.a_perimer ? `${stock}&:peremption=proche` : "", s.a_perimer ? "attention" : "")}
       ${tuile(s.seuils ? nf.format(s.sous_mini) : "—", s.seuils ? `sous le stock mini (sur ${nf.format(s.seuils)} ${pl(s.seuils, "seuil")})` : "aucun seuil de stock",
         s.seuils ? `#article_magasin?magasin_id=${m.id}&_lieu=` : "", s.sous_mini ? "attention" : "")}
       ${tuile(s.dernier ? new Date(s.dernier).toLocaleDateString("fr-FR") : "—", "dernier mouvement")}
@@ -2874,6 +2883,19 @@ async function historique(vue) {
   if (!peut("JournalLire")) { vue.innerHTML = `<p class="vide">Votre profil ne permet pas de consulter l'historique des fiches.</p>`; return; }
   const lignes = await api(`/api/journal/${e.nom}/${etat.fiche.id}`);
   const libelles = Object.fromEntries(e.champs.map((c) => [c.col, c.libelle]));
+  if (!lignes.length) { vue.innerHTML = `<p class="vide">Aucun historique.</p>`; return; }
+  vue.innerHTML = `<div class="journal-periode"></div><div class="journal-lignes"></div>`;
+  const r = { periode: "" }, zone = $(".journal-lignes", vue);
+  const dessiner = () => {
+    const { du, au } = joursPeriode(r.periode), vues = lignes.filter((j) => (!du || j.le.slice(0, 10) >= du) && (!au || j.le.slice(0, 10) <= au));
+    zone.innerHTML = vues.length ? journalHtml(vues, libelles) : `<p class="vide">Aucune modification sur cette période.</p>`;
+  };
+  periodePage($(".journal-periode", vue), r, dessiner);
+  dessiner();
+}
+
+/** Lignes du journal d'audit : quand, qui, et ce qui a changé. */
+function journalHtml(lignes, libelles) {
   let html = `<ul class="journal">`;
   for (const j of lignes) {
     const quand = new Date(j.le).toLocaleString("fr-FR");
@@ -2884,7 +2906,7 @@ async function historique(vue) {
     }
     html += `<li><span class="quand">${esc(quand)} · ${esc(j.utilisateur)}</span>${esc(j.operation)}${detail ? " : " + esc(detail) : ""}</li>`;
   }
-  vue.innerHTML = lignes.length ? html + `</ul>` : `<p class="vide">Aucun historique.</p>`;
+  return html + `</ul>`;
 }
 
 /** Fiche établissement : crée en une fois les articles-sites manquants (par nature, par famille),

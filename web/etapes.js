@@ -121,12 +121,10 @@ const FILTRES_SPECIAUX = {
   _lieu: (v) => `Lieu : ${(lieuDuMagasin(v) || {}).nom || v}`,
   _attendue: (v) => (v === "retard" ? "Livraison en retard" : "À livrer"),
   _a_envoyer: () => "Bon à envoyer",
-  _peremption: (v) => (v === "perime" ? "Périmés" : `Périment dans les ${moisAlerte()} mois`),
   _rupture: (v) => `En rupture : ${(lieuDuMagasin(v) || {}).nom || v}`,
   _a_remplir: (v) => `À réapprovisionner par : ${(lieuDuMagasin(v) || {}).nom || v}`,
   _pret: (v) => (v === "depasse" ? "Prêts dont l'intervention est passée" : "Prêts en attente de pose"),
   _suivi: () => "Sous convention ou en dépôt",
-  _depuis: () => "Ce mois-ci",
   _natures: (v) => `Métier : ${v.split(",").map((c) => (etat.natures.find((n) => n.code === c) || {}).libelle || c).join(", ")}`,
 };
 
@@ -141,11 +139,10 @@ function filtresAdresse(nom, requete = "") {
   return f;
 }
 
-/** Filtres envoyés au serveur : les périodes relatives deviennent des dates (« Péremptions au » compris). */
+/** Filtres envoyés au serveur : les périodes relatives (« mois », « 7j »…) deviennent des dates (« Périmé au » compris). */
 function parametresListe(filtres) {
   const p = { ...filtres };
-  if (p._peremption) p._peremption = p._peremption === "perime" ? `..${dateReference()}` : `${dateReference()}..${limitePeremption()}`;
-  if (p._depuis) p._depuis = `${aujourdhuiIso().slice(0, 8)}01`;
+  for (const k of Object.keys(p)) if (k[0] === ":") p[k] = resoudrePeriode(p[k], jourDePeriode(k));
   return new URLSearchParams(p);
 }
 
@@ -173,7 +170,7 @@ function actionListe(nom, f) {
   if (f._pret) return ["Poser un DMI prêté", "#receptionner?regime=pose"];
   if (nom === "stock" && f.regime === "depot") return ["Recevoir un dépôt", "#receptionner?regime=depot"];
   if (nom === "suivi_depot") return ["Recevoir un dépôt", "#receptionner?regime=depot"];
-  if (nom === "stock" && f._peremption === "perime") return ["Retirer les périmés", "#preparer?type=destruction&perimes=oui"];
+  if (nom === "stock" && f[":peremption"] === "depasse") return ["Retirer les périmés", "#preparer?type=destruction&perimes=oui"];
   if (nom === "article_magasin" && f._a_remplir) return ["Remplir les armoires", "#preparer?type=transfert"];
   if (nom === "dotation") return ["Renouveler une dotation", "#preparer?type=sortie"];
   if (nom === "article" && f._rupture) return ["Réapprovisionnement", "#achats"];
@@ -279,12 +276,12 @@ function travailDuLieu(l) {
   const metier = etat.metier ? etat.metier.menu : "complet";
   if (metier === "comptabilite") return {
     Stocker: {
-      compteurs: [["lot périmé (à déprécier)", "lots périmés (à déprécier)", "#stock?etape=Stocker&_peremption=perime", true],
-        ["lot bientôt périmé", "lots bientôt périmés", "#stock?etape=Stocker&_peremption=proche"]],
+      compteurs: [["lot périmé (à déprécier)", "lots périmés (à déprécier)", "#stock?etape=Stocker&:peremption=depasse", true],
+        ["lot bientôt périmé", "lots bientôt périmés", "#stock?etape=Stocker&:peremption=proche"]],
       actions: [["Vue du stock", "#vue_stock"], ["Valorisation", "#valorisation"]],
     },
     "Contrôler": {
-      compteurs: [["cession ce mois-ci", "cessions ce mois-ci", "#mouvement?etape=Contrôler&cession=true&_depuis=mois"],
+      compteurs: [["cession ce mois-ci", "cessions ce mois-ci", "#mouvement?etape=Contrôler&cession=true&:le=mois"],
         ["commande reçue en partie", "commandes reçues en partie", "#commande?etape=Contrôler&statut=partielle"]],
       actions: [["Cessions à facturer", "#cessions"]],
     },
@@ -318,8 +315,8 @@ function travailComplet(l) {
     } } : {}),
     Stocker: {
       compteurs: [["article en rupture", "articles en rupture", `#article?etape=Stocker&_rupture=lieu`, true],
-        ["lot périmé à retirer", "lots périmés à retirer", "#stock?etape=Stocker&_peremption=perime", true],
-        ["lot bientôt périmé", "lots bientôt périmés", "#stock?etape=Stocker&_peremption=proche"]],
+        ["lot périmé à retirer", "lots périmés à retirer", "#stock?etape=Stocker&:peremption=depasse", true],
+        ["lot bientôt périmé", "lots bientôt périmés", "#stock?etape=Stocker&:peremption=proche"]],
       actions: [["Voir le stock", "#vue_stock"]],
     },
     Distribuer: {
@@ -328,10 +325,10 @@ function travailComplet(l) {
       actions: [["Sortie vers un service", OUTILS.sortie[3]], ["Retour d'un service", OUTILS.retour_service[3]]],
     },
     "Contrôler": {
-      compteurs: [...(pui ? [["écart hors règle ce mois-ci", "écarts hors règle ce mois-ci", "#mouvement?etape=Contrôler&hors_regle=true&_depuis=mois", true],
+      compteurs: [...(pui ? [["écart hors règle ce mois-ci", "écarts hors règle ce mois-ci", "#mouvement?etape=Contrôler&hors_regle=true&:le=mois", true],
           ["délivrance en sus à compléter", "délivrances en sus à compléter", "#en_sus?manquantes=oui", true],
           ["mise à jour officielle à valider", "mises à jour officielles à valider", "#mises_a_jour"]] : []),
-        ["cession ce mois-ci", "cessions ce mois-ci", "#mouvement?etape=Contrôler&cession=true&_depuis=mois"]],
+        ["cession ce mois-ci", "cessions ce mois-ci", "#mouvement?etape=Contrôler&cession=true&:le=mois"]],
       actions: [pui ? ["Registre des stupéfiants", "#registre"] : ["Cessions à facturer", "#cessions"]],
     },
     ...(l.type === "economat" ? {} : {

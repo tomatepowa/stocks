@@ -18,15 +18,14 @@ const manqueEnSus = (sejour, indication, d) => [(d.en_sus || d.couteux || d.dmi 
 
 const RUBRIQUES_EN_SUS = { liste_smr: "liste SMR", derogatoire: "accès dérogatoire", couteux: "coûteux HAD", dmi: "DMI" };
 
-const REGLAGES_EN_SUS = { du: "", au: "", manquantes: false };
+const REGLAGES_EN_SUS = { periode: "", manquantes: false };
 
 async function pageEnSus() {
   const r = lireReglages("en_sus", (etat.enSus ??= { ...REGLAGES_EN_SUS }), REGLAGES_EN_SUS), l = etat.lieu;
   marquerMenu("en_sus", "Contrôler");
   $("#page").innerHTML = `<div class="tete-liste"><h1>Produits en sus délivrés</h1><span class="compte">${esc(l ? l.nom : "")}</span></div>
     <form class="ligne-champs" id="es-form">
-      <label class="filtre"><span>Du</span><input type="date" name="du" value="${esc(r.du)}"></label>
-      <label class="filtre"><span>Au</span><input type="date" name="au" value="${esc(r.au)}"></label>
+      <div class="filtre"><span>Délivrés</span><div id="es-periode"></div></div>
       <label class="case"><input type="checkbox" name="manquantes" ${r.manquantes ? "checked" : ""}> À compléter seulement</label>
       <a class="bouton petit" href="#fichcomp">FICHCOMP et lignes de facture</a>
     </form><div id="es-liste"></div>`;
@@ -34,19 +33,20 @@ async function pageEnSus() {
   $("#es-form").addEventListener("submit", (ev) => ev.preventDefault());
   $("#es-form").addEventListener("change", (ev) => {
     const f = ev.currentTarget.elements;
-    Object.assign(r, { du: f.du.value, au: f.au.value, manquantes: f.manquantes.checked });
+    r.manquantes = f.manquantes.checked;
     dessinerEnSus();
   });
+  periodePage($("#es-periode"), r, dessinerEnSus);
   await dessinerEnSus();
 }
 
 async function dessinerEnSus() {
   const r = etat.enSus, zone = $("#es-liste");
   noterReglages("en_sus", r, REGLAGES_EN_SUS);
-  const p = new URLSearchParams({ du: r.du, au: r.au, magasin_id: etat.lieu.id, manquantes: r.manquantes ? "oui" : "" });
+  const p = new URLSearchParams({ ...joursPeriode(r.periode), magasin_id: etat.lieu.id, manquantes: r.manquantes ? "oui" : "" });
   let d;
   try { d = await api(`/api/en_sus?${p}`); } catch (err) { zone.innerHTML = `<p class="message erreur">${esc(err.message)}</p>`; return; }
-  if (!d.lignes.length) { zone.innerHTML = `<p class="vide">${r.manquantes ? "Rien à compléter." : "Aucun produit en sus délivré."}</p>`; return; }
+  if (!d.lignes.length) { zone.innerHTML = `<p class="vide">${r.manquantes ? "Rien à compléter." : `Aucun produit en sus délivré${r.periode ? " sur cette période" : ""}.`}</p>`; return; }
   const signe = (l) => (l.type === "retour_service" ? -1 : 1), total = d.lignes.reduce((n, l) => n + signe(l) * Number(l.valeur || 0), 0);
   zone.innerHTML = `<p class="discret">${pluriel(d.lignes.length, "ligne")} · ${euros(total)} au PUMP${d.incompletes ? ` · <b class="ac-bas">${d.incompletes} à compléter</b>` : ""}</p>
     <div class="tableau"><table><thead><tr><th>Date</th><th>Bon</th><th>Séjour</th><th>UF</th><th>Activité</th><th>Article</th><th>Désignation</th><th>UCD ou LPP</th><th class="num">Quantité</th><th class="num">Valeur</th><th>Indication</th></tr></thead><tbody>

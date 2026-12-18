@@ -370,7 +370,7 @@ async function dessinerPropositions(form) {
     boutons = [{ titre: `<b>Plein-vide</b> · ${pluriel(form._dotation.size, "article")}`, aide: "Une ligne par article de la dotation : saisissez les vides rendus ou les quantités du relevé", faire: () => chargerDotation(form, false) },
       { titre: "Dotation complète", aide: "Première mise en place : toute la dotation", faire: () => chargerDotation(form, true) }];
   } else if (form._type === "destruction") {
-    const lots = await api(`/api/e/stock?${parametresListe({ _lieu: etat.lieu.id, _peremption: "perime" })}`);
+    const lots = await api(`/api/e/stock?${parametresListe({ _lieu: etat.lieu.id, ":peremption": "depasse" })}`);
     if (lots.length) boutons = [{ titre: `${pluriel(lots.length, "lot")} périmé${lots.length > 1 ? "s" : ""}`, faire: () => chargerPerimes(form, lots) }];
     if (form._perimes) { form._perimes = false; if (lots.length) await chargerPerimes(form, lots); }
   }
