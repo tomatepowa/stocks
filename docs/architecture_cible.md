@@ -1,6 +1,7 @@
 # Architecture cible et plan de refonte
 
 Pour les développeurs qui rejoignent le projet : où va le code, dans quel ordre, et pourquoi. Décidé en décembre 2026.
+**Où on en est** : étapes 0 à 2 faites ; la prochaine est l'étape 3, connexion et profils.
 Les profils et leurs droits sont dans [profils_et_droits.md](profils_et_droits.md).
 
 ## Les couches
@@ -19,9 +20,9 @@ Une règle vit à un seul endroit. L'écran peut l'anticiper (griser un bouton, 
 | Étape | Contenu | État |
 |---|---|---|
 | 0. Outils | Node, Vite, Vue, TypeScript, tests de navigateur, intégration à Docker et à GitHub | **fait** |
-| 1. Socle Rust | Erreurs, réponses et lecture des paramètres hors de `crud.rs` ; structures serde ; **OpenAPI** (utoipa à essayer) pour en tirer les types TypeScript et la documentation de l'API ; **contexte de requête** (qui agit, quels droits, quel périmètre) à la place du « poste local » | **fait** (`src/socle/`, `src/api.rs`, `src/formes.rs`) |
+| 1. Socle Rust | Erreurs, réponses et lecture des paramètres hors de `crud.rs` ; structures serde ; **OpenAPI** (utoipa) pour en tirer les types TypeScript et la documentation de l'API ; **contexte de requête** (qui agit) | **fait** (`src/socle/`, `src/api.rs`, `src/formes.rs`) |
 | 2. Opérations | Routes et opérations séparées, un droit déclaré sur chacune ; `crud::lister` découpé ; `appliquer_mouvement` découpé en étapes | **fait** (`src/routes/`, `src/socle/droit.rs`, `src/liste.rs`, migration 023) |
-| 3. Connexion et profils | Comptes, sessions, profils paramétrables ; connexion par **OIDC** (Keycloak ou annuaire du client, Pro Santé Connect possible) et LDAP, compte de secours local | à faire |
+| 3. Connexion et profils | Comptes, sessions, profils paramétrables, **périmètre** des droits, identité des programmes ; connexion par **OIDC** (Keycloak ou annuaire du client, Pro Santé Connect possible) et LDAP, compte de secours local | à faire |
 | 4. Essai Vue | Un seul écran, la préparation d'un bon (`web/preparer.js`) ; on compare taille, confort et anomalies, puis on confirme ou on arrête | à faire |
 | 5. Conversion | Composants communs (listes de choix, grille, fiche), puis les pages une par une ; l'ancien code part avec chaque page convertie | à faire |
 | Exploitation | Voir plus bas ; indépendante des autres étapes, mais terminée **avant le premier client** | à faire |
@@ -29,7 +30,7 @@ Une règle vit à un seul endroit. L'écran peut l'anticiper (griser un bouton, 
 **Les droits passent avant la conversion** : sinon chaque écran serait repris deux fois. D'ici là, pas de gros écran nouveau dans
 l'ancien style.
 
-À chaque étape, le comportement ne change pas : les cas de `tests/` et les parcours de `front/parcours/` réussissent avant et après.
+Pendant un nettoyage, le comportement ne change pas : les cas de `tests/` et les parcours de `front/parcours/` réussissent avant et après.
 Nettoyage et nouvelle fonction ne vont pas dans le même envoi.
 
 ## Le socle Rust (`src/socle/`)
@@ -86,12 +87,6 @@ pub async fn appliquer(ctx: &Contexte, Tarifs { lignes }: Tarifs) -> Result<Valu
   viendra avec les comptes.
 - **Tests** (`src/routes/mod.rs`) : sans aucun droit, chaque route et chaque fichier refuse ; pas d'axum dans une opération, pas de SQL dans une route.
 
-Reste pour l'étape 3 :
-
-- **Un droit ouvre une fiche entière**, pas une colonne : qui lit le stock en lit aussi la valeur, qui lit les mouvements en lit le séjour et le prix.
-- **Stupéfiants et passer outre** : pas encore de droits à part.
-- **Le périmètre** (quelle PUI, quels magasins) n'est vérifié nulle part.
-
 ## Les étapes d'un mouvement (migration 023)
 
 `appliquer_mouvement` n'est plus qu'une suite d'appels : quantité, lieux, série, lot, propriétaire au départ, régime, UF, propriétaire à l'arrivée,
@@ -99,14 +94,23 @@ cession, réception, stupéfiants, traçabilité, valeur, PUMP, stock. Chaque é
 `verifier_…` ne fait que refuser, `ecrire_…` écrit ce qui en découle. Leur ordre décide du premier message quand plusieurs règles refusent. Pour changer une
 règle, une nouvelle migration remplace la seule fonction concernée.
 
-## Préparer les droits
+## L'étape 3 : connexion et profils
+
+Les principes :
 
 - **Un droit = une action et un périmètre** (« valider une commande », « PUI du Littoral »). Un profil regroupe des droits. Le code
   teste le droit, jamais le profil.
-- **Le serveur décide.** Il envoie ses droits à l'écran, qui masque ou grise ; le refus (403) vient toujours de lui.
-- **Ce qui n'est pas déclaré est refusé** (fait, voir plus haut).
+- **Le serveur décide.** Il enverra ses droits à l'écran, qui masquera ou grisera ; le refus (403) vient toujours de lui.
 - **Trois notions distinctes** : le métier (ce qu'on me montre), le droit (ce que je peux faire), le module (ce qui est installé).
-- **Comptes techniques** : le collecteur, HL7 et FHIR ont leur propre identité.
+
+Les actions sont déjà contrôlées ; il reste :
+
+- **Savoir qui agit** : l'auteur et ses droits, lus dans la session par `Contexte`, à la place du « poste local » qui les a tous.
+- **Le périmètre** (quelle PUI, quels magasins) : vérifié nulle part pour l'instant.
+- **L'identité du collecteur et de `POST /api/hl7`**, qui passent encore pour le poste local.
+- **Les données sensibles d'une fiche** : un droit ouvre une fiche entière, pas une colonne. Qui lit le stock en lit aussi la valeur, qui lit les
+  mouvements en lit le séjour et le prix.
+- **Stupéfiants et passer outre** : pas encore de droits à part.
 
 ## Exploitation, avant le premier client
 
