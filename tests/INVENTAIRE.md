@@ -281,6 +281,23 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ LST01 Grille des listes : tri et filtre de chaque colonne, y compris celles des fiches liées ; contient, valeur, bornes (« 2030 », « >10 », « 10..20 »), vide ; filtre illisible refusé.
 - ✅ LST02 Recherche sans accents, partout (listes, cases des colonnes, valeurs proposées, achats, séjours, référentiels, recherches à l'écran) : « parace » = « paracé » = « PARACÉ » ; « coeur » trouve « cœur ».
 
+## Comptes et profils : CPT
+
+Profils d'essai « Lecture seule » et « Aucun prix » : dans les tests seulement.
+
+- ✅ CPT01 Sans session, tout est refusé (401) ; même message que l'identifiant existe ou non ; un autre site ne peut rien demander.
+- ✅ CPT02 Un profil est une liste de droits : lecture seule et aucun prix ; sans le droit, 403 qui le nomme ; plusieurs profils s'ajoutent.
+- ✅ CPT03 Désactiver un compte, changer ses profils ou son mot de passe vaut aussitôt pour ses sessions ouvertes.
+- ✅ CPT04 Une session expire après un temps sans activité, et dans tous les cas après sa durée maximale (réglages).
+- ✅ CPT05 Il reste toujours un compte capable de gérer les comptes ; personne ne change ses propres profils ; un compte ne s'efface pas.
+- ✅ CPT06 Journal, mouvements, réceptions et bons portent le nom de la personne connectée.
+- ✅ CPT07 Un programme s'identifie par un jeton, avec le seul droit de son travail ; retiré ou remplacé, il ne vaut plus rien.
+- ✅ CPT08 Ni mot de passe, ni jeton, ni leur empreinte, dans les réponses de l'API ou au journal.
+- ✅ CPT09 Essais ratés ralentis : 30 secondes après le cinquième, puis le double, 15 minutes au plus ; un identifiant inconnu aussi.
+- ✅ CPT10 Plus personne ne peut entrer : la commande du serveur rétablit un compte, avec tous les droits et un mot de passe provisoire.
+- ✅ Chaque route et chaque fichier refuse sans droit (403) et sans session (401) : `cargo test`, `src/routes/mod.rs`.
+- ✅ À l'écran (`front/parcours/session.spec.ts`) : connexion, session expirée pendant une saisie et dans une fenêtre, changement d'utilisateur, poste verrouillé, refus faute de droit.
+
 ## Paramètres : PAR
 
 Les réglages globaux sont changés, vérifiés, puis remis en place.

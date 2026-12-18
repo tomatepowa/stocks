@@ -23,6 +23,10 @@ import time
 import urllib.parse
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))  # python -I n'ajoute pas le dossier du script
+import connexion  # noqa: E402
 
 APPLICATION = "DPI-ESSAI"
 
@@ -71,11 +75,12 @@ def profil(libelle):
 class Serveur:
     def __init__(self, racine):
         self.adresse = urllib.parse.urlsplit(racine)
+        self.session = connexion.cookie(racine)
         self.cnx = http.client.HTTPConnection(self.adresse.hostname, self.adresse.port or 80, timeout=120)
 
     def demander(self, methode, chemin, corps=None, genre="application/json"):
         donnees = corps if corps is None or isinstance(corps, bytes) else json.dumps(corps).encode("utf-8")
-        self.cnx.request(methode, "/api" + chemin, donnees, {"Content-Type": genre})
+        self.cnx.request(methode, "/api" + chemin, donnees, {"Content-Type": genre, "Cookie": self.session})
         r = self.cnx.getresponse()
         texte = r.read().decode("utf-8")
         if r.status >= 400:
@@ -289,7 +294,7 @@ class DossierPatient:
 
 def sorties_nominatives():
     """Sorties de l'historique qui portent un n° de séjour : {etablissement: {numero: [(date, uf_id)]}}."""
-    r = subprocess.run(["docker", "exec", "stocks-db-1", "psql", "-U", "stocks", "-d", os.environ.get("STOCKS_DB", "stocks"), "-At", "-F", "\t", "-c",
+    r = subprocess.run(["docker", "exec", os.environ.get("STOCKS_CONTENEUR", "stocks-db-1"), "psql", "-U", "stocks", "-d", os.environ.get("STOCKS_DB", "stocks"), "-At", "-F", "\t", "-c",
                         """select u.etablissement_id, btrim(m.sejour), to_char(m.le, 'YYYYMMDDHH24MISS'), u.id from mouvement m join uf u on u.id = m.uf_id
                             where m.type = 'sortie' and btrim(m.sejour) ~ '^26[1-9][0-9]{5}$' order by m.le, m.id"""], capture_output=True)
     if r.returncode:
@@ -323,4 +328,6 @@ def charger(racine):
 
 
 if __name__ == "__main__":
-    charger((sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8090").rstrip("/"))
+    RACINE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8090").rstrip("/")
+    connexion.se_connecter(RACINE)
+    charger(RACINE)

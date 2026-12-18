@@ -11,6 +11,7 @@ import subprocess
 from pathlib import Path
 
 import api
+import connexion
 
 WEB = Path(__file__).resolve().parents[1] / "web"
 
@@ -34,7 +35,7 @@ def scenario(code, fonctions=(), prelude=""):
     corps = "\n".join(extraire(f, n) for f, n in [*COMMUNES, *fonctions])
     script = f"""
 const RACINE = {json.dumps(api.RACINE)};
-const api = async (u) => {{ const r = await fetch(RACINE + u); if (!r.ok) throw new Error(await r.text()); return r.json(); }};
+const api = async (u) => {{ const r = await fetch(RACINE + u, {{ headers: {{ Cookie: {json.dumps(connexion.cookie(api.RACINE))} }} }}); if (!r.ok) throw new Error(await r.text()); return r.json(); }};
 const etat = {{}};
 {prelude}
 {corps}

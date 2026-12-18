@@ -3,11 +3,16 @@ mini, maxi, point de commande), une autre sans seuils (besoin calculé d'après 
 un magasin qui peut le recevoir. Lancé aussi par groupe_test.py, avant l'historique d'un an.
 
 Usage : python -I -X utf8 outils/seuils_test.py [http://127.0.0.1:8090]
+  Compte du serveur : variables STOCKS_COMPTE et STOCKS_MOT_DE_PASSE, sinon demandé.
 """
 import json
 import sys
 import urllib.error
 import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))  # python -I n'ajoute pas le dossier du script
+import connexion  # noqa: E402
 
 SEUILS = {"medicament": (10, 20, 60), "dm": (20, 40, 200), "dmi": (1, 1, 3), "economat": (5, 10, 40)}
 PAR_NATURE = 12
@@ -50,5 +55,7 @@ def charger(base):
 
 
 if __name__ == "__main__":
-    base = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8090").rstrip("/") + "/api"
+    racine = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8090").rstrip("/")
+    connexion.se_connecter(racine)
+    base = racine + "/api"
     print(f"{charger(base)} articles suivis dans les magasins")

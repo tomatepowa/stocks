@@ -52,6 +52,13 @@ référentiels officiels dans [README.md](README.md).
 - Écran de l'utilisateur petit (~1366×577 dans Chrome), mais les clients ont des écrans courants : tester une page à 1366×577, 1536×730,
   1920×945 et 2560×1305 (zone utile du navigateur). Minimum : 1280. Pas de version mobile.
 
+## Se connecter
+
+- Tout demande une session (401 sinon). Base d'essai : le compte `essai` de `tests/api.py`, créé par `tests/base.py`. Autre base : `docker compose exec serveur stocks
+  --compte-secours IDENTIFIANT` affiche un mot de passe provisoire. Outils : `STOCKS_COMPTE` et `STOCKS_MOT_DE_PASSE` (`outils/connexion.py`).
+- Collecteur : jeton dans `.env` (`JETON_COLLECTEUR`, ignoré par git), créé par `stocks --jeton collecteur`. Une base vidée perd comptes et jetons : le recréer.
+- Essayer une migration sur une pile à part : `COMPOSE_PROJECT_NAME`, `PORT_BASE`, `PORT_SERVEUR`, `PORT_HL7` et `STOCKS_API` (les tests suivent).
+
 ## Architecture
 
 - **Rust** : axum 0.8, tokio-postgres 0.7, deadpool-postgres, tower-http. Pas de `FromSql` pour
@@ -60,7 +67,7 @@ référentiels officiels dans [README.md](README.md).
 - **PostgreSQL** : les règles métier vivent en base, dans des triggers PL/pgSQL (voir plus bas). Le Rust
   reste mince.
 - **Cap** : couches, droits et passage progressif à Vue 3 et TypeScript, dans l'ordre de `docs/architecture_cible.md` ; profils proposés dans
-  `docs/profils_et_droits.md`. Chaque opération exige déjà son droit côté serveur ; les comptes et profils (étape 3) passent avant la conversion des écrans ; pas de gros écran nouveau dans l'ancien style.
+  `docs/profils_et_droits.md`. Chaque opération exige son droit côté serveur ; comptes, profils et sessions sont faits (un seul profil livré, « Tous les droits ») ; restent la répartition des droits, le périmètre, OIDC et LDAP. Pas de gros écran nouveau dans l'ancien style.
 - **Front** (`web/`) : JavaScript sans framework, page unique, adresses lisibles (`/articles/MED000005`, voir `adresses.js`) ; dans le code, liens internes par hash (`#fichier`, `#fichier/id ou code`,
   `#fichier/nouveau?col=val`, pages outils `#registre`, `#plan`, `#vue_stock`, `#parametres`, `#codes`,
   `#receptionner`…). Ordre de chargement dans `index.html` : modules, puis `app.js`.
@@ -74,7 +81,7 @@ référentiels officiels dans [README.md](README.md).
 | `src/routes/` | Routes : lire la demande, appeler l'opération du module de même nom, répondre ; ni SQL ni règle. Tests des droits et des couches dans `mod.rs` |
 | `src/crud.rs` | API générique `/api/e/{entite}` : fiche, création, modification, suppression, paramètres, journal |
 | `src/liste.rs` | Listes de l'API générique : recherche, filtres par colonne (`%` contient, `^` commence, `!` sauf, `:` bornes ou vide ; colonnes liées `article_id.designation`, `_cols`), filtres spéciaux (`filtre_special`), tri, pages |
-| `src/socle/` | Commun à toutes les routes : `Erreur` (un motif et un message ; traduction des erreurs SQL en français), `reponse` (`json`, `cree`, `fait`), `Params` (paramètres d'une adresse : `texte`, `entier`, `oui`, `brut`), `Saisie` et `Corps` (corps lu dans une structure serde ; `entier`, `Nombre`), `Droit` (ce qu'on peut faire), `Contexte` (qui agit, avec quels droits ; `ctx.base(droit)` donne la seule connexion à la base, `ctx.transaction` signe ce qui s'écrit) |
+| `src/socle/` | Commun à toutes les routes : `Erreur` (un motif et un message ; traduction des erreurs SQL en français), `reponse` (`json`, `cree`, `fait`), `Params` (paramètres d'une adresse : `texte`, `entier`, `oui`, `brut`), `Saisie` et `Corps` (corps lu dans une structure serde ; `entier`, `Nombre`), `Droit` (ce qu'on peut faire), `session` (cookie, jetons des programmes, demandes d'un autre site refusées), `Contexte` (qui agit, avec quels droits ; `ctx.base(droit)` donne la seule connexion à la base, `ctx.transaction` signe ce qui s'écrit) |
 | `src/reception.rs` | Réception d'un colis et bons multi-articles (sortie, transfert, retour, destruction), en une seule transaction |
 | `src/commandes.rs` | Commandes fournisseurs : plan de réapprovisionnement (consommation ou seuils), création (une par fournisseur), envoi, livraisons attendues ; articles en rupture (ANSM) |
 | `src/tarifs.rs` | Tarifs d'un fournisseur : lecture, application en une fois, tarifs payés à un autre prix |
@@ -85,6 +92,7 @@ référentiels officiels dans [README.md](README.md).
 | `src/fhir.rs` | API FHIR R4 en lecture (`/fhir/Patient`, `Encounter`, `MedicationDispense`), jeton par connexion |
 | `src/fichcomp.rs` | FICHCOMP des médicaments et des DMI (formats tenus dans `fichcomp_format`) et lignes pour la facture du séjour ; n° de facture d'un séjour (`facture_sejour`) |
 | `src/hl7.rs` | Échanges HL7 v2.5 (IHE PAM France) : écoute MLLP et HTTP, acquittements, journal et rejeu, envois en attente ; séjours proposés à la saisie (règles des identités et des mouvements en base, `010_patients.sql`) |
+| `src/comptes.rs` | Connexion, comptes, profils, programmes et leurs jetons, compte de secours (`024_comptes.sql`) |
 | `src/rapports.rs` | Rappel de lot, cessions, vue du stock |
 | `src/officiel.rs` | Référentiels officiels (ATC, LPP, UCD, CIP, génériques, composition, EUDAMED ; import par paquets, mis à jour par différence), recherche, équivalents BDPM, vue unifiée des codes, sociétés |
 | `src/collecte.rs` | Mises à jour des référentiels : travail du collecteur, versions en attente (`_attente_ref_…`), effets sur nos produits (`comparaison`), appliquer ou écarter |
@@ -115,8 +123,10 @@ référentiels officiels dans [README.md](README.md).
 | `web/fichcomp.js` | FICHCOMP et lignes de facture (`#fichcomp`) : fichiers d'un établissement et d'une période, délivrances hors des fichiers |
 | `web/sejours.js` | Choix du séjour d'une sortie ou d'un retour, identité affichée, délivrances sur la fiche d'un séjour |
 | `web/echanges.js` | Échanges avec le dossier patient (`#echanges`) : connexions, UF à faire correspondre, messages, rejeu ; jeton FHIR sur la fiche d'une connexion |
+| `web/session.js` | Qui est connecté : `peut("ArticlesGerer")`, `requete` (seul à appeler `fetch` avec `appelSession`), connexion, reconnexion par-dessus la saisie, verrouillage, changement d'utilisateur |
+| `web/comptes.js` | Comptes et profils (`#comptes`) : comptes, droits à cocher, jetons des programmes |
 | `web/dupliquer.js` | Dupliquer : toute fiche (`#fichier/nouveau?copie=ID`, fiches liées au choix), commande (`#achats?copie=`), réception (`#receptionner?copie=`), bon (`#preparer?type=…&copie=`, `&ligne=ID`) |
-| `front/src/`, `front/parcours/` | Écrans Vue (pour l'instant une page technique, `/ecrans/`) et leurs appels à l'API (`api/client.ts` ; types tirés du Rust, `api/types.ts`, jamais écrits à la main) ; parcours Playwright |
+| `front/src/`, `front/parcours/` | Écrans Vue (pour l'instant une page technique, `/ecrans/`) et leurs appels à l'API (`api/client.ts`, `api/session.ts` pour `peut` ; types tirés du Rust, `api/types.ts`, jamais écrits à la main) ; parcours Playwright |
 | `outils/groupe_test.py` | Groupe de cliniques de test (un seul), chargé par l'API, puis un an d'historique |
 | `outils/produits_reels.py` | Produits réels tirés des référentiels importés, pour le générateur |
 | `outils/seuils_test.py` | Articles suivis dans les magasins, avec ou sans seuils (lancé par `groupe_test.py`) |
@@ -286,6 +296,10 @@ sans rien de HTTP. Puis la route, dans `src/routes/` : `#[utoipa::path(…)]` de
   (`circuitDe`, `marquerCircuit` dans `etapes.js`, `body[data-circuit]`) ; là où l'on choisit (réception, retour au fournisseur), les deux blocs sont côte à
   côte (`.circuits-choix`) ; là où ils se côtoient (lots, fiche article, inventaire), chaque ligne dit son régime (`regimeHtml`). Une page nouvelle suit cette règle.
 
+- **Comptes** (`compte`, `profil`, `session`, `programme`) : un bouton ou une opération dépend d'un **droit**, jamais d'un profil. Un droit nouveau s'ajoute dans
+  `droit.rs` ; « Tous les droits » le comprend d'office. Mot de passe, jeton et empreintes ne sortent jamais par l'API ni au journal (cas CPT08). Un compte se désactive, il ne
+  s'efface pas ; il en reste toujours un qui gère les comptes. Périmètre : seul « partout » est accepté tant qu'il n'est pas appliqué.
+
 ## Données officielles et de test
 
 - **Aucune donnée officielle inventée** : pas de faux FINESS, CIP, UCD, LPP, ATC, GTIN. Les codes réels
@@ -329,6 +343,6 @@ sans rien de HTTP. Puis la route, dans `src/routes/` : `#[utoipa::path(…)]` de
 ## Hors périmètre pour l'instant
 
 Prescription, validation pharmaceutique, FMD, préparations magistrales, factures fournisseurs,
-authentification (le journal note « poste local » ; indispensable avant de recevoir de vrais patients). Prévus plus tard : LDAP, exports Sage X3 / Sage 100,
+périmètre des droits et répartition entre profils (indispensables avant de recevoir de vrais patients). Prévus plus tard : OIDC et LDAP, exports Sage X3 / Sage 100,
 FICHCOMP des DMI (type 02), interfaces avec les centrales (Helpévia, CACIP, Exhausmed : pas de contact pour l'instant,
 on prévoit API ou fichiers à plat).

@@ -20,7 +20,7 @@ référentiel de DMI. Articles-sites créés par référencement en masse.
 
 Usage : python -I outils/groupe_test.py [--sans-historique] [http://127.0.0.1:8090]
   Base vide, serveur lancé. L'historique s'écrit directement en base (conteneur stocks-db-1, base STOCKS_DB,
-  « stocks » par défaut).
+  « stocks » par défaut ; autre conteneur : STOCKS_CONTENEUR). Compte du serveur : variables STOCKS_COMPTE et STOCKS_MOT_DE_PASSE, sinon demandé.
 """
 import json
 import os
@@ -33,6 +33,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))  # python -I n'ajoute pas le dossier du script
+import connexion  # noqa: E402
 import patients_test  # noqa: E402
 import produits_reels  # noqa: E402
 import seuils_test  # noqa: E402
@@ -43,6 +44,7 @@ BASE = (ARGS[0] if ARGS else "http://127.0.0.1:8090").rstrip("/") + "/api"
 hasard = random.Random(42)
 compte = {}
 produits_reels.BASE = BASE
+connexion.se_connecter(BASE.removesuffix("/api"))
 
 
 def appeler(chemin, corps):
@@ -556,7 +558,7 @@ def historique():
     print("Un an d'achats et de consommations…")
     t = time.time()
     with open(Path(__file__).parent / "historique_test.sql", "rb") as f:
-        r = subprocess.run(["docker", "exec", "-i", "stocks-db-1", "psql", "-U", "stocks", "-d", os.environ.get("STOCKS_DB", "stocks"),
+        r = subprocess.run(["docker", "exec", "-i", os.environ.get("STOCKS_CONTENEUR", "stocks-db-1"), "psql", "-U", "stocks", "-d", os.environ.get("STOCKS_DB", "stocks"),
                             "-q", "-v", "ON_ERROR_STOP=1"], stdin=f, capture_output=True)
     sortie = (r.stdout + r.stderr).decode("utf-8", "replace")
     if r.returncode:

@@ -1,7 +1,8 @@
 # Profils et droits : proposition
 
-**Brouillon à valider** : les profils ne sont pas programmés, les droits le sont (voir « Les droits du serveur »). Ce sont des modèles livrés à l'installation, modifiables par chaque client. Une personne
-peut en cumuler plusieurs, chacun sur son périmètre.
+**Brouillon à valider** : la mécanique est en place (comptes, profils, droits à cocher dans Réglages › Comptes et profils), mais un seul profil est livré, « Tous les droits ».
+Ceux-ci sont des modèles à décider, puis à livrer à l'installation, modifiables par chaque client. Une personne
+peut en cumuler plusieurs ; chacun aura son périmètre (pour l'instant : partout).
 
 ## Pharmacie
 
@@ -44,8 +45,7 @@ Personne ne modifie le journal, un mouvement ni une réception : la base le refu
 
 ## Les droits du serveur
 
-Le serveur les exige déjà (`src/socle/droit.rs`) ; tant qu'il n'y a pas de comptes, le poste local les a tous. Un profil sera une liste de ces
-droits, avec un périmètre.
+Le serveur les exige (`src/socle/droit.rs`) ; un profil est une liste de ces droits.
 
 | Domaine | Droits |
 |---|---|
@@ -56,6 +56,10 @@ droits, avec un périmètre.
 | Patients et facturation | consulter les patients et leurs séjours ; consulter les produits en sus ; compléter et envoyer à la facturation |
 | Référentiels officiels et catalogues | consulter les référentiels ; mettre à jour les référentiels ; envoyer les nouvelles versions des référentiels |
 | Échanges avec les autres logiciels | gérer les échanges avec les autres logiciels ; envoyer des messages du dossier patient ; lire par l'API FHIR |
+| Comptes | gérer les comptes ; gérer les profils |
+
+Envoyer les nouvelles versions des référentiels et envoyer des messages du dossier patient sont le travail de programmes : le collecteur et le
+logiciel relié par HTTP les reçoivent avec leur jeton, sans profil.
 
 Les droits sensibles ci-dessous n'ont pas encore tous le leur : passer outre, détruire des stupéfiants, les seuils et les montants viendront avec les
 profils. Voir les patients, détruire, régler une PUI et valider une commande ont déjà le leur.
@@ -67,7 +71,7 @@ seuil, une commande au-delà d'un montant ; confirmer un tarif inhabituel ; voir
 
 ## Cas à prévoir
 
-- **Postes partagés** : changement rapide d'utilisateur, verrouillage automatique.
+- **Postes partagés** : changement rapide d'utilisateur et verrouillage automatique, **faits** ; pas encore de badge ni de code court.
 - **Garde de nuit** : droit limité à des magasins et à des horaires, signalé au pharmacien le lendemain.
 - **Deux sites** : le même profil attribué deux fois, avec deux périmètres.
 - **Petite structure** où une personne commande, reçoit et change les prix : cumul permis, signalé dans un état de contrôle.

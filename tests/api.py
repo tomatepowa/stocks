@@ -4,14 +4,27 @@ Adresse : variable d'environnement STOCKS_API (défaut http://127.0.0.1:8090).
 """
 import json
 import os
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 import contrat
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "outils"))
+import connexion  # noqa: E402
+
 RACINE = os.environ.get("STOCKS_API", "http://127.0.0.1:8090").rstrip("/")
 BASE = RACINE + "/api"
+# Compte d'essai, créé par tests/base.py avec la base d'essai, et seulement par lui. Un autre : STOCKS_COMPTE et STOCKS_MOT_DE_PASSE.
+COMPTE = os.environ.get("STOCKS_COMPTE", "essai")
+MOT_DE_PASSE = os.environ.get("STOCKS_MOT_DE_PASSE", "trois lots au coffre du bas")
+
+
+def se_connecter():
+    """Tous les appels des tests portent ensuite la session du compte d'essai."""
+    connexion.se_connecter(RACINE, COMPTE, MOT_DE_PASSE)
 
 
 class Refus(Exception):

@@ -24,6 +24,7 @@ def etat():
         base.charger()
     else:
         base.attendre_serveur()
+        base.api.se_connecter()
     return base.lire_etat()
 
 

@@ -11,14 +11,20 @@ Avec Docker (base et serveur) :
 docker compose up -d --build
 ```
 
-Pages : http://127.0.0.1:8090. Les migrations de `migrations/` s'appliquent au démarrage du serveur.
+Pages : http://127.0.0.1:8090. Créer d'abord un compte : la commande affiche un mot de passe provisoire, à changer à la première connexion.
+
+```
+docker compose exec serveur stocks --compte-secours jdupont
+```
+
+Les migrations de `migrations/` s'appliquent au démarrage du serveur.
 
 Après une modification du Rust ou une nouvelle migration, relancer la même commande. Une modification de `web/`
 se voit au simple rechargement de la page. Base accessible sur le port 5433 de ce poste.
 
 Sans conteneur pour le serveur : `docker compose stop serveur`, puis `cargo run`.
 
-Groupe de test complet (base vide, serveur lancé) : `python -I outils/groupe_test.py`, avec un an d'achats et de consommations fictifs. Tous les noms sont fictifs, et aucun code officiel n'est renseigné.
+Groupe de test complet (base vide, serveur lancé, compte créé : variables `STOCKS_COMPTE` et `STOCKS_MOT_DE_PASSE`, sinon demandé) : `python -I outils/groupe_test.py`, avec un an d'achats et de consommations fictifs. Tous les noms sont fictifs, et aucun code officiel n'est renseigné.
 
 - **Organisation** : la Clinique des Pins (MCO) et sa PUI ; une PUI centrale pour les cliniques du Nord et du Sud (MCO, dépôt au Sud) ; un SMR et une HAD, chacun avec sa PUI.
 - **Historique** : un an de commandes aux fournisseurs, de réceptions et de sorties vers les UF (`outils/historique_test.sql`) ; les commandes des derniers jours restent attendues. `--sans-historique` pour s'en passer.
@@ -69,7 +75,19 @@ Une sauvegarde faite avant la migration 013 se restaure sans la table EUDAMED (`
   - la provenance de chaque champ repris est conservée.
 - **Journal d'audit** : il ne peut être ni modifié ni effacé, et toute écriture y est enregistrée.
 
-Pas encore d'authentification : le journal enregistre « poste local » comme auteur.
+## Comptes et profils
+
+Réglages › **Comptes et profils**. Chacun a son compte : le journal, les mouvements, les réceptions et les bons portent son nom.
+
+- **Profils** : un profil est une liste de droits à cocher. Un seul est livré, « Tous les droits ».
+- **Mot de passe** : 12 caractères au moins, sans majuscule ni chiffre imposés. Oublié : une personne qui gère les comptes en donne un provisoire.
+- **Session** : fermée après 30 minutes sans activité, et au bout de 12 heures (Paramètres généraux › Connexion). On se reconnecte sans perdre sa saisie.
+- **Plus personne ne peut entrer** : `docker compose exec serveur stocks --compte-secours IDENTIFIANT` crée le compte ou le rétablit, avec tous les
+  droits et un mot de passe provisoire. Il faut pour cela la main sur le serveur.
+- **Programmes** : le collecteur et le dossier patient par `POST /api/hl7` s'identifient par un jeton, montré une seule fois, créé sur cette page ou par
+  `docker compose exec serveur stocks --jeton collecteur` (ou `dossier_patient`). Un nouveau jeton remplace l'ancien.
+- **HTTPS** : derrière un serveur HTTPS, mettre `STOCKS_HTTPS=true` dans `.env` : le cookie de session ne part plus qu'en HTTPS. Ce serveur doit
+  transmettre l'en-tête `Host` d'origine.
 
 ## Référentiels officiels
 
@@ -96,6 +114,7 @@ ATC, LPP, UCD, CIP et dispositifs médicaux d'EUDAMED sont importés des sources
 Le **collecteur** (`outils/collecteur.py`, conteneur à part) télécharge les fichiers publics et envoie au serveur chaque nouvelle
 version :
 
+    docker compose exec serveur stocks --jeton collecteur     # à recopier dans .env : JETON_COLLECTEUR=…
     docker compose --profile collecte up -d --build
 
 (ou `COMPOSE_PROFILES=collecte` dans un fichier `.env`, pour qu'il suive `docker compose up`). Tout se règle et se valide à l'écran :
@@ -113,7 +132,7 @@ Les articles, les tarifs des fournisseurs et le stock ne sont jamais modifiés p
 
 Fichiers téléchargés dans un dossier, importés sans validation :
 
-    python -I outils/import_officiel.py DOSSIER
+    python -I outils/import_officiel.py DOSSIER     # compte demandé, ou STOCKS_COMPTE et STOCKS_MOT_DE_PASSE
 
 La BDPM et EUDAMED se téléchargent aussi par cette commande (`--seulement=bdpm --telecharger`, `--seulement=eudamed --telecharger`).
 
@@ -136,7 +155,7 @@ et la date de mise à jour (BDPM), licence ODbL (données de l'Assurance Maladie
 ### Dossier patient (HL7)
 
 Le serveur reçoit les identités et les mouvements du dossier patient (HL7 v2.5, IHE PAM France) en MLLP sur le port 2575, ou par
-`POST /api/hl7`. Réglages › **Connexions** : une fiche par établissement et par logiciel émetteur, avec l'application annoncée dans ses
+`POST /api/hl7` (avec un jeton : voir Comptes et profils). Réglages › **Connexions** : une fiche par établissement et par logiciel émetteur, avec l'application annoncée dans ses
 messages (MSH-3) ; inactive à la création. Réglages › **Échanges avec le dossier patient** : messages, erreurs à rejouer, codes d'UF à
 faire correspondre.
 

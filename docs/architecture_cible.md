@@ -1,7 +1,8 @@
 # Architecture cible et plan de refonte
 
 Pour les développeurs qui rejoignent le projet : où va le code, dans quel ordre, et pourquoi. Décidé en décembre 2026.
-**Où on en est** : étapes 0 à 2 faites ; la prochaine est l'étape 3, connexion et profils.
+**Où on en est** : étapes 0 à 2 faites, et l'étape 3 en version réduite : on se connecte, et un profil est une liste de droits. Restent de l'étape 3
+la répartition des droits entre profils, le périmètre, OIDC et LDAP (voir plus bas) ; la suite est l'étape 4.
 Les profils et leurs droits sont dans [profils_et_droits.md](profils_et_droits.md).
 
 ## Les couches
@@ -22,7 +23,7 @@ Une règle vit à un seul endroit. L'écran peut l'anticiper (griser un bouton, 
 | 0. Outils | Node, Vite, Vue, TypeScript, tests de navigateur, intégration à Docker et à GitHub | **fait** |
 | 1. Socle Rust | Erreurs, réponses et lecture des paramètres hors de `crud.rs` ; structures serde ; **OpenAPI** (utoipa) pour en tirer les types TypeScript et la documentation de l'API ; **contexte de requête** (qui agit) | **fait** (`src/socle/`, `src/api.rs`, `src/formes.rs`) |
 | 2. Opérations | Routes et opérations séparées, un droit déclaré sur chacune ; `crud::lister` découpé ; `appliquer_mouvement` découpé en étapes | **fait** (`src/routes/`, `src/socle/droit.rs`, `src/liste.rs`, migration 023) |
-| 3. Connexion et profils | Comptes, sessions, profils paramétrables, **périmètre** des droits, identité des programmes ; connexion par **OIDC** (Keycloak ou annuaire du client, Pro Santé Connect possible) et LDAP, compte de secours local | à faire |
+| 3. Connexion et profils | Comptes, sessions, profils paramétrables, **périmètre** des droits, identité des programmes ; connexion par **OIDC** (Keycloak ou annuaire du client, Pro Santé Connect possible) et LDAP, compte de secours local | **fait en version réduite** (migration 024, `src/comptes.rs`, `src/socle/session.rs`, `web/session.js`) ; reste : voir plus bas |
 | 4. Essai Vue | Un seul écran, la préparation d'un bon (`web/preparer.js`) ; on compare taille, confort et anomalies, puis on confirme ou on arrête | à faire |
 | 5. Conversion | Composants communs (listes de choix, grille, fiche), puis les pages une par une ; l'ancien code part avec chaque page convertie | à faire |
 | Exploitation | Voir plus bas ; indépendante des autres étapes, mais terminée **avant le premier client** | à faire |
@@ -43,8 +44,8 @@ Nettoyage et nouvelle fonction ne vont pas dans le même envoi.
   champ vide compté pour absent, « 12 » et « 2,5 » compris par `entier` et `Nombre`), `Corps` pour un import, tel quel. Un corps illisible est refusé en
   français, en nommant le champ (cas API02).
 - **`Contexte`** : qui agit, et avec quels droits. Toute opération le reçoit en premier ; une écriture au nom de quelqu'un ouvre sa transaction par
-  `ctx.transaction(&mut c)`. L'auteur est encore toujours le « poste local », qui a tous les droits ; la session et le périmètre s'y ajouteront à
-  l'étape 3.
+  `ctx.transaction(&mut c)`. Il vient de la session de la personne ou du jeton d'un programme, relus à chaque demande (`src/socle/session.rs`).
+  Toute connexion rendue par `ctx.base` porte l'auteur : même une écriture sans transaction à elle est signée.
 - **Une seule connexion à la base par demande** : en demander une deuxième en gardant la première bloque tout le serveur dès que les
   16 connexions sont prises en même temps (cas REC11, PAR04 et DPI06) ; la rendre (`drop(c)`) avant d'appeler une fonction qui en prend une.
 
@@ -83,9 +84,9 @@ pub async fn appliquer(ctx: &Contexte, Tarifs { lignes }: Tarifs) -> Result<Valu
   étiquettes des fiches liées qu'on n'a pas le droit de lire, et refuse de filtrer ou de trier dessus.
 - **Un droit n'en comprend pas un autre** : gérer les articles ne donne pas le droit de les lire. C'est au profil de réunir ce qu'il faut.
 - **Programmes** : la réception HL7 par MLLP, l'entretien des échanges et FHIR agissent sous leur propre identité, avec leur seul droit
-  (`Contexte::technique`). Le collecteur et `POST /api/hl7` exigent déjà un droit à eux, mais passent encore pour le poste local : leur identité
-  viendra avec les comptes.
-- **Tests** (`src/routes/mod.rs`) : sans aucun droit, chaque route et chaque fichier refuse ; pas d'axum dans une opération, pas de SQL dans une route.
+  (`Contexte::technique`). Le collecteur et `POST /api/hl7` s'identifient par un jeton (`programme`), avec leur seul droit.
+- **Tests** (`src/routes/mod.rs`) : sans aucun droit, chaque route et chaque fichier refuse (403), et sans session aussi (401) ; un droit nommé
+  par un écran de `web/` existe ; pas d'axum dans une opération, pas de SQL dans une route.
 
 ## Les étapes d'un mouvement (migration 023)
 
@@ -100,14 +101,33 @@ Les principes :
 
 - **Un droit = une action et un périmètre** (« valider une commande », « PUI du Littoral »). Un profil regroupe des droits. Le code
   teste le droit, jamais le profil.
-- **Le serveur décide.** Il enverra ses droits à l'écran, qui masquera ou grisera ; le refus (403) vient toujours de lui.
+- **Le serveur décide.** Il envoie ses droits à l'écran (`GET /api/moi`), qui masque ou grise ; le refus (403) vient toujours de lui.
 - **Trois notions distinctes** : le métier (ce qu'on me montre), le droit (ce que je peux faire), le module (ce qui est installé).
 
-Les actions sont déjà contrôlées ; il reste :
+### Ce qui est fait
 
-- **Savoir qui agit** : l'auteur et ses droits, lus dans la session par `Contexte`, à la place du « poste local » qui les a tous.
-- **Le périmètre** (quelle PUI, quels magasins) : vérifié nulle part pour l'instant.
-- **L'identité du collecteur et de `POST /api/hl7`**, qui passent encore pour le poste local.
+- **Comptes** (`compte`) : identifiant définitif, date de fin facultative ; un compte se désactive, il ne s'efface pas. Le mot de passe (Argon2id)
+  est dans une table à part (`compte_secret`), que ni l'API ni le journal ne lisent. Provisoire, il ne sert qu'à en choisir un autre.
+- **Profils** (`profil`, `profil_droit`) : une liste de droits, cochés dans Réglages › Comptes et profils. Un seul est livré, « Tous les droits »
+  (`tous_droits`) : il comprend aussi tout droit ajouté plus tard au code. Un compte peut en cumuler plusieurs.
+- **Sessions en base** : le cookie porte un jeton aléatoire, la base n'en garde que l'empreinte. Tout est relu à chaque demande : compte désactivé,
+  profil ou mot de passe changé valent aussitôt. Expiration après inactivité et durée maximale : réglages `session_inactivite_min`, `session_duree_h`.
+- **Demandes venues d'ailleurs** : une écriture demandée par un autre site est refusée (`proteger`). L'écran dit pour quel compte il a été dessiné
+  (`X-Compte`) : si quelqu'un d'autre s'est connecté entre-temps dans ce navigateur, rien n'est enregistré à son nom.
+- **Essais ratés** ralentis par identifiant, qu'il existe ou non, sans jamais bloquer définitivement un compte.
+- **Garde-fous en base** : il reste toujours un compte actif, sans date de fin, capable de gérer les comptes. Personne ne change ses propres profils.
+  Qui gère les comptes peut toutefois créer un second compte avec tous les droits : c'est au journal, pas empêché.
+- **Secours** : `stocks --compte-secours IDENTIFIANT`, sur le serveur, crée le premier compte ou rétablit l'accès.
+- **À l'écran** (`web/session.js`, `front/src/api/session.ts`) : `peut("ArticlesGerer")`, le nom du droit étant celui du Rust. Session expirée : on se
+  reconnecte par-dessus la saisie, fenêtres comprises, et la demande repart.
+
+### Ce qui reste
+
+- **La répartition des droits entre profils** : un réglage, à décider d'après [profils_et_droits.md](profils_et_droits.md).
+- **Le périmètre** (quelle PUI, quels magasins) : sa place est faite dans `compte_profil`, mais seul « partout » est accepté ; le reste est refusé, pour
+  ne pas laisser croire qu'il s'applique.
+- **OIDC et LDAP** : `compte.origine` et `compte.reference_externe` sont prêts ; un compte venu de l'annuaire n'aura pas de mot de passe ici.
+- **Les anciens écrans** ne masquent pas les boutons sans droit (sauf Comptes et profils) : ils affichent le refus. Chaque page le fera à sa conversion.
 - **Les données sensibles d'une fiche** : un droit ouvre une fiche entière, pas une colonne. Qui lit le stock en lit aussi la valeur, qui lit les
   mouvements en lit le séjour et le prix.
 - **Stupéfiants et passer outre** : pas encore de droits à part.

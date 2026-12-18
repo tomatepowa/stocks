@@ -50,6 +50,7 @@ import urllib.request
 import zipfile
 
 API = "http://127.0.0.1:8090/api"
+ENTETES = {"Content-Type": "application/json"}  # des envois au serveur ; le collecteur y ajoute son jeton
 STRICT = False  # collecteur : un fichier illisible arrête la lecture, au lieu de donner un référentiel incomplet
 
 
@@ -169,7 +170,7 @@ def envoyer(table, libelle, fichiers, lignes):
     version = ", ".join(os.path.basename(f) for f in presents) + (f" du {datetime.date.fromtimestamp(date).strftime('%d/%m/%Y')}" if date else "")
     corps = json.dumps({"table": table, "libelle": libelle, "version": version,
                         "fichier": ", ".join(os.path.basename(f) for f in fichiers if f), "lignes": lignes}).encode()
-    req = urllib.request.Request(f"{API}/officiel/import", data=corps, method="POST", headers={"Content-Type": "application/json"})
+    req = urllib.request.Request(f"{API}/officiel/import", data=corps, method="POST", headers=ENTETES)
     try:
         with urllib.request.urlopen(req, timeout=600):
             print(f"  ok  {libelle} : {len(lignes)} lignes")
@@ -279,7 +280,7 @@ def envoyer_paquets(table, libelle, fichier, lignes, taille=20000, forcer=False)
     def poster(etape, paquet):
         corps = json.dumps({"table": table, "etape": etape, "libelle": libelle, "version": version,
                             "fichier": os.path.basename(fichier), "lignes": paquet}).encode()
-        req = urllib.request.Request(f"{API}/officiel/import", data=corps, method="POST", headers={"Content-Type": "application/json"})
+        req = urllib.request.Request(f"{API}/officiel/import", data=corps, method="POST", headers=ENTETES)
         with urllib.request.urlopen(req, timeout=3600) as r:
             return json.loads(r.read())
     etape, paquet, n = "debut", [], 0
@@ -785,6 +786,9 @@ if __name__ == "__main__":
     if "--telecharger" in options and (not seulement or "eudamed" in seulement):
         os.makedirs(dossier, exist_ok=True)
         telecharger_eudamed(dossier)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python -I n'ajoute pas le dossier du script
+    import connexion
+    connexion.se_connecter(API.removesuffix("/api"))
     print("Import des référentiels officiels depuis", dossier)
     for etape in (atc, lpp, ucd, indications, acces_derogatoires, couteux_had, cip, generiques, compositions, cpd, disponibilite, avis_has, mitm, eudamed):
         if not seulement or etape.__name__ in seulement:

@@ -201,7 +201,7 @@ Médicaments et DMI : en place (page « FICHCOMP et lignes de facture », cas SU
 - Médicaments seulement ; les sorties sans séjour ni IPP connu n'y sont pas.
 - Le guide français du médicament (Interop'Santé) est encore un projet, sa partie dispensation aussi : les réponses ne déclarent pas suivre ses profils. À aligner quand il sera publié.
 
-**Avant de recevoir de vrais patients** : authentification des utilisateurs et droits d'accès, trace des consultations (écran et API), liaison MLLP sur un réseau protégé (elle n'est pas chiffrée), API derrière un serveur HTTPS, essai avec les logiciels réels du client.
+**Avant de recevoir de vrais patients** : répartition des droits entre profils et périmètre (la connexion par compte est faite), trace des consultations (écran et API), liaison MLLP sur un réseau protégé (elle n'est pas chiffrée), API derrière un serveur HTTPS, essai avec les logiciels réels du client.
 
 **Non commencés** : prescriptions et dispensations avec le logiciel de prescription (PN13), administrations, documents CDA.
 

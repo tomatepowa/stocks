@@ -7,7 +7,7 @@ Usage : python -I outils/collecteur.py DOSSIER [--api http://127.0.0.1:8090/api]
   --une-fois   traite ce qui est à faire puis s'arrête (sinon : reste en attente, un passage toutes les 30 s).
 
 Ce qu'il vérifie, et quand, se règle dans la page « Mises à jour ». Les fichiers déposés dans cette page lui
-arrivent par le serveur. Le conteneur `collecteur` le lance (docker compose --profile collecte up -d).
+arrivent par le serveur. Il s'y identifie par son jeton (variable STOCKS_JETON). Le conteneur `collecteur` le lance (docker compose --profile collecte up -d).
 """
 import fnmatch
 import hashlib
@@ -44,7 +44,7 @@ SORTES = ["ref_cip_*.xlsx", "ref_ucd_*.xlsx", "ucd-dbf-*.zip", "lpp-dbf-*.zip", 
 def appeler(chemin, corps=None, methode=None, delai=3600):
     donnees = None if corps is None else json.dumps(corps).encode()
     req = urllib.request.Request(API + chemin, data=donnees, method=methode or ("GET" if corps is None else "POST"),
-                                 headers={"Content-Type": "application/json"})
+                                 headers=lecture.ENTETES)
     try:
         with urllib.request.urlopen(req, timeout=delai) as r:
             return r.read()
@@ -420,6 +420,10 @@ if __name__ == "__main__":
     if not args:
         sys.exit(__doc__)
     lecture.API, lecture.STRICT = API, True
+    jeton = os.environ.get("STOCKS_JETON")
+    if not jeton:
+        print("  ! Pas de jeton (STOCKS_JETON) : le serveur refusera tout. Le créer : docker compose exec serveur stocks --jeton collecteur", flush=True)
+    lecture.ENTETES["Authorization"] = f"Bearer {jeton or 'absent'}"
     os.makedirs(args[0], exist_ok=True)
     if une_fois:
         passage(args[0], libre=False)  # le collecteur permanent travaille peut-être à côté

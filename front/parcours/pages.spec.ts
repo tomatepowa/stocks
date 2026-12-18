@@ -36,7 +36,7 @@ for (const [adresse, titre] of PAGES) {
   });
 }
 
-test("la barre du haut tient sur le plus petit écran, quel que soit le métier", async ({ page, request }) => {
+test("la barre du haut tient à toutes les largeurs, quel que soit le métier", async ({ page, request }) => {
   test.skip(!!process.env.CI, "polices de GitHub plus larges que celles des postes");
   const { metiers } = (await (await request.get("/api/schema")).json()) as { metiers: { code: string }[] };
   for (const { code } of metiers) {
@@ -45,8 +45,12 @@ test("la barre du haut tient sur le plus petit écran, quel que soit le métier"
     await page.evaluate((m) => localStorage.setItem("stocks.metier", JSON.stringify(m)), code);
     await page.reload();
     await expect(page.locator("#metier")).toHaveValue(code);
-    const depasse = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    expect(depasse, `métier ${code} (px)`).toBeLessThanOrEqual(0);
+    await page.locator("#moi .moi-nom").evaluate((e) => { e.textContent = "Marie-Christine DE LA ROCHEFOUCAULD"; });
+    for (const width of [1280, 1366, 1400, 1536, 1800, 1920, 2300]) {
+      await page.setViewportSize({ width, height: 577 });
+      const depasse = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect.soft(depasse, `métier ${code}, largeur ${width} (px)`).toBeLessThanOrEqual(0);
+    }
   }
 });
 

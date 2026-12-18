@@ -16,6 +16,7 @@ import subprocess
 import sys
 import time
 import traceback
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -39,9 +40,12 @@ def attendre_serveur(delai=180):
     fin = time.time() + delai
     while time.time() < fin:
         try:
-            with urllib.request.urlopen(api.BASE + "/parametres", timeout=5) as r:
-                if r.status == 200:
-                    return
+            urllib.request.urlopen(api.BASE + "/moi", timeout=5).close()
+            return
+        except urllib.error.HTTPError as e:
+            if e.code == 401:  # il répond : personne n'est encore connecté
+                return
+            time.sleep(1)
         except Exception:
             time.sleep(1)
     raise SystemExit(f"Le serveur ne répond pas sur {api.RACINE}")
@@ -54,6 +58,13 @@ def vider():
             "-c", "drop schema public cascade; create schema public;")
     compose("start", "serveur")
     attendre_serveur()
+    commande("--compte-secours", api.COMPTE, "--mot-de-passe-lu", entree=api.MOT_DE_PASSE)
+    api.se_connecter()
+
+
+def commande(*args, entree=""):
+    """Commande du serveur (`stocks --…`), dans son conteneur ; rend ce qu'elle écrit."""
+    return compose("exec", "-T", "serveur", "stocks", *args, entree=(entree + "\n").encode("utf-8")).stdout.decode("utf-8").strip()
 
 
 def importer_referentiels():
@@ -79,7 +90,7 @@ def charger(seulement=None):
             print(f"  {m.CODE}  ÉCHEC de la construction : {erreurs[m.CODE]}")
             traceback.print_exc()
     ETAT.parent.mkdir(exist_ok=True)
-    ETAT.write_text(json.dumps({"S": S, "R": R, "erreurs": erreurs}, ensure_ascii=False, indent=1), encoding="utf-8")
+    ETAT.write_text(json.dumps({"S": S, "R": R, "erreurs": erreurs, "compte": {"identifiant": api.COMPTE, "mot_de_passe": api.MOT_DE_PASSE}}, ensure_ascii=False, indent=1), encoding="utf-8")
     ecrire_page(R, erreurs)
     print(f"Base d'essai prête en {time.time() - t0:.0f} s : {len(R)} cas, {len(erreurs)} en échec")
     return S, R, erreurs
@@ -108,5 +119,6 @@ if __name__ == "__main__":
         importer_referentiels()
     else:
         attendre_serveur()
+        api.se_connecter()
     S, R, erreurs = charger(seulement)
     sys.exit(1 if erreurs else 0)

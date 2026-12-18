@@ -16,6 +16,9 @@ python -X utf8 -m pytest tests           # vérifie chaque cas (pip install pyte
 - `STOCKS_RECHARGER=1 python -X utf8 -m pytest tests` : recharge la base avant les tests.
 - `STOCKS_API=http://127.0.0.1:8091` : vise un autre serveur.
 
+`base.py` crée le compte d'essai (`api.py` : identifiant et mot de passe, sans valeur ailleurs que dans cette base) ; tous les appels des tests portent sa
+session. Autre compte : `STOCKS_COMPTE` et `STOCKS_MOT_DE_PASSE`. Un cas sur les droits prend ses propres comptes (`cas/_comptes.py`).
+
 `python -I` ne voit pas les modules installés pour l'utilisateur : pytest se lance donc sans `-I`.
 
 ## Contenu
