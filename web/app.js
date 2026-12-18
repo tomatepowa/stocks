@@ -567,20 +567,37 @@ function dessinerMenu() {
   $("#espaces").innerHTML = `<button type="button" class="espace-tout" data-groupe="*" title="${etat.groupes !== etat.groupesTout ? "Tout le menu, au-delà du métier" : "Tout le menu"}">☰</button>`
     + [...etat.groupes.keys()].map((g) => `<button type="button" data-groupe="${esc(g)}" class="${ETAPES[g] ? "pas" : CIRCUIT_DEPOT[g] ? "hors-parcours circuit-depot" : "hors-parcours"}">${esc(g)}</button>`).join("");
   for (const b of $$("#espaces button")) {
-    b.addEventListener("click", () => (etat.panneau === b.dataset.groupe ? fermerPanneau() : ouvrirPanneau(b.dataset.groupe)));
-    // Panneau déjà ouvert : survoler un autre espace l'affiche (comme une barre de menus), mais seulement
-    // quand la souris y reste un instant (l'espace se remplit en attendant) : le traverser en descendant
-    // vers le panneau ne le change pas.
-    b.addEventListener("mouseenter", () => {
-      if (!etat.panneau || etat.panneau === b.dataset.groupe) return;
-      b.classList.add("en-attente");
-      etat.survolMenu = setTimeout(() => { b.classList.remove("en-attente"); if (etat.panneau) ouvrirPanneau(b.dataset.groupe); }, 280);
+    // Le clic n'attend pas. Juste après une ouverture au survol, il la confirme au lieu de refermer.
+    b.addEventListener("click", () => {
+      if (etat.panneau !== b.dataset.groupe) ouvrirPanneau(b.dataset.groupe);
+      else if (Date.now() - (etat.ouvertAuSurvol || 0) > 600) fermerPanneau();
     });
-    b.addEventListener("mouseleave", () => { clearTimeout(etat.survolMenu); b.classList.remove("en-attente"); });
+    // Survoler un espace l'ouvre, panneau déjà ouvert ou non, mais seulement quand la souris y reste un instant
+    // (l'espace se remplit en attendant) : le traverser ne fait rien. Durée : « Mes préférences ».
+    b.addEventListener("mouseenter", (ev) => {
+      if (ev.buttons || etat.panneau === b.dataset.groupe) return;
+      const delai = delaiMenu().ms;
+      b.style.setProperty("--delai-menu", `${delai}ms`);
+      b.classList.add("en-attente");
+      etat.survolMenu = setTimeout(() => { ouvrirPanneau(b.dataset.groupe); etat.ouvertAuSurvol = Date.now(); }, delai);
+    });
+    b.addEventListener("mouseleave", oublierSurvolMenu);
   }
 }
 
+/** Durées de survol avant qu'un espace du menu s'ouvre, dans l'ordre du curseur de « Mes préférences ». */
+const DELAIS_MENU = [{ code: "court", libelle: "Court", ms: 150 }, { code: "moyen", libelle: "Moyen", ms: 280 }, { code: "long", libelle: "Long", ms: 600 }];
+/** Celle de la personne connectée, gardée par ce poste ; « moyen » sinon. */
+const delaiMenu = () => DELAIS_MENU.find((d) => d.code === prefs.lire(`delaiMenu.${compteAffiche()}`, null)) || DELAIS_MENU[1];
+
+function oublierSurvolMenu() {
+  clearTimeout(etat.survolMenu);
+  for (const b of $$("#espaces button.en-attente")) b.classList.remove("en-attente");
+}
+
 function ouvrirPanneau(g) {
+  oublierSurvolMenu();
+  etat.ouvertAuSurvol = 0;
   const p = $("#panneau-menu");
   etat.panneau = g;
   const liste = g === "*" ? [...etat.groupesTout] : [[g, etat.groupes.get(g)]];
@@ -594,6 +611,7 @@ function ouvrirPanneau(g) {
 }
 
 function fermerPanneau() {
+  oublierSurvolMenu();
   etat.panneau = null;
   $("#panneau-menu").hidden = true;
   for (const b of $$("#espaces button")) b.classList.remove("ouvert");

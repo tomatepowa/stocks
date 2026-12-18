@@ -124,7 +124,7 @@ référentiels officiels dans [README.md](README.md).
 | `web/fichcomp.js` | FICHCOMP et lignes de facture (`#fichcomp`) : fichiers d'un établissement et d'une période, délivrances hors des fichiers |
 | `web/sejours.js` | Choix du séjour d'une sortie ou d'un retour, identité affichée, délivrances sur la fiche d'un séjour |
 | `web/echanges.js` | Échanges avec le dossier patient (`#echanges`) : connexions, UF à faire correspondre, messages, rejeu ; jeton FHIR sur la fiche d'une connexion |
-| `web/session.js` | Qui est connecté : `peut("ArticlesGerer")`, `requete` (seul à appeler `fetch` avec `appelSession`), connexion, reconnexion par-dessus la saisie, verrouillage, changement d'utilisateur |
+| `web/session.js` | Qui est connecté : `peut("ArticlesGerer")`, `requete` (seul à appeler `fetch` avec `appelSession`), connexion, reconnexion par-dessus la saisie, verrouillage, changement d'utilisateur, « Mes préférences » (par compte, gardées par le poste) |
 | `web/comptes.js` | Comptes et profils (`#comptes`) : comptes, profils et leur périmètre, droits à cocher, jetons des programmes |
 | `web/dupliquer.js` | Dupliquer : toute fiche (`#fichier/nouveau?copie=ID`, fiches liées au choix), commande (`#achats?copie=`), réception (`#receptionner?copie=`), bon (`#preparer?type=…&copie=`, `&ligne=ID`) |
 | `front/src/`, `front/parcours/` | Écrans Vue (pour l'instant une page technique, `/ecrans/`) et leurs appels à l'API (`api/client.ts`, `api/session.ts` pour `peut` ; types tirés du Rust, `api/types.ts`, jamais écrits à la main) ; parcours Playwright |

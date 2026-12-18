@@ -248,10 +248,34 @@ function dessinerMoi() {
   const zone = $("#moi");
   zone.hidden = false;
   zone.innerHTML = `<details class="plus-actions"><summary title="${esc(nomDe(moi))} (${esc(moi.identifiant)})"><span class="moi-nom">${esc(nomDe(moi))}</span> ▾</summary>
-      <div class="menu-actions">${moi.origine === "local" ? `<button type="button" class="moi-mdp">Changer mon mot de passe</button>` : ""}<button type="button" class="moi-quitter">Se déconnecter</button></div></details>
+      <div class="menu-actions"><button type="button" class="moi-prefs">Mes préférences</button>${moi.origine === "local" ? `<button type="button" class="moi-mdp">Changer mon mot de passe</button>` : ""}<button type="button" class="moi-quitter">Se déconnecter</button></div></details>
     <button type="button" class="petit moi-changer" title="Laisser la place à quelqu'un d'autre : ce qui est affiché n'est pas gardé">⇄<span> Changer d'utilisateur</span></button>`;
+  $(".moi-prefs", zone).addEventListener("click", () => { $("details", zone).open = false; ouvrirPreferences(); });
   $(".moi-mdp", zone)?.addEventListener("click", () => { $("details", zone).open = false; changerMotDePasse(); });
   for (const b of $$(".moi-quitter, .moi-changer", zone)) b.addEventListener("click", changerUtilisateur);
+}
+
+/** Préférences de la personne, gardées par ce poste ; chaque réglage vaut aussitôt. */
+function ouvrirPreferences() {
+  const d = document.createElement("dialog");
+  d.className = "session leger";
+  d.innerHTML = `<form class="connexion" method="dialog"><h2>Mes préférences</h2>
+    <label class="champ"><span>Ouverture du menu au survol : délai</span>
+      <input type="range" name="delai_menu" min="0" max="${DELAIS_MENU.length - 1}" step="1" value="${DELAIS_MENU.indexOf(delaiMenu())}"></label>
+    <div class="crans" aria-hidden="true">${DELAIS_MENU.map((x) => `<span>${x.libelle}</span>`).join("")}</div>
+    <p class="aide-champ">Temps pendant lequel la souris reste sur un menu avant qu'il s'ouvre. Un clic l'ouvre tout de suite.</p>
+    <div class="actions"><button class="principal">Fermer</button></div></form>`;
+  document.body.append(d);
+  const curseur = $("input", d);
+  const montrer = () => {
+    curseur.setAttribute("aria-valuetext", DELAIS_MENU[curseur.value].libelle);
+    $$(".crans span", d).forEach((s, i) => s.classList.toggle("choisi", i === Number(curseur.value)));
+  };
+  curseur.addEventListener("input", () => { prefs.ecrire(`delaiMenu.${moi.id}`, DELAIS_MENU[curseur.value].code); montrer(); });
+  d.addEventListener("keydown", (ev) => ev.stopPropagation());
+  d.addEventListener("close", () => d.remove());
+  montrer();
+  d.showModal();
 }
 
 /** Change son mot de passe. `oblige` : le provisoire doit l'être avant d'aller plus loin. */
