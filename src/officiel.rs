@@ -47,6 +47,7 @@ pub async fn importer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
     noter_import(&tx, table, &libelle, &version, &fichier, lignes as i64, None, None, None).await?;
     collecte::noter_import_direct(&tx, table, &libelle, &version, &fichier, lignes).await?;
     tx.commit().await?;
+    drop(c); // rendue avant d'en demander une autre
     imports(State(etat)).await
 }
 
@@ -160,6 +161,7 @@ async fn importer_par_paquets(etat: Arc<Etat>, table: &str, etape: &str, corps: 
     let tx = c.transaction().await?;
     collecte::noter_import_direct(&tx, table, &libelle, &version, &fichier, n as i32).await?;
     tx.commit().await?;
+    drop(c); // rendue avant d'en demander une autre
     imports(State(etat)).await
 }
 

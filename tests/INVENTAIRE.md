@@ -282,6 +282,7 @@ Les réglages globaux sont changés, vérifiés, puis remis en place.
 - ✅ PAR01 `commande_stupefiants_a_part` = oui : stupéfiants sur une commande à part.
 - ✅ PAR02 `ecart_prix_alerte` = 0 : jamais de confirmation.
 - ✅ PAR03 Alerte de conservation coupée.
+- ✅ PAR04 Réglages enregistrés par plus de postes à la fois que de connexions à la base : chacun aboutit.
 - ✅ MET01 Métiers (pharmacie, économat, bloc, comptabilité, commissaire aux comptes) : menu à leur mesure, listes ouvertes sur leurs types de produits, lieux de travail de leurs rôles de magasin (un arsenal est un lieu à lui seul) ; pas un droit.
 
 ## Règles de la base : SQL

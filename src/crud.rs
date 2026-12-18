@@ -146,6 +146,7 @@ pub async fn modifier_parametres(
         tx.execute("update parametre set valeur = $2 where cle = $1", &[cle, &valeur]).await?;
     }
     tx.commit().await?;
+    drop(c); // rendue avant d'en demander une autre (cas PAR04)
     parametres(State(etat)).await
 }
 

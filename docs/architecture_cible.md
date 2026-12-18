@@ -41,7 +41,7 @@ Nettoyage et nouvelle fonction ne vont pas dans le même envoi.
 - **`Contexte`** : qui agit. Une route qui écrit au nom de quelqu'un le demande et ouvre sa transaction par `ctx.transaction(&mut c)`. L'auteur
   est encore toujours le « poste local » ; les droits et leur périmètre s'y ajouteront à l'étape 2, la session à l'étape 3.
 - **Une seule connexion à la base par demande** : en demander une deuxième en gardant la première bloque tout le serveur dès que les
-  16 connexions sont prises en même temps (cas REC11).
+  16 connexions sont prises en même temps (cas REC11 et PAR04) ; la rendre (`drop(c)`) avant d'appeler une autre route.
 
 ## Préparer les droits
 
