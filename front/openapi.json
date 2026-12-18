@@ -5926,6 +5926,10 @@
               "null"
             ]
           },
+          "recoit_fournisseurs": {
+            "description": "Reçoit des fournisseurs",
+            "type": "boolean"
+          },
           "type": {
             "description": "Type de magasin",
             "enum": [
@@ -5941,6 +5945,7 @@
           "code",
           "libelle",
           "type",
+          "recoit_fournisseurs",
           "ordre",
           "actif"
         ],
@@ -11770,6 +11775,13 @@
             "description": "Ordre d'affichage",
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "recoit_fournisseurs": {
+            "description": "Reçoit des fournisseurs",
+            "type": [
+              "boolean",
               "null"
             ]
           },

@@ -275,6 +275,9 @@ sans rien de HTTP. Puis la route, dans `src/routes/` : `#[utoipa::path(…)]` de
 - **Rôles des magasins** (réserve de pharmacie, dépôt, armoire de service, économat…) : table `role_magasin`, paramétrable,
   rôle obligatoire ; son `type` donne celui du magasin (un seul choix à faire). Approvisionnement en un champ
   (`approvisionnement` : fournisseurs, un autre magasin, les deux ; `reception_directe` en est déduit).
+  **Réception au bloc** : un magasin de service dont le rôle le permet (`role_magasin.recoit_fournisseurs`, l'arsenal) reçoit aussi des fournisseurs, d'office, mais
+  seulement des dispositifs médicaux (`type_recoit`) ; la ligne y reste. Les commandes se livrent toujours à la pharmacie. Qui ne voit pas les prix reçoit au prix de la
+  commande, sinon au tarif ; sans tarif, refusé. Convention de l'arsenal, sinon de la pharmacie qui le remplit : `conventions_du_magasin` (cas REC12).
 - **Emplacements spéciaux** (frigo, congélateur, coffre des stupéfiants, réserve des DMI) : ce sont des emplacements d'un
   magasin, plus des magasins (table `type_emplacement`, paramétrable, `emplacement.type`). Les règles suivent leurs propriétés
   (`conservation`, `securise_stupefiants`, `nature`), jamais un code. Un stupéfiant n'entre que dans un emplacement sécurisé

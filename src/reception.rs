@@ -132,6 +132,8 @@ pub async fn recevoir(ctx: &Contexte, corps: Reception) -> Result<String, Erreur
         .get(0);
     let mut commun = champs(&corps);
     commun.extend([("type".into(), "reception".into()), ("reception_id".into(), reception.into()), ("regime".into(), regime.into())]);
+    let achat = commun["regime"] == "propre";
+    let voit_les_prix = ctx.peut_comme(Droit::PrixLire, Droit::Receptionner);
     let mut crees = Vec::with_capacity(corps.lignes.len());
     for (i, l) in corps.lignes.iter().enumerate() {
         let n = i + 1;
@@ -146,6 +148,10 @@ pub async fn recevoir(ctx: &Contexte, corps: Reception) -> Result<String, Erreur
         if !m.contains_key("quantite") && !m.contains_key("nombre") {
             return Err(Erreur::invalide(format!("Ligne {n} : quantité obligatoire")));
         }
+        // Qui ne voit pas les prix (bloc, magasinier) n'a pas à en saisir : celui de la commande, sinon le tarif.
+        if achat && !voit_les_prix && !m.contains_key("prix_unitaire") && !m.contains_key("prix_achat") {
+            m.insert("prix_unitaire".into(), prix_connu(&tx, &m, n).await?);
+        }
         crees.push(inserer(&tx, m, n).await?.to_string());
     }
     if !corps.solder.is_empty() {
@@ -155,21 +161,38 @@ pub async fn recevoir(ctx: &Contexte, corps: Reception) -> Result<String, Erreur
     Ok(format!("[{}]", crees.join(",")))
 }
 
+/// Prix d'une ligne achetée que la personne ne voit pas : celui de la commande servie, sinon le tarif du fournisseur.
+async fn prix_connu(tx: &Transaction<'_>, ligne: &Map<String, Value>, n: usize) -> Result<Value, Erreur> {
+    let prix: Option<String> = tx
+        .query_one(
+            "select coalesce((select l.prix_unitaire from commande_ligne l where l.id = x.commande_ligne_id),
+                    (select t.prix_unitaire_ht from prix_en_vigueur(x.article_id, x.fournisseur_id,
+                        coalesce(x.proprietaire_destination_id, (select etablissement_id from magasin where id = x.magasin_destination_id)),
+                        x.conditionnement_id) t))::text
+               from json_populate_record(null::mouvement, $1::text::json) x",
+            &[&Value::Object(ligne.clone()).to_string()],
+        )
+        .await?
+        .get(0);
+    prix.map(Value::from).ok_or_else(|| {
+        Erreur::invalide(format!("Ligne {n} : aucun tarif de ce fournisseur pour cet article ; faites-le renseigner par la pharmacie. Rien n'a été enregistré."))
+    })
+}
+
 /// Régime d'un colis dont rien ne dit s'il est acheté ou en dépôt : celui de la convention du fournisseur dans ce magasin.
 /// Une ligne qui sert une commande est un achat.
 async fn regime_propose(tx: &Transaction<'_>, magasin: i64, fournisseur: i64, lignes: &[LigneRecue]) -> Result<String, Erreur> {
     let r = tx
         .query_one(
-            "select count(*) filter (where c.fournisseur_id = $2 and x.commande_ligne_id is null), count(*),
-                    string_agg(distinct a.code, ', ') filter (where c.fournisseur_id = $2 and x.commande_ligne_id is null)
+            "select count(*) filter (where c.convention_id is not null and x.commande_ligne_id is null), count(*),
+                    string_agg(distinct a.code, ', ') filter (where c.convention_id is not null and x.commande_ligne_id is null)
                from json_populate_recordset(null::mouvement, $3::text::json) x
                left join article a on a.id = x.article_id
-               left join convention_depot_ligne l on l.id = convention_du_produit($1, coalesce(x.reference_id,
+               left join conventions_du_magasin($1, $2) c on c.reference_id = coalesce(x.reference_id,
                     (select k.reference_id from conditionnement k where k.id = x.conditionnement_id),
                     (select min(ac.reference_id) from article_code ac where ac.article_id = x.article_id and ac.cle = cle_code('gtin', x.gtin)
                      having count(distinct ac.reference_id) = 1),
-                    reference_retenue(x.article_id)))
-               left join convention_depot c on c.id = l.convention_id",
+                    reference_retenue(x.article_id))",
             &[&magasin, &fournisseur, &serde_json::to_string(lignes).unwrap_or_default()],
         )
         .await?;
@@ -192,14 +215,10 @@ pub async fn conventions(ctx: &Contexte, params: &Params) -> Result<String, Erre
     };
     let json: String = c
         .query_one(
-            "select coalesce(json_agg(json_build_object('article_id', l.article_id, 'reference_id', l.reference_id, 'convention_id', k.id,
-                        'convention', k.code, 'convenu', l.quantite, 'depot', coalesce(s.ecart + s.convenu, 0), 'produit', r.code,
-                        'retenu', r.id = reference_retenue(l.article_id)) order by r.code), '[]')::text
-               from convention_depot k
-               join convention_depot_ligne l on l.convention_id = k.id
-               join reference r on r.id = l.reference_id
-               left join suivi_depot s on s.convention_id = k.id and s.reference_id = l.reference_id
-              where k.fournisseur_id = $2 and convention_du_produit($1, l.reference_id) = l.id",
+            "select coalesce(json_agg(json_build_object('article_id', c.article_id, 'reference_id', c.reference_id, 'convention_id', c.convention_id,
+                        'convention', c.convention, 'convenu', c.convenu, 'depot', c.depot, 'produit', r.code,
+                        'retenu', r.id = reference_retenue(c.article_id)) order by r.code), '[]')::text
+               from conventions_du_magasin($1, $2) c join reference r on r.id = c.reference_id",
             &[&magasin, &fournisseur],
         )
         .await?

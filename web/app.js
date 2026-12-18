@@ -403,6 +403,8 @@ function contexteFormulaire(form, c, source = etat.courant) {
   if (c.extra === "article" && form.elements.etablissement_id && form.elements.etablissement_id.value) {
     p._utilisable_par = form.elements.etablissement_id.value;
   }
+  // Un fournisseur ne laisse un dépôt que là où il livre.
+  if (c.extra === "magasin" && source.nom === "convention_depot") p._recoit = "oui";
   if (c.extra === "article") {
     const magasin = ["magasin_id", "magasin_source_id", "magasin_destination_id"].map((k) => form.elements[k]).find((el) => el && el.value);
     if (magasin) p._utilisable_magasin = magasin.value;
@@ -1191,7 +1193,7 @@ async function pageFiche(id, valeursInitiales = {}) {
       ${(article ? BONS_FICHE : ["sortie", ...BONS_FICHE]).map((t) => `<a class="bouton" href="${esc(lienBon(t, ligne, article))}">${esc((PREPARATIONS[t] || COMPTAGES[t]).titre)}</a>`).join("")}</div></details>` : "";
   const extra = mouvement + (nouveau ? "" : {
     article: `<button type="button" id="sources" title="Comparer et reprendre les données des centrales">Centrales</button>`,
-    convention_depot: `<a class="bouton" href="#receptionner?regime=depot&fournisseur_id=${ligne && ligne.fournisseur_id}">Recevoir un dépôt</a><a class="bouton" href="#suivi_depot?convention_id=${ligne && ligne.id}">Écarts</a>`,
+    convention_depot: `<a class="bouton" href="#receptionner?regime=depot&fournisseur_id=${ligne && ligne.fournisseur_id}&magasin_id=${ligne && ligne.magasin_id}">Recevoir un dépôt</a><a class="bouton" href="#suivi_depot?convention_id=${ligne && ligne.id}">Écarts</a>`,
     stock: !ligne || ligne.regime === "propre" ? "" : `${ligne.regime === "pret" ? `<a class="bouton" href="#receptionner?regime=pose&stock=${ligne.id}">Poser</a>` : ""}<a class="bouton" href="#preparer?type=retour_fournisseur&regime=${ligne.regime}&fournisseur_id=${ligne.deposant_id}">Rendre au fournisseur</a>`,
     fournisseur: `<a class="bouton" href="#achats?fournisseur_id=${ligne && ligne.id}">Commander</a><a class="bouton" href="#tarifs?fournisseur_id=${ligne && ligne.id}" title="Tous ses prix, à mettre à jour ensemble">Tarifs</a>`,
     etablissement: `<button type="button" id="referencer" title="Créer les articles-sites manquants">Référencer des articles</button>`,
@@ -2736,7 +2738,7 @@ async function syntheseMagasinHtml(m) {
   const stock = `#stock?magasin_id=${m.id}&_lieu=`;
   const euros = (n) => `${Number(n || 0).toLocaleString("fr-FR", { minimumFractionDigits: 0, maximumFractionDigits: 0 })} €`;
   const appro = { fournisseurs: "Reçoit des fournisseurs", magasin: "Approvisionné par", les_deux: "Reçoit des fournisseurs et approvisionné par" }[m.approvisionnement] || "";
-  const source = m.magasin_source_id ? ` <a href="#magasin/${m.magasin_source_id}">${avecCodes(m._l_magasin_source_id)}</a>` : "";
+  const source = m.magasin_source_id ? ` <a href="#magasin/${m.magasin_source_id}">${avecCodes(await etiquette("magasin", m.magasin_source_id))}</a>` : "";
   const speciaux = s.emplacements.filter((x) => x.type);
   const ordinaires = s.emplacements.length - speciaux.length;
   const empl = (x) => {
@@ -2869,6 +2871,7 @@ async function chargerLies(ligne) {
 
 async function historique(vue) {
   const e = etat.courant;
+  if (!peut("JournalLire")) { vue.innerHTML = `<p class="vide">Votre profil ne permet pas de consulter l'historique des fiches.</p>`; return; }
   const lignes = await api(`/api/journal/${e.nom}/${etat.fiche.id}`);
   const libelles = Object.fromEntries(e.champs.map((c) => [c.col, c.libelle]));
   let html = `<ul class="journal">`;

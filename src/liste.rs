@@ -293,8 +293,10 @@ fn d_abord(e: &Entite, params: &Params) -> String {
 fn filtre_special(cle: &str, table: &str) -> Option<&'static str> {
     match (cle, table) {
         ("_reception", "magasin") => Some("magasin_peut_recevoir(t.id, $::text::bigint)"),
-        // Magasins qui reçoivent des fournisseurs (livraison d'une commande).
+        // Magasins où se livre une commande.
         ("_livrable", "magasin") => Some("(t.type <> 'service' and (t.magasin_source_id is null or t.reception_directe) and $::text <> '')"),
+        // Magasins qui reçoivent des fournisseurs, l'arsenal du bloc compris (dépôt d'un fournisseur).
+        ("_recoit", "magasin") => Some("((t.magasin_source_id is null or t.reception_directe) and $::text <> '')"),
         // Établissements dont ce magasin peut garder le stock ; UF qu'il peut servir.
         ("_admis_magasin", "etablissement") => Some("proprietaire_admis($::text::bigint, t.id)"),
         ("_admis_magasin", "uf") => Some("proprietaire_admis($::text::bigint, t.etablissement_id)"),

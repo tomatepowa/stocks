@@ -30,8 +30,8 @@ function emplacementDedie(a, emplacements) {
   return emplacements.filter(note).sort((x, y) => note(y) - note(x) || x.id - y.id)[0];
 }
 
-/** Fiche magasin : le type suit le rôle choisi (il décide des champs montrés), et une armoire de service est toujours
- *  approvisionnée par un autre magasin. Seuls les rôles actifs se proposent, en gardant celui déjà porté. */
+/** Fiche magasin : le type suit le rôle choisi (il décide des champs montrés). Un magasin de service est toujours approvisionné par
+ *  un autre ; si son rôle le permet (arsenal), il reçoit aussi des fournisseurs, d'office. Seuls les rôles actifs se proposent, en gardant celui déjà porté. */
 function typeDuRole(form) {
   const role = form.elements.role;
   if (!role) return;
@@ -42,8 +42,9 @@ function typeDuRole(form) {
       o.hidden = o.disabled = !(r && (r.actif || o.defaultSelected));
     }
   }
-  const type = (roleMagasin(role.value) || {}).type || "";
-  form.dataset.type = type;
+  const { type = "", recoit_fournisseurs: permis } = roleMagasin(role.value) || {};
+  const service = type === "service", change = form.dataset.role !== undefined && form.dataset.role !== role.value;
+  Object.assign(form.dataset, { type, role: role.value, recoit: type && (!service || permis) ? "oui" : "" });
   // Le type se lit dès le choix du rôle ; les emplacements spéciaux n'existent qu'une fois le magasin créé.
   const champType = form.querySelector('.champ[data-col="type"] input');
   const choixType = (etat.entites.magasin.champs.find((c) => c.col === "type") || {}).extra || [];
@@ -51,8 +52,11 @@ function typeDuRole(form) {
   const speciaux = form.querySelector('.champ[data-col="speciaux"]');
   if (speciaux && !(etat.fiche && etat.fiche.id)) speciaux.hidden = true;
   const appro = form.elements.approvisionnement;
-  if (type === "service" && appro && appro.value !== "magasin") appro.value = "magasin";
-  else if (type && appro && !appro.value) appro.value = "fournisseurs";
+  if (!type || !appro) return;
+  if (appro.tagName === "SELECT") for (const o of appro.options) if (o.value === "fournisseurs") o.hidden = o.disabled = service;
+  if (service && !permis) appro.value = "magasin";
+  else if (service && (change || !["magasin", "les_deux"].includes(appro.value))) appro.value = "les_deux";
+  else if (!appro.value) appro.value = "fournisseurs";
 }
 
 const parametre = (cle, defaut = "") => ((etat.parametres || {})[cle] ?? defaut);

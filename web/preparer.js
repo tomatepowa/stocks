@@ -230,7 +230,7 @@ async function suivreDestinataire(form) {
 /** D'après quoi se remplit chaque type de bon. Un retour ne mélange pas les fournisseurs, ni une sortie les services. */
 const SELECTIONS = {
   transfert: (form) => [sourceRecue("reception"), sourceDotation(() => valeursNonVides({ etablissement_id: form.elements.site.value })), sourceRecue("commande")],
-  retour_fournisseur: (form) => ["reception", "commande"].map((cible) =>
+  retour_fournisseur: (form) => ["reception", ...(peut("CommandesLire") ? ["commande"] : [])].map((cible) =>
     sourceRecue(cible, () => valeursNonVides({ fournisseur_id: form.elements.fournisseur_id.value }), memeFournisseur)),
   sortie: (form) => [...(form._bon ? [] : [sourceDotation(() => ({ _admis_magasin: etat.lieu.id }), (docs) => (docs.length > 1 ? "Un bon sert un seul service" : ""))]), sourceRecue("reception")],
 };

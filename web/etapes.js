@@ -17,7 +17,7 @@ const MENUS = {
   pharmacie: { retirer: [] },
   economat: { retirer: ["recevoir_depot", "convention_depot", "suivi_depot", "depots", "rendre_depot", "recevoir_pret", "prets", "pose_pret", "rendre_pret", "hybrides", "poses", "ruptures", "registre", "admin_pui", "rappel", "en_sus", "fichcomp", "sejour", "risque_service",
     "carte_referentiels", "referentiel", "source_externe", "mises_a_jour", "import", "codes", "societes", "echanges", "connexion", "uf_externe"] },
-  bloc: { garder: ["receptionner", "suivi_depot", "depots", "recevoir_pret", "prets", "pose_pret", "rendre_pret", "reception", "vue_stock", "stock", "lot", "mouvement", "inventaire", "deplacement", "destruction",
+  bloc: { garder: ["receptionner", "retour_fournisseur", "convention_depot", "suivi_depot", "recevoir_depot", "depots", "rendre_depot", "recevoir_pret", "prets", "pose_pret", "rendre_pret", "reception", "vue_stock", "stock", "lot", "mouvement", "inventaire", "deplacement", "destruction",
     "sortie", "retour_service", "transfert", "distributions", "sejour", "rappel", "article", "reference", "fournisseur"] },
   comptabilite: { garder: ["commande", "tarifs", "reception", "vue_stock", "stock", "convention_depot", "suivi_depot", "depots", "prets", "hybrides", "poses", "mouvement", "distributions", "valorisation", "cessions",
     "article", "famille", "fournisseur", "etablissement", "entite_juridique", "compte_entite"] },
@@ -72,7 +72,7 @@ async function chargerLieux() {
   for (const m of magasins) {
     const cle = m.type === "service" ? `service/${m.id}` : [m.type, m.etablissement_id, m.pui_id].join("/");
     if (!lieux.has(cle)) lieux.set(cle, { id: m.id, type: m.type, pui_id: m.pui_id, etablissement_id: m.etablissement_id,
-      site: decouper(m._l_etablissement_id)[1], pui: decouper(m._l_pui_id)[1], libelle: m.libelle, magasins: new Set() });
+      recoit: m.approvisionnement !== "magasin", site: decouper(m._l_etablissement_id)[1], pui: decouper(m._l_pui_id)[1], libelle: m.libelle, magasins: new Set() });
     lieux.get(cle).magasins.add(m.id);
   }
   etat.lieux = [...lieux.values()];
@@ -299,7 +299,8 @@ function travailDuLieu(l) {
 }
 
 function travailComplet(l) {
-  const pui = l.type === "pui";
+  // Un arsenal reçoit et garde des dépôts comme la pharmacie ; les commandes, elles, se livrent à la pharmacie.
+  const pui = l.type === "pui", service = l.type === "service", depots = l.recoit && l.type !== "economat";
   return {
     Commander: {
       compteurs: [["article à commander", "articles à commander", "#achats"],
@@ -309,12 +310,12 @@ function travailComplet(l) {
         ["tarif à vérifier", "tarifs à vérifier", "#tarifs?ecarts=oui"]],
       actions: [["Réapprovisionner", "#achats"]],
     },
-    Recevoir: {
-      compteurs: [["commande à recevoir", "commandes à recevoir", "#commande?etape=Recevoir&_attendue=oui"],
+    ...(l.recoit ? { Recevoir: {
+      compteurs: service ? [] : [["commande à recevoir", "commandes à recevoir", "#commande?etape=Recevoir&_attendue=oui"],
         ["commande en retard", "commandes en retard", "#commande?etape=Recevoir&_attendue=retard", true],
         ["commande reçue en partie", "commandes reçues en partie", "#commande?etape=Recevoir&statut=partielle"]],
-      actions: [["Réceptionner un colis", "#receptionner"]],
-    },
+      actions: [["Réceptionner un colis", "#receptionner"], ...(service ? [["Retour au fournisseur", OUTILS.retour_fournisseur[3]]] : [])],
+    } } : {}),
     Stocker: {
       compteurs: [["article en rupture", "articles en rupture", `#article?etape=Stocker&_rupture=lieu`, true],
         ["lot périmé à retirer", "lots périmés à retirer", "#stock?etape=Stocker&_peremption=perime", true],
@@ -335,10 +336,10 @@ function travailComplet(l) {
     },
     ...(l.type === "economat" ? {} : {
       "Dépôt": {
-        compteurs: [...(pui ? [["produit à compléter par le fournisseur", "produits à compléter par le fournisseur", "#suivi_depot?etat=a_completer", true],
+        compteurs: [...(depots ? [["produit à compléter par le fournisseur", "produits à compléter par le fournisseur", "#suivi_depot?etat=a_completer", true],
             ["produit en excès", "produits en excès", "#suivi_depot?etat=en_exces"]] : []),
           ["produit acheté et en dépôt ici", "produits achetés et en dépôt ici", OUTILS.hybrides[3]]],
-        actions: pui ? [["Recevoir un dépôt", OUTILS.recevoir_depot[3]], ["Conventions", "#convention_depot"]] : [["Stock en dépôt", OUTILS.depots[3]]], circuit: "depot",
+        actions: depots ? [["Recevoir un dépôt", OUTILS.recevoir_depot[3]], ["Conventions", "#convention_depot"]] : [["Stock en dépôt", OUTILS.depots[3]]], circuit: "depot",
       },
       "Prêt": {
         compteurs: [["pièce en attente de pose", "pièces en attente de pose", "#stock?_pret=attente"],

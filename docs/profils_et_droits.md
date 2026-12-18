@@ -21,7 +21,7 @@ pharmacien gérant limité à sa PUI en règle les magasins, les seuils et le li
 
 | Profil | Peut | Ne peut pas | Périmètre |
 |---|---|---|---|
-| Bloc (IBODE, référent DMI) | Poser un DMI, prêté ou non ; stock et inventaire de l'arsenal ; rappel de lot | Commander, voir les tarifs, régler les articles | Son arsenal, ses UF |
+| Bloc (IBODE, référent DMI) | Réceptionner à l'arsenal (achat au tarif, dépôt, prêt), rendre au fournisseur ; poser un DMI, prêté ou non ; stock et inventaire de l'arsenal ; rappel de lot | Commander, voir les tarifs, régler les articles | Son arsenal, ses UF |
 | Cadre de service | Voir le stock de l'armoire, les dotations, les consommations | Modifier le stock de la PUI | Ses UF |
 | Soignant | Voir l'armoire ; déclarer une sortie ou un retour si le site le permet | Le reste | Ses UF |
 

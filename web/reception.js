@@ -21,6 +21,7 @@ async function pageReception() {
   // Réceptionner la même chose (#receptionner?copie=REC000012) : même fournisseur, mêmes magasins et quantités.
   const copie = await documentACopier(p, "reception");
   if (copie) r.magasin = copie.doc.magasin_id;
+  else if (p.get("magasin_id")) r.magasin = p.get("magasin_id");  // convention de dépôt : le magasin qui garde le dépôt
   // Le circuit du colis : celui de l'adresse, de la réception copiée, sinon l'achat. L'économat n'achète que.
   const circuits = (etat.natures || []).some((n) => n.depot_pret) && (etat.lieu || {}).type !== "economat";
   const regimeInitial = MODES_RECEPTION[p.get("regime")] ? p.get("regime") : copie && MODES_RECEPTION[copie.doc.regime] ? copie.doc.regime : "propre";
@@ -86,7 +87,7 @@ async function pageReception() {
       marquerMenu("receptionner");
       marquerCircuit(mode.circuit);
       for (const b of $$(".circuits-choix [data-mode]")) b.setAttribute("aria-checked", String(b.dataset.mode === r));
-      form.classList.toggle("rc-sans-prix", r !== "propre");
+      form.classList.toggle("rc-sans-prix", r !== "propre" || !peut("PrixLire"));
       form.classList.toggle("rc-mode-pose", r === "pose");
       pose.hidden = r !== "pose";
       $(".rc-pret", form).hidden = r !== "pret";
@@ -133,7 +134,7 @@ async function pageReception() {
   });
   form.addEventListener("submit", (ev) => { ev.preventDefault(); enregistrerReception(form); });
   activerScanReception(form);
-  form._attendues = await api("/api/commandes/attendues");
+  form._attendues = await lireAttendues();
   const voulue = codeAdresse() && (await api(`/api/e/commande/${encodeURIComponent(codeAdresse())}`).catch(() => null));
   const commande = voulue ? form._attendues.find((c) => c.id === voulue.id)
     : article && commandesPossibles(form).find((c) => c.lignes.some((l) => l.article_id === article.id && Number(l.reste) > 0));
@@ -174,6 +175,9 @@ async function copierReception(form, { doc, lignes }) {
 // ------------------------------------------------------------------ Commandes attendues
 
 const commandesChargees = (form) => new Set($$("tbody tr", form).filter((tr) => tr._cde).map((tr) => tr._cde.id));
+
+/** Commandes à recevoir ; aucune pour qui ne voit pas les commandes (bloc, magasinier). */
+const lireAttendues = async () => (peut("CommandesLire") ? api("/api/commandes/attendues") : []);
 
 /** Commandes qui peuvent rejoindre ce colis : du même fournisseur, pour le même établissement et le lieu où l'on reçoit. */
 function commandesPossibles(form) {
@@ -637,8 +641,8 @@ function marquerMagasinLigne(form, tr) {
   $(".rc-magasin", tr).title = autre ? "Cette ligne n'arrive pas dans le magasin par défaut" : "";
 }
 
-/** Choisit le magasin d'arrivée d'une ligne dont le magasin n'a pas été fixé à la main, parmi les
- *  magasins du même établissement qui peuvent recevoir l'article :
+/** Choisit le magasin d'arrivée d'une ligne dont le magasin n'a pas été fixé à la main. Reçu à l'arsenal, ce qu'il peut recevoir y
+ *  reste ; un colis de la pharmacie n'y part jamais d'office. Sinon, parmi les magasins du même établissement qui peuvent recevoir l'article :
  *  1. un magasin où l'article est géré (seuils de stock), le magasin par défaut en premier ;
  *  2. un magasin qui a un emplacement dédié : coffre pour un stupéfiant, réserve du type de l'article
  *     (réserve des DMI pour un DMI), frigo pour un produit réfrigéré, congélateur pour un congelé ;
@@ -656,7 +660,8 @@ async function placerLigneReception(form, tr) {
       api(`/api/e/article_magasin?article_id=${article}&actif=true&limit=200`),
       api(`/api/e/emplacement?actif=true&etablissement_id=${etab}&limit=2000`),
     ]);
-    const ids = possibles.map((m) => String(m.id));
+    const auBloc = possibles.some((m) => m.type === "service" && String(m.id) === defaut);
+    const ids = possibles.filter((m) => (auBloc ? String(m.id) === defaut : m.type !== "service")).map((m) => String(m.id));
     const gere = geres.map((g) => String(g.magasin_id)).filter((id) => ids.includes(id));
     const dedies = [...new Set(emps.filter((x) => emplacementDedie(a, [x])).map((x) => String(x.magasin_id)))].filter((id) => ids.includes(id));
     choix = (gere.includes(defaut) && defaut) || gere[0]
@@ -747,7 +752,7 @@ async function preparerLigneReception(form, tr, uniteVoulue, magasinFixe = false
   const [a, lots, conds, tarifs, produits, formes] = await Promise.all([articleDuSite(article, etab),
     api(`/api/reception/lots?article_id=${article}${magasin ? `&magasin_id=${magasin}` : ""}${avant ? `&fournisseur_id=${avant}` : ""}`),
     api(`/api/e/conditionnement?article_id=${article}&limit=200`),
-    api(`/api/e/article_fournisseur?article_id=${article}&actif=true&limit=200`),
+    peut("PrixLire") ? api(`/api/e/article_fournisseur?article_id=${article}&actif=true&limit=200`) : [],
     api(`/api/e/reference?article_id=${article}&limit=100`), formesConditionnement()]);
   const jour = aujourdhuiIso();
   tr._tarifs = tarifs.filter((x) => (!etab || !x.etablissement_id || x.etablissement_id === etab) && (x.date_debut || "") <= jour && (x.date_fin || "9999") >= jour);
@@ -797,7 +802,7 @@ async function preparerLigneReception(form, tr, uniteVoulue, magasinFixe = false
 
 function totalReception(form) {
   let total = 0, n = 0;
-  $("#rc-catalogue").hidden = !form.elements.fournisseur_id.value || !form.elements.magasin_destination_id.value;
+  $("#rc-catalogue").hidden = !peut("CommandesLire") || !form.elements.fournisseur_id.value || !form.elements.magasin_destination_id.value;
   for (const tr of $$("tbody tr", form)) {
     const q = Number($("[name=quantite]", tr).value || 0), p = Number($("[name=prix]", tr).value || 0);
     $(".rc-montant", tr).textContent = q && p ? `${nf.format(+(q * p).toFixed(2))} €` : "";
@@ -844,7 +849,7 @@ function recapReception(form, solder) {
       lot: [v("numero_serie") && `n° ${esc(v("numero_serie"))}`, v("lot") ? esc(v("lot")) : "", v("peremption") && `<span class="${classePeremption(v("peremption"))}">${dateFr(v("peremption"))}</span>`].filter(Boolean).join(" · "),
       lieu: avecCodes(texteCombo("ligne_magasin_id", tr) || texteCombo("magasin_destination_id", form)) + (texteCombo("emplacement_destination_id", tr) ? ` <span class="discret">· ${esc(texteCombo("emplacement_destination_id", tr))}</span>` : ""),
       quantite: libUnite ? `${nf.format(q)} × ${esc(libUnite)}${soit ? `<div class="discret">${esc(soit)}</div>` : ""}` : esc(soit || nf.format(q)),
-      montant: !paye ? "" : q && p !== null ? `${nf.format(+(q * p).toFixed(2))} €` : p === null ? `<span class="recap-motif">sans prix</span>` : "",
+      montant: !paye || !peut("PrixLire") ? "" : q && p !== null ? `${nf.format(+(q * p).toFixed(2))} €` : p === null ? `<span class="recap-motif">sans prix</span>` : "",
       alerte: [esc(tr._ecartFournisseur || ""), alertePrix].filter(Boolean).join("<br>"),
     };
   });
@@ -867,7 +872,7 @@ function recapReception(form, solder) {
     entete: [["Fournisseur", avecCodes(texteCombo("fournisseur_id", form))], ["BL", esc(form.elements.document.value.trim())], ["Commande", cdes.map(codeHtml).join(" ")],
       ["Circuit", paye ? "" : regimeHtml(regime)], ["Intervention le", regime === "pret" ? dateFr(form.elements.intervention_le.value) : ""],
       ["Commentaire", regime === "pret" ? esc(form.elements.commentaire.value.trim()) : ""]],
-    lignes, total: paye ? `${nf.format(+total.toFixed(2))} € HT` : "",
+    lignes, total: paye && peut("PrixLire") ? `${nf.format(+total.toFixed(2))} € HT` : "",
     notes: [solder.length ? `${pluriel(solder.length, "article")} ne ser${solder.length > 1 ? "ont" : "a"} plus attendu${solder.length > 1 ? "s" : ""}` : "",
       paye ? "Le stock et le PUMP changent à l'enregistrement ; la réception ne se modifie plus."
         : regime === "pret" ? "Le matériel prêté attend sa pose, sans valeur ni PUMP ; ce qui n'est pas posé sera rendu au fournisseur."
@@ -1025,7 +1030,7 @@ async function enregistrerReception(form) {
     if (!(await demander(`Ne plus attendre ${pluriel(solder.length, "article")} ?\nAucun produit n'est reçu.`, "Ne plus attendre"))) return;
     try {
       for (const id of solder) await api(`/api/e/commande_ligne/${id}`, { method: "PUT", body: JSON.stringify({ soldee: true }) });
-      form._attendues = await api("/api/commandes/attendues");
+      form._attendues = await lireAttendues();
       await nouveauColis(form);
       zone.innerHTML = `<span class="message ok">${pluriel(solder.length, "article")} : plus attendu${solder.length > 1 ? "s" : ""}.</span>`;
     } catch (err) { zone.innerHTML = `<span class="message erreur">${esc(err.message)}</span>`; }
@@ -1054,7 +1059,7 @@ async function enregistrerReception(form) {
   try {
     const faits = await api("/api/reception", { method: "POST", body: JSON.stringify(corps) });
     const servies = [...commandesChargees(form)].map((id) => form._attendues.find((c) => c.id === id));
-    form._attendues = await api("/api/commandes/attendues");
+    form._attendues = await lireAttendues();
     const suites = servies.map((c) => {
       const encore = form._attendues.find((x) => x.id === c.id);
       return `<span data-suite="${c.id}"><a href="#commande/${c.id}">${codeHtml(c.code)}</a> : ${encore ? `il reste ${pluriel(resteALivrer(encore), "article")} à livrer <button type="button" class="petit">Ne plus attendre</button>` : "plus rien à livrer"}</span>`;
@@ -1062,12 +1067,12 @@ async function enregistrerReception(form) {
     const total = faits.reduce((s, m) => s + Number(m.quantite) * Number(m.prix_unitaire || 0), 0);
     $("#rc-resultat").innerHTML = `<div class="prix-connus"><div class="prix-connus-tete"><strong>Réception <a href="#reception/${faits[0]._reception}">${esc(faits[0]._reception)}</a> enregistrée${corps.document ? ` : BL ${esc(corps.document)}` : ""}</strong>
       <span class="compte">${pluriel(faits.length, "ligne")}, ${corps.regime === "depot" ? "en dépôt du fournisseur, sans valeur" : corps.regime === "pret" ? `prêt en attente de pose, intervention le ${dateFr(corps.intervention_le)}`
-        : `${nf.format(+total.toFixed(2))} € HT`}</span>${suites}<span class="espace"></span>
+        : peut("PrixLire") ? `${nf.format(+total.toFixed(2))} € HT` : "achat, au tarif du fournisseur"}</span>${suites}<span class="espace"></span>
       <a class="bouton petit" href="#receptionner?copie=${esc(faits[0]._reception)}" title="Nouveau colis avec les mêmes articles et quantités">Réceptionner la même chose</a></div>
       <table><thead><tr><th>Article</th><th>Magasin</th><th>Lot</th><th>Péremption</th><th class="num">Quantité</th><th class="num">Prix unitaire HT</th></tr></thead><tbody>
       ${faits.map((m) => `<tr><td>${avecCodes(m._article)}</td><td>${avecCodes(m._magasin || "")}</td><td>${esc(m.lot || "")}</td>
         <td>${m.peremption ? afficher({ genre: "date" }, m.peremption) : ""}</td><td class="num">${esc(enUnites(m.quantite, m._unite))}</td>
-        <td class="num">${m.prix_unitaire !== null ? nf.format(Number(m.prix_unitaire)) : ""}</td></tr>`).join("")}</tbody></table>
+        <td class="num">${m.prix_unitaire !== null && peut("PrixLire") ? nf.format(Number(m.prix_unitaire)) : ""}</td></tr>`).join("")}</tbody></table>
       <div class="suite" id="rc-suite"></div></div>`;
     zone.innerHTML = "";
     for (const b of $$("[data-suite] button")) {

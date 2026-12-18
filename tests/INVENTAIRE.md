@@ -166,6 +166,8 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ REC09 Lots déjà connus proposés à la réception (lot et péremption repris d'un clic) : en stock dans le magasin d'abord, puis livrés par ce fournisseur, puis les derniers reçus ; périmés écartés.
 - ✅ REC10 Article à plusieurs produits : la ligne dit lequel arrive et ne propose que ses conditionnements ; un produit que le fournisseur du colis ne vend pas est signalé, et le fournisseur ne change que sur demande.
 - ✅ REC11 Colis refusés en même temps, plus nombreux que les connexions à la base : chacun reçoit son motif, le serveur continue de répondre.
+- ✅ REC12 Réception directe à l'arsenal, par un compte du profil Bloc opératoire limité à ce lieu : DM acheté (au tarif, sans voir les prix), dépôt sous la convention de l'arsenal
+  ou de la pharmacie qui le remplit, prêt ; tout y reste ; retours au fournisseur ; refusés : un médicament, une armoire, un article sans tarif, la pharmacie hors périmètre.
 
 ## Bons : BON
 
