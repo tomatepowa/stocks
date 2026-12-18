@@ -1,0 +1,60 @@
+# Architecture cible et plan de refonte
+
+Pour les développeurs qui rejoignent le projet : où va le code, dans quel ordre, et pourquoi. Décidé en décembre 2026.
+Les profils et leurs droits sont dans [profils_et_droits.md](profils_et_droits.md).
+
+## Les couches
+
+| Couche | Son rôle | Ce qu'elle ne fait pas |
+|---|---|---|
+| PostgreSQL | Règles métier et calculs, en petites fonctions nommées | Tout faire dans un seul trigger |
+| Rust, opérations | Une opération = une fonction, sa transaction, le droit qu'elle exige | Connaître HTTP |
+| Rust, routes | Lire la demande, appeler l'opération, répondre | Contenir du SQL |
+| Écrans Vue (`front/`) | Afficher et saisir | Décider d'un droit ou d'une règle |
+
+Une règle vit à un seul endroit. L'écran peut l'anticiper (griser un bouton, prévenir), jamais la remplacer.
+
+## Le plan
+
+| Étape | Contenu | État |
+|---|---|---|
+| 0. Outils | Node, Vite, Vue, TypeScript, tests de navigateur, intégration à Docker et à GitHub | **fait** |
+| 1. Socle Rust | Erreurs, réponses et lecture des paramètres hors de `crud.rs` ; structures serde, et types TypeScript générés à partir d'elles ; **contexte de requête** (qui agit, quels droits, quel périmètre) à la place du « poste local » | à faire |
+| 2. Opérations | Routes et opérations séparées, un droit déclaré sur chacune ; `crud::lister` découpé ; `appliquer_mouvement` découpé en étapes | à faire |
+| 3. Connexion et profils | Comptes, annuaire, sessions, profils paramétrables | à faire |
+| 4. Essai Vue | Un seul écran, la préparation d'un bon (`web/preparer.js`) ; on compare taille, confort et anomalies, puis on confirme ou on arrête | à faire |
+| 5. Conversion | Composants communs (listes de choix, grille, fiche), puis les pages une par une ; l'ancien code part avec chaque page convertie | à faire |
+
+**Les droits passent avant la conversion** : sinon chaque écran serait repris deux fois. D'ici là, pas de gros écran nouveau dans
+l'ancien style.
+
+À chaque étape, le comportement ne change pas : les cas de `tests/` et les parcours de `front/parcours/` réussissent avant et après.
+Nettoyage et nouvelle fonction ne vont pas dans le même envoi.
+
+## Préparer les droits
+
+- **Un droit = une action et un périmètre** (« valider une commande », « PUI du Littoral »). Un profil regroupe des droits. Le code
+  teste le droit, jamais le profil.
+- **Le serveur décide.** Il envoie ses droits à l'écran, qui masque ou grise ; le refus (403) vient toujours de lui.
+- **Ce qui n'est pas déclaré est refusé.** L'API générique `/api/e/…` ouvre presque tous les fichiers par le même chemin : chaque entité
+  de `schema.rs` déclarera ses droits de lecture et d'écriture. Un test passe toutes les routes et échoue si l'une n'en déclare pas.
+- **Trois notions distinctes** : le métier (ce qu'on me montre), le droit (ce que je peux faire), le module (ce qui est installé).
+- **Comptes techniques** : le collecteur, HL7 et FHIR ont leur propre identité.
+
+## Les choix, et leurs raisons
+
+| Choix | Raison |
+|---|---|
+| Les règles restent dans PostgreSQL | Elles s'imposent quelle que soit l'interface ; elles sont déjà testées |
+| Pas d'ORM | Il décrirait les tables une deuxième fois, sans les règles |
+| Vue 3 et TypeScript | Écrans de saisie qui suivent leurs données ; connus des développeurs ; adoptables page par page |
+| Types générés depuis le Rust | Un type écrit à la main peut mentir : le premier écrit ici (`parametres`) était faux, et c'est un parcours qui l'a vu |
+| Pas de bibliothèque de composants | La grille et les fiches sont trop particulières |
+| Pinia et Vue Router ajoutés au premier écran qui en a besoin | Rien d'installé d'avance |
+| Pas de framework au-dessus d'axum | Il convient |
+
+## Questions ouvertes
+
+- **Cohabitation** pendant la conversion : comment une page de `web/` laisse sa place à un écran Vue (menu, adresses, tunnels, saisie en
+  cours). À régler pendant l'essai de l'étape 4 ; rien n'est encore écrit.
+- **Types générés** : outil à choisir à l'étape 1.

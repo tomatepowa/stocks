@@ -45,6 +45,8 @@ référentiels officiels dans [README.md](README.md).
   Tests unitaires du Rust : `cargo test --target-dir target-essai`.
   Tous rejoués par GitHub Actions à chaque envoi (`.github/workflows/tests.yml`). Une règle nouvelle ou une anomalie trouvée
   = un cas (ou `ANOMALIE` dans le cas). Éviter curl depuis Git Bash : les accents s'y abîment.
+- Écrans Vue et parcours dans le navigateur : `front/` (Node 24, voir `front/README.md`). `npm run verifier` (types, tests, construction), puis
+  `npm run parcours` (Playwright, Chrome du poste, base d'essai chargée). Servis sous `/ecrans` ; `docker compose up -d --build` après une modification.
 - Les heredocs contenant `$$(` ou `.remove()` sont bloqués par la vérification de sécurité du shell :
   écrire le script avec Write dans le scratchpad, puis l'exécuter.
 - Écran de l'utilisateur petit (~1366×577 dans Chrome), mais les clients ont des écrans courants : tester une page à 1366×577, 1536×730,
@@ -57,7 +59,9 @@ référentiels officiels dans [README.md](README.md).
   chaînes brutes `r"…"`.
 - **PostgreSQL** : les règles métier vivent en base, dans des triggers PL/pgSQL (voir plus bas). Le Rust
   reste mince.
-- **Front** : JavaScript sans framework, page unique, adresses lisibles (`/articles/MED000005`, voir `adresses.js`) ; dans le code, liens internes par hash (`#fichier`, `#fichier/id ou code`,
+- **Cap** : couches, droits et passage progressif à Vue 3 et TypeScript, dans l'ordre de `docs/architecture_cible.md` ; profils proposés dans
+  `docs/profils_et_droits.md`. Les droits côté serveur passent avant la conversion des écrans ; pas de gros écran nouveau dans l'ancien style.
+- **Front** (`web/`) : JavaScript sans framework, page unique, adresses lisibles (`/articles/MED000005`, voir `adresses.js`) ; dans le code, liens internes par hash (`#fichier`, `#fichier/id ou code`,
   `#fichier/nouveau?col=val`, pages outils `#registre`, `#plan`, `#vue_stock`, `#parametres`, `#codes`,
   `#receptionner`…). Ordre de chargement dans `index.html` : modules, puis `app.js`.
 
@@ -107,6 +111,7 @@ référentiels officiels dans [README.md](README.md).
 | `web/sejours.js` | Choix du séjour d'une sortie ou d'un retour, identité affichée, délivrances sur la fiche d'un séjour |
 | `web/echanges.js` | Échanges avec le dossier patient (`#echanges`) : connexions, UF à faire correspondre, messages, rejeu ; jeton FHIR sur la fiche d'une connexion |
 | `web/dupliquer.js` | Dupliquer : toute fiche (`#fichier/nouveau?copie=ID`, fiches liées au choix), commande (`#achats?copie=`), réception (`#receptionner?copie=`), bon (`#preparer?type=…&copie=`, `&ligne=ID`) |
+| `front/src/`, `front/parcours/` | Écrans Vue (pour l'instant une page technique, `/ecrans/`) et leurs appels à l'API (`api/client.ts`) ; parcours Playwright |
 | `outils/groupe_test.py` | Groupe de cliniques de test (un seul), chargé par l'API, puis un an d'historique |
 | `outils/produits_reels.py` | Produits réels tirés des référentiels importés, pour le générateur |
 | `outils/seuils_test.py` | Articles suivis dans les magasins, avec ou sans seuils (lancé par `groupe_test.py`) |

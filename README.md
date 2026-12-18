@@ -46,6 +46,8 @@ Une sauvegarde faite avant la migration 013 se restaure sans la table EUDAMED (`
 - `src/schema.rs` : description des fichiers de base. Elle fixe les tables et colonnes que l'API expose et sert à dessiner les pages.
 - `src/crud.rs` : API générique (`/api/e/{fichier}`) et historique (`/api/journal/{fichier}/{id}`).
 - `web/` : pages (thème clair uniquement).
+- `front/` : futurs écrans en Vue et TypeScript, et parcours dans le navigateur ([front/README.md](front/README.md)).
+- `docs/architecture_cible.md` : couches, plan de refonte et raisons des choix, pour qui rejoint le projet.
 
 ## Socle actuel
 

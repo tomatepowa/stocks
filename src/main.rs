@@ -64,6 +64,10 @@ struct Cli {
     /// Dossier des pages.
     #[arg(long, default_value = concat!(env!("CARGO_MANIFEST_DIR"), "/web"))]
     web: PathBuf,
+
+    /// Dossier des écrans Vue construits (`npm run construire` dans `front/`), servis sous `/ecrans` ; absent : 404.
+    #[arg(long, default_value = concat!(env!("CARGO_MANIFEST_DIR"), "/front/dist"))]
+    ecrans: PathBuf,
 }
 
 pub struct Etat {
@@ -130,6 +134,12 @@ async fn migrer(pool: &Pool) -> Result<()> {
         println!("migration appliquée : {nom}");
     }
     Ok(())
+}
+
+/// Pages : le navigateur revérifie chaque fichier (sans le retélécharger s'il n'a pas changé), pour qu'une mise à jour
+/// soit vue tout de suite.
+fn sans_cache<S>(service: S) -> SetResponseHeader<S, HeaderValue> {
+    SetResponseHeader::overriding(service, header::CACHE_CONTROL, HeaderValue::from_static("no-cache"))
 }
 
 #[tokio::main]
@@ -241,14 +251,9 @@ async fn main() -> Result<()> {
         .route("/fhir/{*chemin}", any(fhir::servir))
         .route("/api/{*reste}", any(crud::route_inconnue))
         .with_state(etat)
-        // Pages : le navigateur revérifie chaque fichier (sans le retélécharger s'il n'a pas changé),
-        // pour qu'une mise à jour soit vue tout de suite.
-        .fallback_service(SetResponseHeader::overriding(
-            // Une adresse lisible (/articles/MED000005) ouvre la page, qui affiche la fiche demandée.
-            ServeDir::new(&cli.web).fallback(ServeFile::new(cli.web.join("index.html"))),
-            header::CACHE_CONTROL,
-            HeaderValue::from_static("no-cache"),
-        ));
+        .nest_service("/ecrans", sans_cache(ServeDir::new(&cli.ecrans)))
+        // Une adresse lisible (/articles/MED000005) ouvre la page, qui affiche la fiche demandée.
+        .fallback_service(sans_cache(ServeDir::new(&cli.web).fallback(ServeFile::new(cli.web.join("index.html")))));
 
     let adresse = format!("{}:{}", cli.hote, cli.port);
     let ecoute = tokio::net::TcpListener::bind(&adresse).await.with_context(|| format!("écoute sur {adresse}"))?;

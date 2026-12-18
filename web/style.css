@@ -1741,6 +1741,9 @@ dialog.question.sel-fenetre { width: min(clamp(1080px, 72vw, 1480px), calc(100% 
   #etat-serveur { display: none; }
   .aller { min-width: 170px; }
 }
+@media (max-width: 1365px) {
+  .espaces button { padding: 0 7px; }  /* tous les espaces, le métier et le lieu tiennent à 1280 */
+}
 @media (min-width: 1800px) {
   :root { --nav-l: 340px; --marge: 28px; }
   .barre { gap: 8px; padding: 0 16px; }

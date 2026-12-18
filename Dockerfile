@@ -12,6 +12,14 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release \
  && cp target/release/stocks /usr/local/bin/stocks
 
+# Écrans Vue (front/), servis sous /ecrans. Même version de Node dans .github/workflows/tests.yml.
+FROM node:24-slim AS ecrans
+WORKDIR /front
+COPY front/package.json front/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+COPY front ./
+RUN npm run construire
+
 FROM debian:trixie-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates \
@@ -19,5 +27,6 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=build /usr/local/bin/stocks /usr/local/bin/
 COPY web web
+COPY --from=ecrans /front/dist ecrans
 ENV DATABASE_URL="host=db user=stocks password=stocks_dev dbname=stocks"
-CMD ["stocks", "--hote", "0.0.0.0", "--web", "/app/web", "--port-hl7", "2575"]
+CMD ["stocks", "--hote", "0.0.0.0", "--web", "/app/web", "--ecrans", "/app/ecrans", "--port-hl7", "2575"]

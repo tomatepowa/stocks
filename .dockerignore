@@ -4,5 +4,9 @@
 !src
 !migrations
 !web
+!front
+front/node_modules
+front/dist
+front/resultats
 !outils/import_officiel.py
 !outils/collecteur.py
