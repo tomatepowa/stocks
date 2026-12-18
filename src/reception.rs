@@ -35,7 +35,7 @@ fn valeur(v: &Value) -> Value {
 }
 
 /// Enregistre une ligne (un mouvement). Refusée, la transaction est abandonnée : le message dit laquelle.
-async fn inserer(etat: &Etat, tx: &Transaction<'_>, m: Map<String, Value>, n: usize) -> Result<Value, Erreur> {
+async fn inserer(tx: &Transaction<'_>, m: Map<String, Value>, n: usize) -> Result<Value, Erreur> {
     let cols: Vec<&str> = m.keys().map(String::as_str).collect();
     let sql = format!(
         "insert into mouvement as t ({cols}) select {rcols} from json_populate_record(null::mouvement, $1::text::json) r
@@ -47,13 +47,14 @@ async fn inserer(etat: &Etat, tx: &Transaction<'_>, m: Map<String, Value>, n: us
         cols = cols.join(", "),
         rcols = cols.iter().map(|c| format!("r.{c}")).collect::<Vec<_>>().join(", "),
     );
+    // Nom de l'article, lu avant d'écrire : une transaction refusée ne répond plus, et demander une autre connexion en gardant
+    // celle-ci bloquerait le serveur dès que tous ses postes le font ensemble (cas REC11).
     let article = m.get("article_id").and_then(Value::as_i64);
+    let nom: Option<String> =
+        tx.query_opt("select code || ' – ' || designation from article where id = $1", &[&article]).await?.map(|r| r.get(0));
     match tx.query_one(&sql, &[&Value::Object(m).to_string()]).await {
         Ok(r) => Ok(serde_json::from_str(&r.get::<_, String>(0)).unwrap_or_default()),
         Err(e) => {
-            let c = etat.pool.get().await?;
-            let nom: Option<String> =
-                c.query_opt("select code || ' – ' || designation from article where id = $1", &[&article]).await?.map(|r| r.get(0));
             let Erreur(statut, msg) = Erreur::from(e);
             let quoi = nom.map(|a| format!(" ({a})")).unwrap_or_default();
             Err(Erreur(statut, format!("Ligne {n}{quoi} : {msg}. Rien n'a été enregistré.")))
@@ -141,7 +142,7 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
         if !m.contains_key("quantite") && !m.contains_key("nombre") {
             return Err(Erreur(StatusCode::BAD_REQUEST, format!("Ligne {n} : quantité obligatoire")));
         }
-        crees.push(inserer(&etat, &tx, m, n).await?.to_string());
+        crees.push(inserer(&tx, m, n).await?.to_string());
     }
     let solder: Vec<i64> =
         corps.get("solder").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
@@ -328,7 +329,7 @@ pub async fn poser_pret(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>)
                     ("fournisseur_id".into(), fournisseur.into()), ("magasin_destination_id".into(), magasin.into()),
                     ("le".into(), le.clone().into()),
                 ]);
-                let recu = inserer(&etat, &tx, entree, n).await?;
+                let recu = inserer(&tx, entree, n).await?;
                 // Il sort d'où il vient d'entrer (emplacement, établissement propriétaire).
                 pose.extend([
                     ("deposant_id".into(), fournisseur.into()), ("pret_id".into(), recue.into()), ("magasin_source_id".into(), magasin.into()),
@@ -352,7 +353,7 @@ pub async fn poser_pret(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>)
         if let Some(bon) = sorties.first().and_then(|p| p.get("bon_id")) {
             pose.insert("bon_id".into(), bon.clone());
         }
-        sorties.push(inserer(&etat, &tx, pose, n).await?);
+        sorties.push(inserer(&tx, pose, n).await?);
     }
     let r = tx
         .query_one("select (select code from reception where id = $1), (select code from bon where id = $2)",
@@ -415,7 +416,7 @@ pub async fn preparer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -
         if let Some(bon) = crees.first().and_then(|p| p.get("bon_id")) {
             m.insert("bon_id".into(), bon.clone());
         }
-        crees.push(inserer(&etat, &tx, m, i + 1).await?);
+        crees.push(inserer(&tx, m, i + 1).await?);
     }
     // Numéro du bon, lu après coup : il vient d'être attribué par le premier mouvement.
     let bon: String = tx.query_one("select code from bon where id = $1", &[&crees[0]["bon_id"].as_i64()]).await?.get(0);
