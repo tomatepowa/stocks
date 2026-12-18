@@ -13,6 +13,9 @@
   --accent: #2b5f8a;
   --accent-fonce: #234f73;
   --accent-fond: #e8f0f7;
+  --depot: #7a3e9d;
+  --depot-fonce: #5f2d7d;
+  --depot-fond: #f4ecf9;
   --ok: #2f7d4f;
   --ok-fond: #eaf5ee;
   --alerte: #b3372d;
@@ -79,7 +82,7 @@ body:not(.mode-fiche) #navigation { display: none; }
 
 /* ------------------------------------------------------------------ Page */
 
-#page { padding: 16px var(--marge) 40px; min-width: 0; container: page / inline-size; }
+#page { --haut-page: 16px; padding: var(--haut-page) var(--marge) 40px; min-width: 0; container: page / inline-size; }
 h1 { font-size: 20px; margin: 0; line-height: 1.25; }
 .vide { color: var(--fg-doux); }
 
@@ -624,7 +627,7 @@ td.exemples { color: var(--fg-doux); white-space: normal; font-size: 12px; }
 @media (max-height: 700px) {
   :root { --barre-h: 38px; }
   .barre strong { font-size: 14px; }
-  #page { padding-top: 10px; }
+  #page { --haut-page: 10px; }
   .tete { margin-top: -10px; }
   .pastille-fichier { width: 28px; height: 28px; font-size: 12px; border-radius: 8px; }
   .titre-ligne h1 { font-size: 17px; }
@@ -685,12 +688,43 @@ table.registre td.ecart { color: var(--alerte); font-weight: 700; }
 /* Réception d'un colis : une ligne par référence. */
 .rc-tete { align-items: flex-end; }
 .rc-tete .filtre { flex: 1 1 240px; }
-.rc-tete .filtre:has(> select[name=regime]), .rc-tete .filtre:has(> input[name=retour_prevu]) { flex: 0 1 170px; }
+/* Les deux circuits, côte à côte et chacun à sa couleur : on voit d'emblée dans lequel on saisit. */
+.circuits-choix { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 10px; }
+.cc-bloc { display: flex; align-items: center; gap: 6px; padding: 5px 8px 5px 12px; border-radius: 10px; background: #e8f0f7; border-left: 4px solid #2b5f8a; }
+.cc-bloc.circuit-teinte-depot { background: var(--depot-fond); border-left-color: var(--depot); }
+.cc-bloc > span { font-size: 12px; font-weight: 600; color: #234f73; margin-right: 4px; }
+.cc-bloc.circuit-teinte-depot > span { color: var(--depot-fonce); }
+.cc-bloc button { flex-direction: column; align-items: flex-start; gap: 0; height: auto; min-height: 0; padding: 3px 12px 4px; line-height: 1.25; text-align: left; background: #fff; }
+.cc-bloc button small { font-size: 11.5px; font-weight: 400; color: var(--fg-doux); }
+.cc-achats button[aria-checked="true"] { background: #2b5f8a; border-color: #2b5f8a; color: #fff; }
+.circuit-teinte-depot button[aria-checked="true"] { background: var(--depot); border-color: var(--depot); color: #fff; }
+.cc-bloc button[aria-checked="true"] small { color: rgba(255, 255, 255, .85); }
+.cc-bloc a.bouton { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 0; height: auto; min-height: 0; padding: 3px 12px 4px; line-height: 1.25; background: #fff; }
+.cc-bloc a.bouton small { font-size: 11.5px; font-weight: 400; color: var(--fg-doux); }
+.cc-achats a[aria-current="true"] { background: #2b5f8a; border-color: #2b5f8a; color: #fff; }
+.circuit-teinte-depot a[aria-current="true"] { background: var(--depot); border-color: var(--depot); color: #fff; }
+.cc-bloc a[aria-current="true"] small { color: rgba(255, 255, 255, .85); }
+.avis-depot { margin-top: 2px; font-size: 12px; color: var(--depot-fonce); }
+.sa-depot th.cd-achat { color: #2b5f8a; }
+.sa-depot th.cd-depot { color: var(--depot-fonce); }
+.sa-depot td.cd-depot { background: var(--depot-fond); }
+.rc-pret .rc-commentaire { flex: 1 1 420px; }
+.rc-convention { margin: 8px 0; padding: 6px 12px; border-radius: 8px; border-left: 4px solid var(--depot); background: var(--depot-fond); }
+.rc-convention.alerte { border-left-color: #d08a1d; background: var(--attention-fond); }
+.rc-attente { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--trait); border-radius: 10px; background: #fff; }
+.rc-attente-tete { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.rc-attente-tete input { flex: 0 1 320px; }
+.rc-attente-liste { max-height: 260px; overflow-y: auto; }
+.rc-attente table { width: 100%; }
+.rc-attente tbody tr { cursor: pointer; }
+.rc-attente tr.choisi td { background: var(--depot-fond); }
+.rc-attente input[type=number] { width: 70px; }
+.rc-directe { margin: 8px 0 0; color: var(--fg-doux); }
 .rc-lignes { width: 100%; }
 /* Colis en dépôt ou en prêt : rien n'est payé, ni prix ni montant. */
 .rc-sans-prix .rc-prix > *, .rc-sans-prix #rc-total > * { visibility: hidden; }
 .rc-sans-prix .rc-montant { color: transparent; }
-.rc-mode-pose #rc-selection, .rc-mode-pose #rc-commandes, .rc-mode-pose #rc-catalogue, .rc-mode-pose .rc-pose-aide { display: none; }
+.rc-mode-pose #rc-selection, .rc-mode-pose #rc-commandes, .rc-mode-pose #rc-catalogue, .rc-sans-prix #rc-selection { display: none; }
 .rc-lignes td { vertical-align: middle; padding: 4px 6px; }
 .rc-lignes input:not([type=hidden]), .rc-lignes select { width: 100%; min-width: 0; }
 .rc-lignes .rc-article { min-width: 200px; width: 28%; }
@@ -884,6 +918,23 @@ tr:has(.es-indication) td:nth-child(4) { min-width: 130px; }
 .espaces .pas + .pas::before { content: "›"; position: absolute; left: -3px; top: 50%; transform: translateY(-54%); color: var(--trait-fort); font-size: 17px; }
 .espaces .pas + .hors-parcours { margin-left: 8px; border-left: 1px solid var(--trait); }
 .espaces .hors-parcours { font-weight: 400; }
+/* Deux circuits : l'achat garde l'accent bleu ; le dépôt et prêt a le sien, jusque dans les boutons et les liens de ses pages. */
+.espaces .circuit-depot { margin: 0 2px; border-left: 1px solid var(--trait); color: var(--depot); font-weight: 600; }
+.espaces .circuit-depot + .hors-parcours { border-left: 1px solid var(--trait); }
+.espaces .circuit-depot:hover, .espaces .circuit-depot.ouvert, .espaces .circuit-depot.actif { color: var(--depot-fonce); background: var(--depot-fond); }
+.espaces button.circuit-depot.actif { box-shadow: inset 0 -3px 0 var(--depot); }
+.ecart-moins { color: var(--alerte); }
+.ecart-plus { color: #8a5300; }
+.badge.depot { background: var(--depot-fond); color: var(--depot-fonce); }
+.badge.pret { background: #fff; color: var(--depot-fonce); box-shadow: inset 0 0 0 1px var(--depot); }
+.badge.achat { background: var(--accent-fond); color: #234f73; }
+body[data-circuit="depot"] :is(#page, #navigation, dialog), .voie-depot, .circuit-teinte-depot { --accent: var(--depot); --accent-fonce: var(--depot-fonce); --accent-fond: var(--depot-fond); }
+body:is([data-circuit="achats"], [data-circuit="depot"]) #page { border-top: 4px solid var(--accent); }
+body:is([data-circuit="achats"], [data-circuit="depot"]) #page::before { display: block; width: fit-content; margin: calc(-1 * var(--haut-page)) 0 6px; padding: 1px 12px 3px;
+  border-radius: 0 0 8px 8px; background: var(--accent); color: #fff; font-size: 11.5px; font-weight: 600; letter-spacing: .02em; }
+body[data-circuit="achats"] #page::before { content: "Circuit achats"; }
+body[data-circuit="depot"] #page::before { content: "Circuit dépôt et prêt"; }
+@media print { body[data-circuit] #page { border-top: 0; } body[data-circuit] #page::before { display: none; } }
 .metier { width: 150px; min-height: 30px; padding: 3px 6px; font-weight: 600; text-overflow: ellipsis; }
 .lieu { width: 210px; min-height: 30px; padding: 3px 6px; font-weight: 600; background: var(--accent-fond); border-color: #c4d6e6; text-overflow: ellipsis; }
 .espaces .espace-tout { display: none; font-size: 16px; }
@@ -945,9 +996,18 @@ kbd { font: 600 10.5px var(--mono); color: var(--fg-doux); background: #fff; bor
 .accueil-titre { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
 .accueil-titre h1 { font-size: 22px; }
 .accueil-titre span { color: var(--fg-doux); font-size: 15px; }
-.parcours { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 18px; margin-bottom: 18px; }
+.voies { display: flex; flex-wrap: wrap; gap: 14px 18px; margin-bottom: 18px; }
+.voie { flex: var(--etapes) 1 calc(var(--etapes) * 190px); min-width: 0; padding: 8px 10px 10px; border-radius: 12px; background: var(--fond-doux); border-top: 4px solid var(--trait-fort); }
+.voie-achats { background: var(--accent-fond); border-top-color: var(--accent); }
+.voie-depot { flex-basis: 100%; background: var(--depot-fond); border-top-color: var(--depot); }
+.voie-titre { display: flex; align-items: baseline; gap: 8px; margin: 0 2px 8px; font-size: 13.5px; }
+.voie-titre small { font-weight: 400; color: var(--fg-doux); }
+.voie-achats .voie-titre, .voie-depot .voie-titre { color: var(--accent-fonce); }
+.parcours { display: grid; grid-template-columns: repeat(var(--etapes, 5), minmax(0, 1fr)); gap: 14px; }
+.voie-depot .etape-actions { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.voie-depot .etape::after { display: none; }
 .etape { position: relative; display: flex; flex-direction: column; background: #fff; border: 1px solid var(--trait); border-radius: 12px; padding: 12px; min-width: 0; }
-.etape:not(:last-child)::after { content: "›"; position: absolute; right: -15px; top: 8px; font-size: 22px; line-height: 1; color: var(--fg-pale); }
+.etape:not(:last-child)::after { content: "›"; position: absolute; right: -13px; top: 8px; font-size: 22px; line-height: 1; color: var(--fg-pale); }
 .etape h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 15px; }
 .etape-no { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; }
 .etape-compteurs { flex: 1; display: flex; flex-direction: column; gap: 2px; margin: 0 -6px 10px; }
@@ -1384,6 +1444,7 @@ body.defile .titre-ligne .puces { display: none; }
 .nav-pagination .position { min-width: 0; padding: 0 1px; font-size: 11px; white-space: nowrap; }
 .nav-titre button.icone { width: 20px; height: 24px; }
 .nav-titre a { flex-shrink: 0; }
+body[data-circuit="depot"] .nav-titre a { flex-shrink: 1; }
 .filtres-rapides { display: flex; flex-wrap: wrap; gap: 3px 2px; }
 .filtres-rapides:empty, .nav-puces:empty { display: none; }
 button.filtre-rapide { height: 20px; padding: 0 6px; gap: 0; font-size: 11px; border-radius: 11px; background: #fff; color: var(--fg-doux); border-color: #e0dbd2; }
@@ -1846,3 +1907,4 @@ select.g-filtre { padding: 0 1px; }
 .grille-fixe td .soit { font-weight: 400; }
 .cd-actions { width: 1%; white-space: nowrap; }
 @media print { .g-filtre, .bouton-colonnes, button.g-titre i { display: none; } }
+.rc-sans-prix .rc-lignes th:nth-child(6), .rc-sans-prix .rc-lignes th:nth-child(8) { color: transparent; }

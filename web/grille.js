@@ -29,6 +29,9 @@ const COLONNES = {
   bon: ["code", "type", "le", "magasin_id", "uf_id", "sejour?1", "magasin_destination_id", "fournisseur_id", "etablissement_id", "utilisateur"],
   stock: ["article_id", "article_id.designation", "article_id.nature?4", "article_id.famille_id?5", "magasin_id", "emplacement_id", "lot", "numero_serie?1", "peremption", "quantite",
     "article_id.unite_stock", "regime?7", "deposant_id?8", "proprietaire_id?2", "etablissement_id?3", "maj_le?6"],
+  convention_depot: ["code", "fournisseur_id", "magasin_id", "etablissement_id?1", "date_debut", "date_fin", "ordre_sortie", "produits", "document?2", "actif"],
+  convention_depot_ligne: ["convention_id", "article_id", "article_id.designation", "reference_id", "quantite", "depot", "ecart"],
+  suivi_depot: ["magasin_id", "article_id", "article_id.designation", "reference_id", "achat", "depot", "depot_armoires?1", "convenu", "ecart", "etat", "fournisseur_id", "convention_id?2", "dernier_achat?3", "ordre_sortie?4"],
   lot: ["lot", "peremption", "article_id", "article_id.designation", "article_id.nature?1", "reference_id", "gtin", "cree_le"],
   mouvement: ["le", "numero", "type", "article_id", "article_id.designation", "lot", "peremption?2", "quantite", "unite_stock", "magasin_source_id", "magasin_destination_id", "uf_id",
     "sejour?4", "regime?8", "deposant_id?9", "valeur_unitaire?10", "cession?1", "hors_regle", "motif?6", "etablissement_id?7", "utilisateur?5"],
@@ -100,6 +103,9 @@ function referentielHtml(etiq) {
   return r && r.abrege ? `<span class="abrege-ref">${esc(r.abrege)}</span>` : codeHtml(code);
 }
 
+/** Écart à la convention : « − 2 » manquent, « + 1 » en trop. */
+const ecartDepotHtml = (v) => (Number(v) ? `<b class="${Number(v) < 0 ? "ecart-moins" : "ecart-plus"}">${Number(v) < 0 ? "−" : "+"} ${nf.format(Math.abs(Number(v)))}</b>` : "0");
+
 const SUIVI_LIGNE = { attendue: "ac-bas", recue: "suivi-ok" };
 
 /** `cols` : colonnes affichées à côté (un article dont la désignation a sa colonne ne montre que son code). */
@@ -119,6 +125,9 @@ function celluleHtml(e, c, l, cols) {
   if (e.nom === "article" && nom === "statut") return statutHtml(l).trim() || esc(afficher(c, v));
   if (nom === "suivi") return `<span class="${SUIVI_LIGNE[v] || "discret"}">${v === "attendue" && Number(l.recu) > 0 ? "Reste à livrer" : esc(afficher(c, v))}</span>`;
   if (nom === "regime") return regimeHtml(v);
+  if (nom === "ecart") return ecartDepotHtml(v);
+  if (nom === "etat" && e.nom === "suivi_depot") return `<span class="badge petit ${{ a_completer: "alerte", en_exces: "attention", conforme: "ok", hors_convention: "attention" }[v] || "gris"}">${esc(afficher(c, v))}</span>`;
+  if (nom === "intervention_le" && l.regime === "pret" && e.nom === "stock" && v < aujourdhuiIso()) return `<span class="badge petit alerte" title="L'intervention est passée : posé, ou à rendre au fournisseur ?">${esc(afficher(c, v))}</span>`;
   if (nom === "montant") return euros(v);
   if (["prix_unitaire_ht", "prix_unitaire", "pump", "valeur_unitaire"].includes(nom)) {
     const courbe = e.nom === "valorisation" ? ` ${minigraphe({ pump: { article_id: l.article_id, etablissement_id: l.etablissement_id } }, `PUMP · ${decouper(l._l_article_id)[1]} · ${decouper(l._l_etablissement_id)[1]}`, "€/unité")}` : "";

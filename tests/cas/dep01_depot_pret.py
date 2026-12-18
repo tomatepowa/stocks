@@ -1,7 +1,7 @@
 """Dépôt et prêt d'un fournisseur. Le dépôt est détenu à la pharmacie, mais à lui : hors bilan (ni valeur, ni PUMP) ; la pose
-(sortie vers une UF) est l'achat, au tarif du déposant ; ce qui n'est pas posé lui est rendu, sans avoir. Le prêt (kit de tailles,
-ancillaire) n'entre jamais en stock : seul le DMI posé se saisit, le jour de la pose ou après (POST /api/pose_pret), et il est acheté
-au tarif du fournisseur. Le PUMP ne se calcule que sur le stock propre, même si le même article est aussi en dépôt."""
+(sortie vers une UF) est l'achat, au tarif du déposant ; ce qui n'est pas posé lui est rendu, sans avoir. Un DMI prêté peut ne se
+saisir qu'à la pose, le jour même ou après (POST /api/pose_pret) : il est acheté au tarif du fournisseur (prêt reçu à l'avance :
+DEP03). Le PUMP ne se calcule que sur le stock propre, même si le même article est aussi en dépôt."""
 from api import creer, lire, ok, refuse
 from cas._aide import PEREMPTION, lien, page
 
@@ -87,10 +87,10 @@ def verifier(S, R):
     assert all(s["pump"] is None for s in vue if s["regime"] != "propre"), vue
     assert all(float(s["pump"]) == 150 for s in vue if s["regime"] == "propre"), vue
 
-    # Refus : prêt reçu en stock ; pose à venir ; dépôt d'un article d'économat ; destruction du dépôt ;
+    # Refus : prêt reçu sans date d'intervention ; pose à venir ; dépôt d'un article d'économat ; destruction du dépôt ;
     # rendu à un autre ; achat sans prix.
     p9 = {"article_id": a, "quantite": 1, "lot": f"{CODE}-L", "numero_serie": f"{CODE}-P9", "peremption": PEREMPTION}
-    refuse("n'entre pas en stock", "/reception", {"magasin_destination_id": mag, "fournisseur_id": R["fournisseur"], "regime": "pret",
+    refuse("date prévue de l'intervention", "/reception", {"magasin_destination_id": mag, "fournisseur_id": R["fournisseur"], "regime": "pret",
            "lignes": [p9]})
     refuse("à venir", "/pose_pret", {"fournisseur_id": R["fournisseur"], "magasin_id": mag, "uf_id": S["uf"]["PIN:BLOC"]["id"],
            "le": _dans(1), "lignes": [p9]})

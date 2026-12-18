@@ -125,8 +125,12 @@ const OUI_NON: &[(&str, &str)] = &[("true", "Oui"), ("false", "Non")];
 const ACTIVITES: &[(&str, &str)] =
     &[("MCO", "MCO"), ("SMR", "SMR"), ("HAD", "HAD"), ("PSY", "Psychiatrie"), ("autre", "Autre")];
 /// Régime du stock : à qui il appartient.
-const REGIMES: &[(&str, &str)] = &[("propre", "Achat (stock propre)"), ("depot", "Dépôt du fournisseur"), ("pret", "Prêt du fournisseur (posé)")];
-const REGIME_AIDE: &str = "Achat : stock de l'établissement, valorisé au PUMP. Dépôt (dépôt-vente) : appartient au fournisseur, non valorisé, acheté à la pose au tarif du fournisseur. Prêt (kit, ancillaire) : n'entre pas en stock ; seul ce qui est posé est saisi, acheté au tarif du fournisseur.";
+const REGIMES: &[(&str, &str)] = &[("propre", "Achat (stock propre)"), ("depot", "Dépôt du fournisseur"), ("pret", "Prêt du fournisseur")];
+const REGIME_AIDE: &str = "Achat : stock de l'établissement, valorisé au PUMP. Dépôt (dépôt-vente) : appartient au fournisseur, non valorisé, acheté à la pose au tarif du fournisseur. Prêt (kit, ancillaire) : reçu à l'avance pour une intervention, ou saisi à la pose ; acheté seulement s'il est posé, sinon rendu.";
+/// Où en est un produit par rapport à sa convention de dépôt.
+const ETATS_DEPOT: &[(&str, &str)] = &[("a_completer", "À compléter"), ("en_exces", "En excès"), ("conforme", "Conforme"),
+    ("en_armoire", "En armoire"), ("hors_convention", "Sans convention"), ("achat", "Acheté")];
+const ORDRES_SORTIE: &[(&str, &str)] = &[("achat", "L'achat d'abord"), ("depot", "Le dépôt d'abord")];
 const PROP_AIDE: &str = "Établissement à qui appartient la marchandise : celui du magasin, ou un établissement desservi par la même PUI (PUI centrale), ou partagé.";
 // Groupes de natures résolus par la page d'après le réglage de chaque type de produit.
 const MED: &[&str] = &["@medicament"];
@@ -654,11 +658,74 @@ pub static ENTITES: &[Entite] = &[
             c("document", "Bon de livraison", Texte).l().s("Réception"),
             c("regime", "Régime", Choix(REGIMES)).l().s("Réception").badge("*").aide(REGIME_AIDE),
             c("commandes", "Commandes", Texte).l().calc().s("Réception").derive("(select string_agg(distinct k.code, ', ' order by k.code) from mouvement v join commande_ligne l on l.id = v.commande_ligne_id join commande k on k.id = l.commande_id where v.reception_id = t.id)"),
+            c("intervention_le", "Intervention le", Date).l().s("Réception").quand("regime", &["pret"]).aide("Date prévue de l'intervention pour laquelle le matériel est prêté."),
+            c("commentaire", "Commentaire", Texte).s("Réception").quand("regime", &["pret"]),
             c("magasin_id", "Reçue à", Ref("magasin")).req().l().s("Réception"),
             c("etablissement_id", "Établissement", Ref("etablissement")).req().l().s("Réception"),
             c("le", "Reçue le", Horodatage).l().calc().s("Suivi"),
             c("utilisateur", "Par", Texte).calc().s("Suivi"),
             c("montant", "Montant HT", Decimal).l().calc().s("Suivi").derive("(select round(sum(v.quantite * v.prix_unitaire), 2) from mouvement v where v.reception_id = t.id)"),
+        ],
+    },
+    Entite {
+        nom: "convention_depot",
+        table: "convention_depot",
+        libelle: "Convention de dépôt",
+        pluriel: "Conventions de dépôt",
+        groupe: "Dépôt et prêt",
+        etiquette: "t.code || ' – ' || (select f.raison_sociale from fournisseur f where f.id = t.fournisseur_id)",
+        champs: &[
+            c("code", "Code", Texte).l().aide(CODE_AUTO),
+            c("fournisseur_id", "Fournisseur", Ref("fournisseur")).req().l().p(1).aide("Propriétaire du stock laissé en dépôt."),
+            c("magasin_id", "Magasin", Ref("magasin")).req().l().aide("Magasin qui garde le dépôt. Ce qui part dans une armoire qu'il remplit compte toujours pour cette convention."),
+            c("etablissement_id", "Établissement", Ref("etablissement")).l().derive("(select m.etablissement_id from magasin m where m.id = t.magasin_id)"),
+            c("date_debut", "Du", Date).req().l(),
+            c("date_fin", "Au", Date).l().aide("Vide : sans fin prévue."),
+            c("ordre_sortie", "Ordre de sortie", Choix(ORDRES_SORTIE)).req().l().aide("Quand le même produit est aussi acheté et que rien ne dit lequel sort : l'achat d'abord (déjà payé), ou le dépôt d'abord. À l'écran, on peut toujours choisir l'autre."),
+            c("document", "N° du contrat", Texte).l(),
+            c("produits", "Produits", Entier).l().derive("(select count(*) from convention_depot_ligne l where l.convention_id = t.id)"),
+            c("actif", "Actif", Booleen).l(),
+            c("observations", "Observations", TexteLong),
+        ],
+    },
+    Entite {
+        nom: "convention_depot_ligne",
+        table: "convention_depot_ligne",
+        libelle: "Produit en dépôt",
+        pluriel: "Produits de la convention",
+        groupe: "Dépôt et prêt",
+        etiquette: "(select c.code from convention_depot c where c.id = t.convention_id) || ' / ' || (select r.code from reference r where r.id = t.reference_id)",
+        champs: &[
+            c("convention_id", "Convention", Ref("convention_depot")).req().l().p(1),
+            c("article_id", "Article", Ref("article")).l().calc(),
+            c("reference_id", "Produit", Ref("reference")).req().l().aide("Produit précis du fabricant laissé en dépôt."),
+            c("quantite", "Quantité convenue", Decimal).req().l().aide("En unités de stock. Les articles en dépôt doivent rester à ce nombre : ce qui est posé est remplacé par le fournisseur."),
+            c("depot", "En dépôt", Decimal).l().derive("(select s.ecart + s.convenu from suivi_depot s where s.convention_id = t.convention_id and s.reference_id = t.reference_id)"),
+            c("ecart", "Écart", Decimal).l().derive("(select s.ecart from suivi_depot s where s.convention_id = t.convention_id and s.reference_id = t.reference_id)").aide("Négatif : à compléter par le fournisseur ; positif : en excès."),
+        ],
+    },
+    Entite {
+        nom: "suivi_depot",
+        table: "suivi_depot",
+        libelle: "Produit acheté et en dépôt",
+        pluriel: "Achat, dépôt et convenu",
+        groupe: "Dépôt et prêt",
+        etiquette: "(select r.code from reference r where r.id = t.reference_id) || ' @ ' || (select m.code from magasin m where m.id = t.magasin_id)",
+        champs: &[
+            c("magasin_id", "Magasin", Ref("magasin")).l().p(1),
+            c("article_id", "Article", Ref("article")).l(),
+            c("reference_id", "Produit", Ref("reference")).l(),
+            c("achat", "Acheté", Decimal).l(),
+            c("depot", "En dépôt ici", Decimal).l(),
+            c("depot_armoires", "En dépôt dans ses armoires", Decimal).l().aide("Dépôt de la même convention, rangé dans une armoire que ce magasin remplit."),
+            c("convenu", "Convenu", Decimal).l(),
+            c("ecart", "Écart", Decimal).l().aide("En dépôt (ici et dans les armoires) moins convenu. Négatif : à compléter par le fournisseur ; positif : en excès."),
+            c("etat", "État", Choix(ETATS_DEPOT)).l().badge("*"),
+            c("hybride", "Hybride", Booleen).l().aide("Acheté et en dépôt au même endroit."),
+            c("ordre_sortie", "Ordre de sortie", Choix(ORDRES_SORTIE)).l(),
+            c("fournisseur_id", "Déposant", Ref("fournisseur")).l(),
+            c("convention_id", "Convention", Ref("convention_depot")).l(),
+            c("dernier_achat", "Dernier achat", Horodatage).l(),
         ],
     },
     Entite {
@@ -841,6 +908,11 @@ pub static ENTITES: &[Entite] = &[
             c("numero_serie", "N° de série", Texte).l(),
             c("peremption", "Péremption", Date).l(),
             c("quantite", "Quantité", Decimal).l(),
+            c("intervention_le", "Intervention le", Date).l().derive("(select r.intervention_le from reception r where r.id = t.pret_id)").aide("Prêt : date prévue de l'intervention."),
+            c("commentaire", "Commentaire", Texte).derive("(select r.commentaire from reception r where r.id = t.pret_id)"),
+            c("pret_id", "Reçu par", Ref("reception")).aide("Prêt : réception du matériel."),
+            c("reference_id", "Produit", Ref("reference")).derive("produit_du_stock(t.article_id, t.lot)"),
+            c("rang_sortie", "Rang de sortie", Entier).derive("rang_sortie(t.magasin_id, t.article_id, t.lot, t.regime, t.deposant_id)").aide("Ce qui sort d'abord : 1 dépôt que sa convention fait passer avant, 2 achat, 3 dépôt, 4 prêt."),
             c("maj_le", "Dernier mouvement", Horodatage),
         ],
     },
@@ -908,6 +980,7 @@ pub static ENTITES: &[Entite] = &[
             c("saisi_en", "Saisi en", Texte).l().calc().s("Mouvement").derive("(select nombre_fr(t.nombre) || ' × ' || k.libelle from conditionnement k where k.id = t.conditionnement_id and t.nombre is not null)"),
             c("regime", "Régime", Choix(REGIMES)).l().calc().badge("*").s("Mouvement").aide(REGIME_AIDE),
             c("deposant_id", "Déposant", Ref("fournisseur")).calc().s("Mouvement").aide("Fournisseur à qui appartient le stock en dépôt ou en prêt."),
+            c("pret_id", "Prêt", Ref("reception")).calc().s("Mouvement").aide("Réception du matériel prêté d'où vient cette ligne."),
             c("cession", "Cession", Booleen).l().calc().badge("Cession").s("Mouvement").aide("La marchandise change d'établissement propriétaire : à facturer entre établissements."),
             c("etablissement_id", "Établissement", Ref("etablissement")).l().s("Mouvement").derive("(select m.etablissement_id from magasin m where m.id = coalesce(t.magasin_source_id, t.magasin_destination_id))"),
             c("le", "Le", Horodatage).l().calc().s("Mouvement"),
@@ -1121,7 +1194,7 @@ pub static ENTITES: &[Entite] = &[
 /// par la base) ou « ajout » (mouvements : on en saisit, on ne les modifie ni ne les supprime).
 pub fn mode(nom: &str) -> &'static str {
     match nom {
-        "stock" | "valorisation" | "lot" | "reception" | "bon" | "patient" | "sejour" | "sejour_mouvement" => "lecture",
+        "stock" | "suivi_depot" | "valorisation" | "lot" | "reception" | "bon" | "patient" | "sejour" | "sejour_mouvement" => "lecture",
         "mouvement" => "ajout",
         _ => "normal",
     }

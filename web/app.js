@@ -119,11 +119,12 @@ function typeProduitHtml(code) {
   return `<span class="type-produit${n.couleur ? ` type-${n.couleur}` : ""}">${esc(n.libelle)}</span>`;
 }
 
-/** Régime d'un stock : rien de marqué pour un achat, une pastille pour ce qui appartient au fournisseur. */
-function regimeHtml(v) {
-  if (v === "depot") return `<span class="badge petit attention" title="Dépôt du fournisseur : non valorisé, acheté à la pose">Dépôt</span>`;
-  if (v === "pret") return `<span class="badge petit attention" title="Prêt du fournisseur : à lui rendre">Prêt</span>`;
-  return v ? `<span class="discret">Achat</span>` : "";
+/** Régime d'un stock : une pastille violette pour ce qui appartient au fournisseur ; un achat reste discret, sauf à côté d'un
+ *  dépôt (`marque`) : pastille bleue. */
+function regimeHtml(v, marque = false) {
+  if (v === "depot") return `<span class="badge petit depot" title="Dépôt du fournisseur : non valorisé, acheté à la pose">Dépôt</span>`;
+  if (v === "pret") return `<span class="badge petit pret" title="Prêt du fournisseur : à lui rendre s'il n'est pas posé">Prêt</span>`;
+  return !v ? "" : marque ? `<span class="badge petit achat" title="Acheté : stock de l'établissement, au PUMP">Achat</span>` : `<span class="discret">Achat</span>`;
 }
 
 /** Reconnaît les codes dans un texte, d'après les préfixes des compteurs (relus à chaque création). */
@@ -491,7 +492,6 @@ const OUTILS = {
   ruptures: ["Articles en rupture", "⚠", "Ruptures, tensions et arrêts publiés par l'ANSM : jours de stock, équivalents disponibles."],
   tarifs: ["Tarifs des fournisseurs", "€", "Tous les prix d'un fournisseur, à mettre à jour ensemble."],
   receptionner: ["Réceptionner un colis", "⤓", "Plusieurs produits d'un même bon de livraison, en une fois."],
-  pose_pret: ["Poser un DMI prêté", "⊕", "DMI d'un kit prêté par un fournisseur : seul celui qui est posé se saisit, le jour de la pose ou après.", "#receptionner?regime=pret"],
   vue_stock: ["Vue du stock", "⊞", "Stock par établissement, magasin et lot, valorisé, péremptions."],
   plan: ["Plan de la structure", "⌗", "Établissements, PUI, magasins et circuits, d'un coup d'œil."],
   registre: ["Registre des stupéfiants", "§", "Entrées, sorties et soldes par mois, imprimable."],
@@ -513,16 +513,24 @@ const OUTILS = {
   retour_service: ["Retour d'un service", "←", "Reprendre ce qu'une UF renvoie.", "#preparer?type=retour_service"],
   armoires: ["Armoires à remplir", "⇥", "Articles sous leur seuil dans les services.", "#article_magasin?etape=Distribuer&_lieu=&_a_remplir=lieu"],
   distributions: ["Sorties et retours", "≡", "Tout ce qui a été délivré ou repris, avec son bon.", "#mouvement?etape=Distribuer&circuit=distribution"],
-  depots: ["Stock en dépôt", "⊡", "Matériel des fournisseurs détenu ici, en dépôt-vente : hors bilan, acheté à la pose.", "#stock?etape=Stocker&regime=depot&tri=deposant_id&_voir=article_id,article_id.designation,magasin_id,emplacement_id,lot,numero_serie,peremption,quantite,article_id.unite_stock,deposant_id,proprietaire_id"],
-  poses: ["Poses à régulariser", "⊕", "DMI en dépôt ou prêtés, posés ce mois-ci : achetés au tarif du fournisseur, à lui commander.", "#mouvement?etape=Contrôler&type=sortie&!regime=propre&_depuis=mois&_voir=le,numero,article_id,article_id.designation,lot,numero_serie,quantite,uf_id,sejour,regime,deposant_id,valeur_unitaire"],
+  recevoir_depot: ["Recevoir un dépôt", "⤓", "Colis laissé en dépôt-vente par un fournisseur : sans prix, il reste à lui jusqu'à la pose.", "#receptionner?regime=depot"],
+  depots: ["Stock en dépôt", "⊡", "Matériel des fournisseurs détenu ici, en dépôt-vente : hors bilan, acheté à la pose.", "#stock?regime=depot&tri=deposant_id&_voir=article_id,article_id.designation,magasin_id,emplacement_id,lot,numero_serie,peremption,quantite,deposant_id"],
+  rendre_depot: ["Rendre un dépôt", "↩", "Rendre au fournisseur ce qu'il avait laissé : sans avoir, rien n'a été payé.", "#preparer?type=retour_fournisseur&regime=depot"],
+  recevoir_pret: ["Recevoir un prêt", "⤓", "Kit ou implants prêtés à l'avance, pour une intervention à une date prévue.", "#receptionner?regime=pret"],
+  prets: ["Prêts en attente de pose", "◷", "Matériel prêté, reçu et pas encore posé ; ceux dont l'intervention est passée sont à rendre.", "#stock?_pret=attente&tri=intervention_le"],
+  pose_pret: ["Poser un DMI prêté", "⊕", "Une pièce d'un prêt en attente, ou une pièce jamais reçue : le séjour se saisit à la pose.", "#receptionner?regime=pose"],
+  rendre_pret: ["Rendre un prêt", "↩", "Rendre au fournisseur ce qui n'a pas été posé.", "#preparer?type=retour_fournisseur&regime=pret"],
+  hybrides: ["Stocks hybrides", "◐", "Produits à la fois achetés et en dépôt au même endroit, avec la date du dernier achat.", "#suivi_depot?hybride=true&_voir=magasin_id,article_id,article_id.designation,reference_id,achat,depot,convenu,ecart,ordre_sortie,fournisseur_id,dernier_achat"],
+  poses: ["Poses à régulariser", "⊕", "DMI en dépôt ou prêtés, posés ce mois-ci : achetés au tarif du fournisseur, à lui commander.", "#mouvement?type=sortie&!regime=propre&_depuis=mois&_voir=le,numero,article_id,article_id.designation,lot,numero_serie,quantite,uf_id,sejour,regime,deposant_id,valeur_unitaire"],
 };
 /** Un outil prend la couleur de ce qu'il ouvre ou prépare (fichier d'IDENTITE) : un bon, une commande, un article… */
 const TEINTES_OUTILS = {
   achats: "commande", attendues: "commande", ruptures: "risque_service", tarifs: "article_fournisseur",
-  receptionner: "reception", pose_pret: "reception", retour_fournisseur: "bon",
+  receptionner: "reception", pose_pret: "convention_depot", recevoir_depot: "convention_depot", rendre_depot: "convention_depot", recevoir_pret: "convention_depot",
+  prets: "convention_depot", rendre_pret: "convention_depot", hybrides: "convention_depot", retour_fournisseur: "bon",
   vue_stock: "stock", inventaire: "bon", deplacement: "bon", destruction: "bon",
   sortie: "bon", retour_service: "bon", transfert: "bon", armoires: "article_magasin", distributions: "mouvement",
-  depots: "stock", poses: "mouvement",
+  depots: "convention_depot", poses: "convention_depot",
   registre: "risque_service", admin_pui: "pui", rappel: "lot", en_sus: "sejour", fichcomp: "sejour", cessions: "valorisation",
   creer: "article", codes: "code_barre", import: "source_externe", carte_referentiels: "referentiel", mises_a_jour: "referentiel",
   societes: "fournisseur", plan: "etablissement", parametres: "compteur", echanges: "connexion",
@@ -554,7 +562,7 @@ function dessinerMenu() {
   etat.groupes = groupesMetier(etat.groupesTout);
   document.body.classList.toggle("menu-metier", etat.groupes !== etat.groupesTout);
   $("#espaces").innerHTML = `<button type="button" class="espace-tout" data-groupe="*" title="${etat.groupes !== etat.groupesTout ? "Tout le menu, au-delà du métier" : "Tout le menu"}">☰</button>`
-    + [...etat.groupes.keys()].map((g) => `<button type="button" data-groupe="${esc(g)}" class="${ETAPES[g] ? "pas" : "hors-parcours"}">${esc(g)}</button>`).join("");
+    + [...etat.groupes.keys()].map((g) => `<button type="button" data-groupe="${esc(g)}" class="${ETAPES[g] ? "pas" : CIRCUIT_DEPOT[g] ? "hors-parcours circuit-depot" : "hors-parcours"}">${esc(g)}</button>`).join("");
   for (const b of $$("#espaces button")) {
     b.addEventListener("click", () => (etat.panneau === b.dataset.groupe ? fermerPanneau() : ouvrirPanneau(b.dataset.groupe)));
     // Panneau déjà ouvert : survoler un autre espace l'affiche (comme une barre de menus), mais seulement
@@ -713,6 +721,7 @@ function router(demandee = lireAdresse()) {
   if (nom === "mouvement" && id) { ouvrirLigneStock(id); return; }
   // Une ligne de commande n'a pas de fiche à elle : elle se lit dans sa commande.
   if (nom === "commande_ligne" && id) { ouvrirLigneCommande(id); return; }
+  marquerCircuit(circuitDe(nom));
   if (!nom) { marquerMenu(null); pageAccueil(); return; }
   if (PAGES[nom]) {
     marquerMenu(nom);
@@ -771,6 +780,8 @@ function ongletsCircuit(e, m) {
 async function pageListe() {
   const e = etat.courant, m = memo(e);
   etat.fiche = null;
+  marquerMenu(e.nom, m.etape);
+  marquerCircuit(circuitDe(e.nom, m.filtres));
   const action = actionListe(e.nom, m.filtres);
   $("#page").innerHTML = `
     <div class="tete-liste tete-fichier" style="--teinte: ${teinte(e)}">
@@ -802,6 +813,8 @@ async function pageListe() {
   let grille = null;
   const recharger = () => grille && grille.recharger();
   const surFiltres = () => {
+    marquerMenu(e.nom, m.etape);
+    marquerCircuit(circuitDe(e.nom, m.filtres));
     dessinerBarreFiltres();
     for (const b of $$("[data-circuit]")) b.classList.toggle("actif", (m.filtres[colOnglets(e)] || "") === b.dataset.circuit);
     recharger();
@@ -1124,6 +1137,7 @@ async function pageFiche(id, valeursInitiales = {}) {
     noterRecent(e, ligne);
   }
   etat.fiche = ligne;
+  marquerCircuit(circuitDe(e.nom, ligne || {}));
   const nouveau = !ligne;
   etat.lectureSeule = e.mode === "lecture" || (e.mode === "ajout" && !nouveau);
   dessinerNavigation();
@@ -1147,6 +1161,8 @@ async function pageFiche(id, valeursInitiales = {}) {
       ${(article ? BONS_FICHE : ["sortie", ...BONS_FICHE]).map((t) => `<a class="bouton" href="${esc(lienBon(t, ligne, article))}">${esc((PREPARATIONS[t] || COMPTAGES[t]).titre)}</a>`).join("")}</div></details>` : "";
   const extra = mouvement + (nouveau ? "" : {
     article: `<button type="button" id="sources" title="Comparer et reprendre les données des centrales">Centrales</button>`,
+    convention_depot: `<a class="bouton" href="#receptionner?regime=depot&fournisseur_id=${ligne && ligne.fournisseur_id}">Recevoir un dépôt</a><a class="bouton" href="#suivi_depot?convention_id=${ligne && ligne.id}">Écarts</a>`,
+    stock: !ligne || ligne.regime === "propre" ? "" : `${ligne.regime === "pret" ? `<a class="bouton" href="#receptionner?regime=pose&stock=${ligne.id}">Poser</a>` : ""}<a class="bouton" href="#preparer?type=retour_fournisseur&regime=${ligne.regime}&fournisseur_id=${ligne.deposant_id}">Rendre au fournisseur</a>`,
     fournisseur: `<a class="bouton" href="#achats?fournisseur_id=${ligne && ligne.id}">Commander</a><a class="bouton" href="#tarifs?fournisseur_id=${ligne && ligne.id}" title="Tous ses prix, à mettre à jour ensemble">Tarifs</a>`,
     etablissement: `<button type="button" id="referencer" title="Créer les articles-sites manquants">Référencer des articles</button>`,
   }[e.nom] || "");
@@ -2084,6 +2100,9 @@ const IDENTITE = {
   article_fournisseur: ["#b26a00", "PRIX", "Prix d'achat d'un produit chez un fournisseur, la boîte qu'il vend, pour le groupe ou un établissement."],
   compte_entite: ["#455a64", "CPTE", "Compte du groupe remplacé par celui d'une entité juridique au plan comptable différent."],
   source_externe: ["#8e24aa", "SRC", "Centrale ou référentiel dont on importe les fiches produit."],
+  convention_depot: ["#7a3e9d", "CDP", "Ce qu'un fournisseur laisse en dépôt dans un magasin, produit par produit, avec la quantité convenue."],
+  convention_depot_ligne: ["#8e5fae", "PDP", "Produit laissé en dépôt par la convention, et la quantité convenue."],
+  suivi_depot: ["#7a3e9d", "SUIV", "Par produit et par magasin : ce qui est acheté, ce qui est en dépôt, ce qui est convenu, et l'écart."],
   stock: ["#6a1b9a", "STK", "Quantité en stock d'un article par magasin, emplacement et lot (calculée par les mouvements)."],
   lot: ["#8e5a9b", "LOT", "Lot entré en stock : son article, son produit précis (laboratoire, fabricant), sa péremption."],
   mouvement: ["#ad1457", "HIST", "Tout ce qui est entré ou sorti, ligne par ligne. Une ligne ouvre sa réception ou son bon."],

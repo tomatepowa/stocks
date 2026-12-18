@@ -94,12 +94,13 @@ function dessinerVueStock(toutes) {
     const autre = l.proprietaire_id !== l.etablissement_id;
     return `<tr><td><a href="#article/${l.article_id}">${codeHtml(l.article)} ${esc(l.designation)}</a>
         ${["stupefiant", "assimile_stupefiant"].includes(l.liste) ? `<span class="badge petit alerte">stup.</span>` : ""}
-        ${autre ? `<span class="badge petit" title="Gardé ici pour ${esc(l.proprietaire_nom)}">à ${codeHtml(l.proprietaire)}</span>` : ""}</td>
+        ${autre ? `<span class="badge petit" title="Gardé ici pour ${esc(l.proprietaire_nom)}">à ${codeHtml(l.proprietaire)}</span>` : ""}
+        ${l.regime === "propre" ? "" : `${regimeHtml(l.regime)} <span class="discret">${avecCodes(l.deposant || "")}</span>`}</td>
       <td class="court">${l.lot ? `lot ${esc(l.lot)}` : ""}${l.numero_serie ? ` n° ${esc(l.numero_serie)}` : ""}</td>
       <td class="court vs-per ${p}">${l.peremption ? afficher({ genre: "date" }, l.peremption) : ""}</td>
       <td class="num vs-courbe">${i && ls[i - 1].article_id === l.article_id ? "" : minigraphe({ article_id: l.article_id, magasin_id: l.magasin_id }, `${l.designation} · ${l.magasin_libelle}, tous lots`, l.unite)}</td>
       <td class="num">${nf.format(Number(l.quantite))} <span class="discret">${esc(l.unite)}</span></td>
-      <td class="num">${l.pump === null ? `<span class="discret">sans PUMP</span>` : eur(Number(l.quantite) * Number(l.pump))}${l.pump === null || (i && ls[i - 1].article_id === l.article_id && ls[i - 1].proprietaire_id === l.proprietaire_id) ? ""
+      <td class="num">${l.regime !== "propre" ? `<span class="discret">non valorisé</span>` : l.pump === null ? `<span class="discret">sans PUMP</span>` : eur(Number(l.quantite) * Number(l.pump))}${l.pump === null || (i && ls[i - 1].article_id === l.article_id && ls[i - 1].proprietaire_id === l.proprietaire_id) ? ""
         : ` ${minigraphe({ pump: { article_id: l.article_id, etablissement_id: l.proprietaire_id } }, `PUMP · ${l.designation} · ${l.proprietaire_nom}`, `€/${l.unite}`)}`}</td></tr>`;
   }).join("")}</tbody></table>`;
   const noeud = (cle, niveau, titre, ls, dedans, ou, nom) => `<details class="vs-n${niveau}" data-cle="${cle}" ${ouvert(cle, niveau) ? "open" : ""}>

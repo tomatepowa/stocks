@@ -15,11 +15,11 @@ function choisirMetier() {
 const MENUS = {
   complet: null,
   pharmacie: { retirer: [] },
-  economat: { retirer: ["pose_pret", "depots", "poses", "ruptures", "registre", "admin_pui", "rappel", "en_sus", "fichcomp", "sejour", "risque_service",
+  economat: { retirer: ["recevoir_depot", "convention_depot", "suivi_depot", "depots", "rendre_depot", "recevoir_pret", "prets", "pose_pret", "rendre_pret", "hybrides", "poses", "ruptures", "registre", "admin_pui", "rappel", "en_sus", "fichcomp", "sejour", "risque_service",
     "carte_referentiels", "referentiel", "source_externe", "mises_a_jour", "import", "codes", "societes", "echanges", "connexion", "uf_externe"] },
-  bloc: { garder: ["receptionner", "pose_pret", "reception", "vue_stock", "stock", "lot", "mouvement", "inventaire", "deplacement", "destruction",
+  bloc: { garder: ["receptionner", "suivi_depot", "depots", "recevoir_pret", "prets", "pose_pret", "rendre_pret", "reception", "vue_stock", "stock", "lot", "mouvement", "inventaire", "deplacement", "destruction",
     "sortie", "retour_service", "transfert", "distributions", "sejour", "rappel", "article", "reference", "fournisseur"] },
-  comptabilite: { garder: ["commande", "tarifs", "reception", "vue_stock", "stock", "depots", "mouvement", "distributions", "valorisation", "cessions", "poses",
+  comptabilite: { garder: ["commande", "tarifs", "reception", "vue_stock", "stock", "convention_depot", "suivi_depot", "depots", "prets", "hybrides", "poses", "mouvement", "distributions", "valorisation", "cessions",
     "article", "famille", "fournisseur", "etablissement", "entite_juridique", "compte_entite"] },
 };
 
@@ -32,7 +32,7 @@ function groupesMetier(tout) {
 }
 
 /** Listes ouvertes sur les types de produits du métier (filtre « Métier », à retirer d'un clic). */
-const LISTES_DU_METIER = new Set(["article", "reference", "stock", "lot", "mouvement", "article_magasin", "dotation"]);
+const LISTES_DU_METIER = new Set(["article", "reference", "stock", "lot", "mouvement", "article_magasin", "dotation", "suivi_depot"]);
 const naturesMetier = () => {
   const n = (etat.metier && etat.metier.natures) || [];
   return n.length && etat.natures.some((x) => x.actif && !n.includes(x.code)) ? n : [];
@@ -54,7 +54,7 @@ function dessinerMetier() {
 // ------------------------------------------------------------------ Lieu de travail
 
 /** Listes ouvertes d'office sur le lieu de travail (filtre « Lieu », à retirer d'un clic). */
-const LISTES_DU_LIEU = new Set(["commande", "reception", "bon", "stock", "mouvement", "article_magasin", "magasin"]);
+const LISTES_DU_LIEU = new Set(["commande", "reception", "bon", "stock", "mouvement", "article_magasin", "magasin", "convention_depot", "suivi_depot"]);
 
 /** Lieux de travail : les magasins livrés par les fournisseurs, regroupés comme pour les commandes (réserve,
  *  frigo et coffre d'une même pharmacie font un seul lieu), et les armoires ou arsenaux des rôles du métier (bloc),
@@ -122,6 +122,8 @@ const FILTRES_SPECIAUX = {
   _peremption: (v) => (v === "perime" ? "Périmés" : `Périment dans les ${moisAlerte()} mois`),
   _rupture: (v) => `En rupture : ${(lieuDuMagasin(v) || {}).nom || v}`,
   _a_remplir: (v) => `À réapprovisionner par : ${(lieuDuMagasin(v) || {}).nom || v}`,
+  _pret: (v) => (v === "depasse" ? "Prêts dont l'intervention est passée" : "Prêts en attente de pose"),
+  _suivi: () => "Sous convention ou en dépôt",
   _depuis: () => "Ce mois-ci",
   _natures: (v) => `Métier : ${v.split(",").map((c) => (etat.natures.find((n) => n.code === c) || {}).libelle || c).join(", ")}`,
 };
@@ -145,6 +147,9 @@ function parametresListe(filtres) {
   return new URLSearchParams(p);
 }
 
+/** Colonnes des prêts en attente : ce qui dit pour quand, et qui les a prêtés. */
+const VOIR_PRETS = "intervention_le,commentaire,article_id,article_id.designation,lot,numero_serie,peremption,quantite,magasin_id,deposant_id,pret_id";
+
 /** Règle les filtres d'une liste selon son adresse. Ceux qui viennent d'un lien ne durent que le temps d'y
  *  travailler : gardés au retour d'une fiche, oubliés quand on rouvre la liste par le menu. */
 function preparerListe(nom, requete, ancien) {
@@ -153,7 +158,7 @@ function preparerListe(nom, requete, ancien) {
     if (etat.memo[nom] && requeteListe(nom) === requete) return;  // retour sur la liste telle qu'on l'a laissée
     const p = new URLSearchParams(requete), tri = p.get("tri");
     // `_voir=col,col` : colonnes de la vue que le lien ouvre (poses à régulariser : séjour, déposant, valeur), sauf choix du poste.
-    etat.memo[nom] = { filtres: filtresAdresse(nom, requete), q: p.get("q") || "", vu: true, passage: true, etape: p.get("etape"), voir: p.get("_voir") || "",
+    etat.memo[nom] = { filtres: filtresAdresse(nom, requete), q: p.get("q") || "", vu: true, passage: true, etape: p.get("etape"), voir: p.get("_voir") || (p.get("_pret") ? VOIR_PRETS : ""),
       tri: tri && champDe(etat.entites[nom], tri.replace("-", "")) ? { col: tri.replace("-", ""), sens: tri[0] === "-" ? -1 : 1 } : null };
   } else if (etat.memo[nom] && etat.memo[nom].passage) {
     const [avant, id] = (ancien || "").slice(1).split("?")[0].split("/");
@@ -163,6 +168,9 @@ function preparerListe(nom, requete, ancien) {
 
 /** Ce qu'on vient faire sur une liste de travail en attente : [libellé, adresse]. */
 function actionListe(nom, f) {
+  if (f._pret) return ["Poser un DMI prêté", "#receptionner?regime=pose"];
+  if (nom === "stock" && f.regime === "depot") return ["Recevoir un dépôt", "#receptionner?regime=depot"];
+  if (nom === "suivi_depot") return ["Recevoir un dépôt", "#receptionner?regime=depot"];
   if (nom === "stock" && f._peremption === "perime") return ["Retirer les périmés", "#preparer?type=destruction&perimes=oui"];
   if (nom === "article_magasin" && f._a_remplir) return ["Remplir les armoires", "#preparer?type=transfert"];
   if (nom === "dotation") return ["Renouveler une dotation", "#preparer?type=sortie"];
@@ -177,13 +185,32 @@ function actionListe(nom, f) {
 
 // ------------------------------------------------------------------ Menu par étapes
 
+/** Deux circuits, jamais mêlés à l'écran : l'achat (bleu : commandé, payé, valorisé au PUMP) et le dépôt et prêt (violet : au
+ *  fournisseur tant que ce n'est pas posé). Chacun a son espace de menu, sa voie à l'accueil, son bandeau et sa couleur. */
+const DEPOT = "Dépôt et prêt";
+const CIRCUITS = { achats: "Circuit achats", depot: "Circuit dépôt et prêt" };
+const PAGES_ACHATS = ["achats", "tarifs", "bon_commande", "commande", "commande_ligne"];
+const FICHES_DEPOT = ["convention_depot", "convention_depot_ligne", "suivi_depot"];
+
+/** Circuit d'une page : d'après son nom, et ce que montrent ses filtres ou sa fiche (`regime`). */
+function circuitDe(nom, f = {}) {
+  if (FICHES_DEPOT.includes(nom) || f._pret || ["depot", "pret"].includes(f.regime) || f["!regime"] === "propre") return "depot";
+  return PAGES_ACHATS.includes(nom) || (nom === "reception" && f.regime === "propre") ? "achats" : null;
+}
+
+function marquerCircuit(c) {
+  document.body.dataset.circuit = c || "";
+  // Une réception ou un stock en dépôt se lit dans son circuit, où que la page soit rangée.
+  if (c === "depot") for (const b of $$("#espaces button")) b.classList.toggle("actif", b.dataset.groupe === DEPOT);
+}
+
 /** Étapes du parcours, puis ce qui est à côté (référentiels, réglages) : rubrique → fichiers et outils. Une étape
  *  courte n'a qu'une rubrique sans titre. Une nouvelle page se range ici ; un fichier oublié va dans « Autres ». */
 const ETAPES = {
   Commander: { "": ["achats", "commande", "ruptures", "tarifs", "article_magasin"] },
-  Recevoir: { "": ["receptionner", "pose_pret", "attendues", "reception", "retour_fournisseur"] },
+  Recevoir: { "": ["receptionner", "attendues", "reception", "retour_fournisseur"] },
   Stocker: {
-    "Voir le stock": ["vue_stock", "stock", "depots", "lot", "mouvement"],
+    "Voir le stock": ["vue_stock", "stock", "lot", "mouvement"],
     "Compter et ranger": ["inventaire", "deplacement", "destruction"],
   },
   Distribuer: {
@@ -194,7 +221,15 @@ const ETAPES = {
   "Contrôler": {
     "Stupéfiants et lots": ["registre", "admin_pui", "rappel"],
     "Produits en sus": ["en_sus", "fichcomp"],
-    "Valeur et cessions": ["valorisation", "cessions", "poses"],
+    "Valeur et cessions": ["valorisation", "cessions"],
+  },
+};
+/** Le circuit du stock des fournisseurs, à part de celui des achats. */
+const CIRCUIT_DEPOT = {
+  [DEPOT]: {
+    "Dépôt (reste ici, acheté à la pose)": ["convention_depot", "suivi_depot", "recevoir_depot", "depots", "rendre_depot"],
+    "Prêt (pour une intervention)": ["recevoir_pret", "prets", "pose_pret", "rendre_pret"],
+    "Suivre": ["poses", "hybrides"],
   },
 };
 const HORS_PARCOURS = {
@@ -213,14 +248,14 @@ const HORS_PARCOURS = {
 /** Fichiers sans entrée de menu → espace allumé quand on les ouvre. Ils se gèrent depuis la fiche de leur parent (ex. :
  *  les prix, conditionnements et codes d'un article, sur la fiche de l'article). Les bons se retrouvent par l'historique
  *  du stock ou par leur numéro ; leur espace dépend de leur type (BONS). */
-const HORS_MENU = { bon: null, commande_ligne: "Commander", patient: "Distribuer", sejour_mouvement: "Distribuer",
+const HORS_MENU = { bon: null, convention_depot_ligne: DEPOT, commande_ligne: "Commander", patient: "Distribuer", sejour_mouvement: "Distribuer",
   etablissement_referentiel: "Référentiels", article_fournisseur: "Référentiels", article_site: "Référentiels",
   conditionnement: "Référentiels", code_barre: "Référentiels", article_code_externe: "Référentiels" };
 
 /** Menu complet : toutes les pages, rangées par espace. */
 function groupesMenu() {
   const entree = (nom) => etat.entites[nom] || entreeOutil(nom);
-  const groupes = new Map(Object.entries({ ...ETAPES, ...HORS_PARCOURS }).map(([g, rubriques]) =>
+  const groupes = new Map(Object.entries({ ...ETAPES, ...CIRCUIT_DEPOT, ...HORS_PARCOURS }).map(([g, rubriques]) =>
     [g, Object.entries(rubriques).flatMap(([rubrique, noms]) => noms.map((nom) => ({ ...entree(nom), rubrique })))]));
   const places = new Set([...groupes.values()].flat().map((e) => e.nom));
   for (const nom of etat.ordre) {
@@ -248,10 +283,14 @@ function travailDuLieu(l) {
         ["commande reçue en partie", "commandes reçues en partie", "#commande?etape=Contrôler&statut=partielle"]],
       actions: [["Cessions à facturer", "#cessions"]],
     },
+    "Dépôt et poses": {
+      compteurs: [["pose à régulariser ce mois-ci", "poses à régulariser ce mois-ci", OUTILS.poses[3]], ["stock hybride", "stocks hybrides", OUTILS.hybrides[3]]],
+      actions: [["Stock en dépôt", OUTILS.depots[3]]], circuit: "depot",
+    },
   };
   const travail = travailComplet(l);
   if (l.type === "service") travail["Contrôler"] = { compteurs: [], actions: [["Rappel de lot", "#rappel"]] };
-  return Object.fromEntries(Object.entries(travail).filter(([etape]) => etat.groupes.has(etape)));
+  return Object.fromEntries(Object.entries(travail).filter(([etape, t]) => etat.groupes.has(t.circuit === "depot" ? DEPOT : etape)));
 }
 
 function travailComplet(l) {
@@ -289,6 +328,23 @@ function travailComplet(l) {
         ["cession ce mois-ci", "cessions ce mois-ci", "#mouvement?etape=Contrôler&cession=true&_depuis=mois"]],
       actions: [pui ? ["Registre des stupéfiants", "#registre"] : ["Cessions à facturer", "#cessions"]],
     },
+    ...(l.type === "economat" ? {} : {
+      "Dépôt": {
+        compteurs: [...(pui ? [["produit à compléter par le fournisseur", "produits à compléter par le fournisseur", "#suivi_depot?etat=a_completer", true],
+            ["produit en excès", "produits en excès", "#suivi_depot?etat=en_exces"]] : []),
+          ["produit acheté et en dépôt ici", "produits achetés et en dépôt ici", OUTILS.hybrides[3]]],
+        actions: pui ? [["Recevoir un dépôt", OUTILS.recevoir_depot[3]], ["Conventions", "#convention_depot"]] : [["Stock en dépôt", OUTILS.depots[3]]], circuit: "depot",
+      },
+      "Prêt": {
+        compteurs: [["pièce en attente de pose", "pièces en attente de pose", "#stock?_pret=attente"],
+          ["pièce dont l'intervention est passée", "pièces dont l'intervention est passée", "#stock?_pret=depasse", true]],
+        actions: [["Poser un DMI prêté", OUTILS.pose_pret[3]], ["Recevoir un prêt", OUTILS.recevoir_pret[3]]], circuit: "depot",
+      },
+      "Poses et retours": {
+        compteurs: [["pose à régulariser ce mois-ci", "poses à régulariser ce mois-ci", OUTILS.poses[3]]],
+        actions: [["Rendre au fournisseur", OUTILS.rendre_depot[3]]], circuit: "depot",
+      },
+    }),
   };
 }
 
@@ -313,14 +369,21 @@ function pageAccueil() {
     return;
   }
   const travail = Object.entries(travailDuLieu(l));
-  $("#page").innerHTML = `<div class="accueil">
-    <div class="accueil-titre"><h1>À faire</h1><span>${esc(l.nom)}</span></div>
-    <div class="parcours">${travail.map(([etape, t], i) => `<section class="etape">
-      <h2><span class="etape-no">${i + 1}</span>${esc(etape)}</h2>
+  const etapeHtml = ([etape, t], i) => `<section class="etape">
+      <h2>${t.circuit ? "" : `<span class="etape-no">${i + 1}</span>`}${esc(etape)}</h2>
       <div class="etape-compteurs">${t.compteurs.map(([, libelles, lien, surveiller]) => `<a class="compteur attente" href="${esc(lien)}" data-lien="${esc(lien)}"${surveiller ? " data-surveiller" : ""}>
         <b>…</b><span>${esc(libelles)}</span></a>`).join("")}</div>
       <div class="etape-actions">${t.actions.map(([lib, lien], j) => `<a class="bouton${j ? "" : " premier"}" href="${esc(lien)}">${esc(lib)}</a>`).join("")}</div>
-    </section>`).join("")}</div>
+    </section>`;
+  // Deux circuits : ce qu'on achète, ce que les fournisseurs laissent ou prêtent ; entre les deux, le stock et les services.
+  const voies = [["achats", CIRCUITS.achats, "commandé, payé, valorisé", travail.filter(([e]) => ["Commander", "Recevoir"].includes(e))],
+    ["commun", "Stock et services", "les deux circuits", travail.filter(([e, t]) => !t.circuit && !["Commander", "Recevoir"].includes(e))],
+    ["depot", CIRCUITS.depot, "au fournisseur tant que ce n'est pas posé", travail.filter(([, t]) => t.circuit)]].filter(([, , , e]) => e.length);
+  $("#page").innerHTML = `<div class="accueil">
+    <div class="accueil-titre"><h1>À faire</h1><span>${esc(l.nom)}</span></div>
+    <div class="voies">${voies.map(([c, titre, sous, etapes]) => `<div class="voie voie-${c}" style="--etapes: ${etapes.length}">
+      <h3 class="voie-titre">${esc(titre)}<small>${esc(sous)}</small></h3>
+      <div class="parcours">${etapes.map((x) => etapeHtml(x, travail.indexOf(x))).join("")}</div></div>`).join("")}</div>
     ${r.length ? `<div class="accueil-recents"><h3>Reprendre</h3><div class="recents">${r.slice(0, 8).map((x, i) => ligneFicheHtml(x.nom, x.id, x.etiquette, i)).join("")}</div></div>` : ""}</div>`;
   for (const [singulier, libelles, lien] of travail.flatMap(([, t]) => t.compteurs)) {
     const a = $$(".compteur").find((x) => x.dataset.lien === lien);

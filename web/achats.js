@@ -448,6 +448,10 @@ function choixFournisseurAchat(l, offres) {
     o.disponibilite ? ` · ${ROUGE_ANSM(o.disponibilite) ? "⚠ " : ""}${esc(o.disponibilite.libelle.toLocaleLowerCase("fr"))}` : ""}</option>`).join("");
 }
 
+/** Article que son fournisseur laisse en dépôt : à savoir avant de l'acheter, sans l'empêcher. */
+const avisDepot = (l) => (l.depots || []).map((d) => `<div class="avis-depot">${regimeHtml("depot")} en dépôt chez ${esc(d.fournisseur)} : ${nf.format(Number(d.depot))} en dépôt sur ${nf.format(Number(d.convenu))} convenu${Number(d.convenu) > 1 ? "s" : ""}
+  <a href="#convention_depot/${esc(d.convention)}" data-tunnel="1">${codeHtml(d.convention)}</a></div>`).join("");
+
 function ligneAchat(l) {
   const a = etat.achats, x = a.panier.get(l.id);
   const seuils = l.a_seuils
@@ -460,7 +464,7 @@ function ligneAchat(l) {
     <td><a href="#article/${l.id}" data-tunnel="1" title="Ouvrir la fiche par-dessus (Ctrl+clic : dans un autre onglet)">${esc(l.designation)}</a>
       ${l.stupefiant ? `<span class="badge petit alerte">stup.</span>` : ""}${l.disponibilite ? ` ${dispoArticle(l.disponibilite)}` : ""}<br><span class="discret">${codeHtml(l.code)}${deja ? ` · déjà ${nf.format(Number(deja.nombre))} dans la commande` : ""}</span></td>
     <td><b class="${Number(l.besoin) > 0 ? "ac-bas" : ""}">${nf.format(Number(l.stock))}</b> ${esc(l.unite)} ${pastilleCouverture(l)}${Number(l.en_commande) ? ` <span class="badge petit">+ ${nf.format(Number(l.en_commande))} en commande</span>` : ""}
-      ${seuils ? `<br><span class="discret">${seuils}</span>` : ""}</td>
+      ${seuils ? `<br><span class="discret">${seuils}</span>` : ""}${avisDepot(l)}</td>
     <td>${minigraphe({ article_id: l.id, lieu_id: a.magasin }, l.designation, l.unite)}${Number(l.conso_jour) > 0
       ? `<div class="discret" title="${nf.format(Number(l.sorties))} ${esc(l.unite)} consommés en ${l.jours_conso} jours (sorties et transferts, moins les retours de service)">${nf.format(Number(l.conso_jour))} / jour</div>` : ""}</td>
     ${l.offre ? `<td>${offres.length > 1 ? `<select class="ac-choix-four" title="Fournisseurs et leurs prix">${choixFournisseurAchat(l, offres)}</select>` : esc(l.offre.fournisseur)}
@@ -899,7 +903,7 @@ async function dessinerCommande(id) {
       ${attendue ? `<a class="bouton${commandeAEnvoyer(c) ? "" : " principal"}" href="#receptionner/${c.code}">${recu ? "Réceptionner le reste" : "Réceptionner"}</a>` : ""}</div>
     ${c.lignes.length ? `<table class="cd-lignes"><thead><tr><th>Article</th><th>Désignation</th>${avecRef ? "<th>Réf. fournisseur</th>" : ""}<th>Conditionnement</th><th class="num">Commandé</th><th class="num">En unités</th>${prepa ? "" : `<th class="num">Reçu</th><th class="num">Reste</th>`}
       <th class="num">Prix HT</th><th class="num">Montant HT</th>${actions ? "<th data-fixe></th>" : ""}</tr></thead><tbody>${c.lignes.map((l) => `<tr data-ligne="${l.id}">
-      <td><a href="#article/${l.article_id}">${codeHtml(l.code)}</a></td><td><a href="#article/${l.article_id}">${esc(l.designation)}</a>${l.stupefiant ? ` <span class="badge petit alerte">stup.</span>` : ""}</td>
+      <td><a href="#article/${l.article_id}">${codeHtml(l.code)}</a></td><td><a href="#article/${l.article_id}">${esc(l.designation)}</a>${l.stupefiant ? ` <span class="badge petit alerte">stup.</span>` : ""}${avisDepot(l)}</td>
       ${avecRef ? `<td>${esc(l.reference || "")}</td>` : ""}
       <td>${prepa && (l.niveaux || []).some((n) => n.conditionnement_id !== l.conditionnement_id) ? choixNiveau(l, "cd-niveau", l.unite, l.designation) : pastilleConditionnement(l, l.unite)}</td>
       <td class="num">${prepa ? `<span class="ac-saisie"><input type="text" inputmode="decimal" class="cd-qte" value="${nf.format(+(Number(l.quantite) / Number(l.contenance)).toFixed(2))}" aria-label="Quantité"><span class="par-forme">${esc(nomForme(l, 2, l.unite))}</span></span>` : unites(l, l.quantite)}</td><td class="num">${soit(l, l.quantite)}</td>

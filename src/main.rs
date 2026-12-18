@@ -98,6 +98,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("019_metiers", include_str!("../migrations/019_metiers.sql")),
     ("020_depot_pret", include_str!("../migrations/020_depot_pret.sql")),
     ("021_pret_a_la_pose", include_str!("../migrations/021_pret_a_la_pose.sql")),
+    ("022_convention_depot", include_str!("../migrations/022_convention_depot.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {
@@ -163,6 +164,7 @@ async fn main() -> Result<()> {
         .route("/api/article/{id}/reprendre", post(referentiels::reprendre))
         .route("/api/reception", post(reception::recevoir))
         .route("/api/reception/lots", get(reception::lots_connus))
+        .route("/api/conventions", get(reception::conventions))
         .route("/api/bon", post(reception::preparer))
         .route("/api/pose_pret", post(reception::poser_pret))
         .route("/api/indications", get(indications::possibles))

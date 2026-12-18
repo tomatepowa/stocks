@@ -120,7 +120,7 @@ async function dessinerReception(r) {
   const [lignes, commandes, fil] = await Promise.all([api(`/api/e/mouvement?reception_id=${r.id}&limit=1000`),
     Promise.all(codes.map(async (code) => api(`/api/commandes/${(await api(`/api/e/commande/${encodeURIComponent(code)}`)).id}`))),
     filDocuments("reception", r.id)]);
-  const prix = await prixReception(lignes, commandes);
+  const prix = await prixReception(lignes, commandes), achat = !r.regime || r.regime === "propre";
   if (!zone || !zone.isConnected) return;
   const restent = commandes.filter(commandeAttendue);
   // Où en est chaque commande servie par ce colis.
@@ -128,10 +128,11 @@ async function dessinerReception(r) {
   // Close : tout est renvoyé, ou plus rien n'est attendu des commandes qu'elle sert.
   const toutRenvoye = !lignes.some((m) => Number(m.renvoye) < Number(m.quantite));
   marquerClos(zone, toutRenvoye || (!!r.commandes && !restent.length));
-  zone.innerHTML = `${frises}<div class="prix-connus-tete cd-tete"><strong>${pluriel(lignes.length, "ligne")} · ${euros(r.montant)} HT</strong>
+  zone.innerHTML = `${frises}<div class="prix-connus-tete cd-tete"><strong>${pluriel(lignes.length, "ligne")}${achat ? ` · ${euros(r.montant)} HT` : ""}</strong>${achat ? "" : regimeHtml(r.regime)}${r.regime === "pret" ? `<span>Intervention le <b>${dateFr(r.intervention_le)}</b>${r.commentaire ? ` · ${esc(r.commentaire)}` : ""}</span>` : ""}
       ${fil ? "" : r.commandes ? `<span>Commande${r.commandes.includes(",") ? "s" : ""} : ${r.commandes.split(", ").map((c) => `<a href="#commande/${c}">${codeHtml(c)}</a>`).join(", ")}</span>` : `<span class="discret">Réception directe, sans commande</span>`}<span class="espace"></span>
       <a class="bouton" href="#receptionner?copie=${r.code}" title="Nouveau colis avec le même fournisseur, les mêmes articles et quantités, à modifier avant d'enregistrer">Réceptionner la même chose</a>
-      ${!toutRenvoye ? `<a class="bouton" href="#preparer?type=retour_fournisseur&amp;reception=${r.code}" title="Reprend tout ce qui a été reçu et se trouve encore en stock">Renvoyer au fournisseur</a>
+      ${!toutRenvoye ? `<a class="bouton" href="#preparer?type=retour_fournisseur&amp;reception=${r.code}" title="Reprend tout ce qui a été reçu et se trouve encore en stock">${achat ? "Renvoyer" : "Rendre"} au fournisseur</a>
+        ${r.regime === "pret" ? `<a class="bouton" href="#receptionner?regime=pose">Poser une pièce</a>` : ""}
         <a class="bouton" href="#preparer?type=transfert&amp;reception=${r.code}" title="Envoyer tout ce colis vers un autre magasin ou un autre site">Transférer</a>` : `<span class="badge petit gris">Entièrement renvoyée</span>`}</div>
     ${fil}${restent.map((c) => `<div class="rc-commande" data-commande="${c.id}"><span>${codeHtml(c.code)} : il reste ${pluriel(resteALivrer(c), "article")} à livrer</span><span class="espace"></span>
       <a class="bouton petit" href="#receptionner/${c.code}">Réceptionner le reste</a><button type="button" class="petit">Le reste n'arrivera pas</button></div>`).join("")}
@@ -151,6 +152,8 @@ async function dessinerBon(b) {
   const zone = $("#bloc-bon");
   const [lignes, fil, patient] = await Promise.all([api(`/api/e/mouvement?bon_id=${b.id}&limit=1000`), b.type === "retour_fournisseur" ? filDocuments("bon", b.id) : "", patientDuBon(b)]);
   if (!zone || !zone.isConnected) return;
+  // Bon tout entier en dépôt ou en prêt : il se lit dans son circuit.
+  if (lignes.length && lignes.every((m) => m.regime !== "propre")) marquerCircuit("depot");
   const duJour = new Date(b.le).toDateString() === new Date().toDateString();
   const valeur = lignes.reduce((n, m) => n + (m.type === "inventaire_moins" ? -1 : 1) * m.quantite * (m.valeur_unitaire || 0), 0);
   zone.innerHTML = `<div class="prix-connus-tete cd-tete"><strong>${pluriel(lignes.length, "ligne")} · ${euros(valeur)} HT</strong>${patient ? `<span>Patient : ${patient}</span>` : ""}<span class="espace"></span>

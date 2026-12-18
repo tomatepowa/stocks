@@ -72,9 +72,9 @@ pub async fn a_commander(
             -- Fournisseur retenu d'office : son produit n'est ni en rupture ni arrêté, puis le rang de son prix.
             premiere as (select distinct on (article_id) * from offre
                           order by article_id, coalesce(dispo_statut in (1, 3), false), rang, id),
-            -- Un lot périmé ne compte pas comme disponible.
+            -- Un lot périmé ne compte pas comme disponible, ni ce qui est en dépôt ou en prêt : il n'est pas à nous.
             st as (select article_id, sum(quantite) as q from stock
-                    where magasin_id in (select id from mag) and (peremption is null or peremption >= current_date) group by 1),
+                    where magasin_id in (select id from mag) and regime = 'propre' and (peremption is null or peremption >= current_date) group by 1),
             seuil as (select article_id, sum(stock_mini) as mini, sum(point_commande) as point,
                              sum(coalesce(point_commande, stock_mini)) as declenche,
                              sum(coalesce(stock_maxi, point_commande, stock_mini)) as cible, sum(stock_maxi) as maxi,
@@ -157,6 +157,11 @@ pub async fn a_commander(
                     'mini', l.mini, 'maxi', l.maxi, 'point', l.point, 'besoin', l.besoin, 'place', l.place,
                     'cible', round(l.cible::numeric, 3), 'declenche', round(l.declenche::numeric, 3),
                     'disponibilite', (select to_json(d) from disponibilite_article(l.id) d),
+                    -- Produit que son fournisseur laisse en dépôt ici : l'acheter reste possible, mais se signale.
+                    'depots', (select json_agg(json_build_object('convention', k.code, 'convention_id', k.id, 'fournisseur', f.raison_sociale,
+                            'fournisseur_id', f.id, 'depot', s.ecart + s.convenu, 'convenu', s.convenu) order by k.code)
+                         from suivi_depot s join convention_depot k on k.id = s.convention_id join fournisseur f on f.id = k.fournisseur_id
+                        where s.article_id = l.id and s.magasin_id in (select id from mag)),
                     'lot', tracabilite_effective(l.id, $2, 'lot_entree'),
                     'serie', tracabilite_effective(l.id, $2, 'serie_entree'),
                     'peremption', tracabilite_effective(l.id, $2, 'peremption_entree'),
@@ -369,6 +374,11 @@ const COMMANDE_JSON: &str = "json_build_object(
             'tarif', t.prix_unitaire_ht, 'tarif_id', t.id, 'tarif_commun', t.etablissement_id is null,
             'stupefiant', coalesce(a.liste in ('stupefiant', 'assimile_stupefiant'), false),
             'recu', commande_recu(l.id), 'reste', commande_reste(l), 'soldee', l.soldee,
+            -- Produit que le fournisseur laisse en dépôt dans ce magasin : utile tant que la commande se prépare.
+            'depots', case when c.statut = 'brouillon' then (select json_agg(json_build_object('convention', k2.code, 'convention_id', k2.id,
+                    'fournisseur', f2.raison_sociale, 'fournisseur_id', f2.id, 'depot', s.ecart + s.convenu, 'convenu', s.convenu) order by k2.code)
+                from suivi_depot s join convention_depot k2 on k2.id = s.convention_id join fournisseur f2 on f2.id = k2.fournisseur_id
+               where s.article_id = l.article_id and s.magasin_id in (select magasins_commandes_ensemble(c.magasin_id))) end,
             'renvoye_sans', (select coalesce(sum(v.quantite), 0) from mouvement v join mouvement o on o.id = v.retour_de_id
                               where o.commande_ligne_id = l.id and v.commande_ligne_id is null and v.type = 'retour_fournisseur'),
             'valeur_recue', (select sum(v.quantite * v.prix_unitaire) / sum(v.quantite) from mouvement v where v.commande_ligne_id = l.id and v.type = 'reception'),
@@ -511,7 +521,7 @@ pub async fn ruptures(
             r"with mag as (select magasins_commandes_ensemble($1) as id),
             regle as (select coalesce($5::int, parametre_texte('reappro_periode_jours')::int, 90) as periode),
             st as (select article_id, sum(quantite) as q from stock
-                    where magasin_id in (select id from mag) and (peremption is null or peremption >= current_date) group by 1),
+                    where magasin_id in (select id from mag) and regime <> 'pret' and (peremption is null or peremption >= current_date) group by 1),
             cde as (select l.article_id, sum(commande_reste(l)) as q, min(k.livraison_prevue) as livraison
                       from commande_ligne l join commande k on k.id = l.commande_id
                      where k.statut in ('validee', 'partielle') and k.magasin_id in (select id from mag) and commande_reste(l) > 0 group by 1),

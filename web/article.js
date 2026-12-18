@@ -191,8 +191,8 @@ const produitVierge = (r) => !r.designation && !r.laboratoire && !r.reference_fa
 /** Sections regroupées de la fiche article. */
 async function sectionsArticle(a) {
   const lire = (nom, plus = "") => api(`/api/e/${nom}?article_id=${a.id}&limit=500${plus}`);
-  const [refs, prix, conds, codes, sites, seuils, stock, pump, lots] = await Promise.all([lire("reference"), lire("article_fournisseur"), lire("conditionnement"),
-    lire("code_barre"), lire("article_site"), lire("article_magasin"), lire("stock"), lire("valorisation"), lire("lot")]);
+  const [refs, prix, conds, codes, sites, seuils, stock, pump, lots, depots] = await Promise.all([lire("reference"), lire("article_fournisseur"), lire("conditionnement"),
+    lire("code_barre"), lire("article_site"), lire("article_magasin"), lire("stock"), lire("valorisation"), lire("lot"), lire("suivi_depot")]);
   // Le lieu de la case « En stock » : pharmacie ou économat selon le circuit du type de produit.
   const circuit = ((etat.natures || []).find((n) => n.code === a.nature) || {}).circuit === "economat" ? "economat" : "pui";
   const lieu = lieuxVoisins().find((l) => l.type === circuit), reparti = repartirStock(stock, lots, refs, lieu ? await magasinsDuLieu(lieu) : []);
@@ -343,7 +343,7 @@ async function sectionsArticle(a) {
   let ligneGroupe = "";
   if (voitLeGroupe() && actifs.length > 1) {
     const total = stock.reduce((t, l) => t + Number(l.quantite), 0);
-    const valeur = stock.reduce((t, l) => t + Number(l.quantite) * Number((pump.find((p) => p.etablissement_id === l.proprietaire_id) || {}).pump || 0), 0);
+    const valeur = stock.reduce((t, l) => t + (l.regime === "propre" ? Number(l.quantite) : 0) * Number((pump.find((p) => p.etablissement_id === l.proprietaire_id) || {}).pump || 0), 0);
     ligneGroupe = `<tr class="sa-etab sa-groupe"><td><b>Tout le groupe</b> <span class="discret">${actifs.length} établissements, toutes PUI</span></td>
       <td class="num"><b>${nombre(total)}</b></td><td>${minigraphe({ article_id: a.id }, `${a.designation} · tout le groupe`, u)}</td><td colspan="3"></td>
       <td class="num discret">${valeur ? `valeur ${euros(valeur)}` : ""}</td></tr>`;
@@ -351,10 +351,22 @@ async function sectionsArticle(a) {
   const corpsSites = (lignesSites ? `<div class="tableau"><table class="sa-table"><thead><tr><th>Établissement · magasin</th><th class="num">Stock (${esc(u)})</th><th>Évolution</th><th class="num">Mini</th><th class="num">Commander à</th><th class="num">Maxi</th><th class="num">Prochain à périmer</th></tr></thead><tbody>${ligneGroupe}${lignesSites}</tbody></table></div>` : "")
     + resteSites + (etabs.size ? "" : `<p class="vide">Aucun établissement ne l'utilise encore.</p>`);
 
+  // ---- Achat et dépôt : par produit et par magasin, ce qui est à nous, ce qui est au fournisseur, ce qui est convenu
+  const aDepot = depots.some((d) => d.convention_id || Number(d.depot));
+  const ecart = (d) => (d.etat === "en_armoire" ? `<span class="discret" title="Compté dans la convention du magasin qui la remplit">en armoire</span>` : !d.convention_id ? `<span class="discret">hors convention</span>` : !Number(d.ecart) ? badge("Conforme", "ok")
+    : Number(d.ecart) < 0 ? badge(`${nombre(-d.ecart)} à compléter`, "alerte") : badge(`${nombre(d.ecart)} en excès`, "attention"));
+  const blocDepot = !aDepot ? "" : bloc("s-depot", "Dépôt et achat", depots.length, "convention_depot", "ce qui est acheté, ce qui est encore au fournisseur, ce qui est convenu",
+    `<a class="bouton petit" href="#receptionner?regime=depot">Recevoir un dépôt</a>`,
+    `<div class="tableau"><table class="sa-table sa-depot"><thead><tr><th>Produit</th><th>Magasin</th><th class="num cd-achat">Acheté</th><th class="num cd-depot">En dépôt</th><th class="num cd-depot">Convenu</th><th class="cd-depot">Écart</th><th class="cd-depot">Déposant</th><th>Sort d'abord</th></tr></thead><tbody>${
+      depots.map((d) => `<tr data-lien="${d.convention_id ? `convention_depot/${d.convention_id}` : `stock?article_id=${a.id}&magasin_id=${d.magasin_id}`}"><td>${avecCodes(d._l_reference_id || "")}</td><td>${avecCodes(d._l_magasin_id)}</td>
+        <td class="num cd-achat"><b>${nombre(d.achat)}</b></td><td class="num cd-depot"><b>${nombre(d.depot)}</b>${Number(d.depot_armoires) ? ` <span class="discret" title="Dans les armoires que ce magasin remplit">+ ${nombre(d.depot_armoires)} en armoire</span>` : ""}</td>
+        <td class="num cd-depot">${d.convention_id ? nombre(d.convenu) : ""}</td><td class="cd-depot">${Number(d.depot) || d.convention_id ? ecart(d) : ""}</td><td class="cd-depot">${avecCodes(d._l_fournisseur_id || "")}</td>
+        <td>${Number(d.achat) && Number(d.depot) || d.convention_id ? (d.ordre_sortie === "depot" ? "Le dépôt" : "L'achat") : ""}</td></tr>`).join("")}</tbody></table></div>`);
+
   return bloc("s-produits", masquerProduit ? "Produit et prix" : "Produits et prix", actives.length, "reference", "quel produit, en quelles boîtes, chez qui et à quel prix", actionsProduits,
       `<div class="tableau"><table class="sa-table fa-arbre">${enTete}<tbody>${lignesProduits}</tbody></table></div>${piedProduits}`)
     + bloc("s-sites", "Établissements et magasins", actifs.length + autres.length, "article_site", "qui l'utilise, où il est rangé, quand le commander",
-      choixDuree() + ajout("article_site", "Établissement") + ajout("article_magasin", "Seuil"), corpsSites);
+      choixDuree() + ajout("article_site", "Établissement") + ajout("article_magasin", "Seuil"), corpsSites) + blocDepot;
 }
 
 /** Niveau proposé pour un nouveau conditionnement d'un produit : celui au-dessus du plus haut, sinon le premier libre. */

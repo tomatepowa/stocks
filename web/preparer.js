@@ -95,6 +95,23 @@ async function alerteConservation(a, magasin, emplacement) {
   return garde && !froid ? `À garder ${garde} : ${ou} n'est pas un frigo` : !garde && froid ? `À température ambiante : ${ou} est un frigo` : "";
 }
 
+const RETOURS = { propre: ["Retour d'achat", "un avoir est attendu"], depot: ["Dépôt", "rendu, sans avoir"], pret: ["Prêt non posé", "rendu, sans avoir"] };
+
+function circuitsRetourHtml(regime) {
+  const lien = (r) => `<a class="bouton" href="#preparer?type=retour_fournisseur${r === "propre" ? "" : `&regime=${r}`}" aria-current="${r === regime}"><b>${RETOURS[r][0]}</b><small>${RETOURS[r][1]}</small></a>`;
+  return `<div class="circuits-choix"><div class="cc-bloc cc-achats"><span>Circuit achats</span>${lien("propre")}</div>
+    <div class="cc-bloc circuit-teinte-depot"><span>Circuit dépôt et prêt</span>${lien("depot")}${lien("pret")}</div></div>`;
+}
+
+/** Régime de ce que rend un retour au fournisseur : celui de l'adresse, ou de la réception renvoyée. */
+function poserRegimeRetour(form, regime) {
+  if (form._type !== "retour_fournisseur") return;
+  form._regime = regime;
+  marquerCircuit(regime === "propre" ? "achats" : "depot");
+  for (const a of $$(".circuits-choix a")) a.setAttribute("aria-current", String((a.getAttribute("href").split("regime=")[1] || "propre") === regime));
+  if ($("h1")) $("#page h1").textContent = regime === "depot" ? "Rendre un dépôt" : regime === "pret" ? "Rendre un prêt" : PREPARATIONS.retour_fournisseur.titre;
+}
+
 async function pagePreparer() {
   etat.modifie = false;
   const p = new URLSearchParams(etat.hash.split("?")[1] || ""), l = etat.lieu;
@@ -107,9 +124,12 @@ async function pagePreparer() {
   const bon = await bonACompleter(p), valeurs = { depuis: l.id, ...Object.fromEntries(p),
     ...(await valeursSejour(p)), ...(copie ? valeursBonCopie(copie.doc, copie.lignes) : {}), ...(bon ? bon.valeurs : {}) };
   const champs = await champsBon(t, valeurs);
+  // Rendre au fournisseur : ce qu'on lui a acheté (avoir), ou ce qui est encore à lui (dépôt, prêt) ; jamais mêlés.
+  const regime = ["depot", "pret"].includes(p.get("regime")) ? p.get("regime") : "propre", renvoi = type === "retour_fournisseur";
   $("#page").innerHTML = `
     <div class="tete-liste"><h1>${t.titre}</h1><span class="compte">${bon ? `À ajouter au bon ${codeHtml(bon.code)}` : copie ? `Comme ${codeHtml(copie.doc.code)} : relisez les quantités, les lots sont repris au premier périmé`
       : `${esc(l.nom)} · plusieurs articles, un seul bon`}</span></div>
+    ${renvoi && !bon && l.type !== "economat" && (etat.natures || []).some((n) => n.depot_pret) ? circuitsRetourHtml(regime) : ""}
     <form id="pb-form" class="pb" novalidate autocomplete="off">
       <div class="ligne-champs ac-tete"><label class="filtre"><span title="Le magasin du lieu de travail, d'office ; vide : tous les magasins de ce lieu">Depuis</span>${await comboHtml("depuis", "magasin", valeurs.depuis || "", { placeholder: "Tous les magasins du lieu" })}</label>${champs}${SELECTIONS[type] ? `
         <button type="button" id="pb-selection" title="Remplir d'après des réceptions, des commandes ou des dotations, entières ou en partie">Sélection…</button>` : ""}</div>
@@ -121,6 +141,7 @@ async function pagePreparer() {
     </form><div id="pb-resultat"></div>`;
   const form = $("#pb-form");
   Object.assign(form, { _type: type, _bon: bon });
+  poserRegimeRetour(form, regime);
   form._perimes = p.get("perimes") === "oui";
   // Destinataire changé : le stock de chaque ligne, la dotation et les propositions se relisent.
   const relireDestinataire = async () => {
@@ -236,6 +257,7 @@ async function chargerRecues(form, cible, docs, lignes) {
   const renvoi = form._type === "retour_fournisseur", f = docs[0].fournisseur_id;
   if (renvoi) remplirCombo("fournisseur_id", f, await etiquette("fournisseur", f), form);
   form._origine = { cible, docs, fournisseur_id: f, lignes, absents: [] };
+  if (lignes.length) poserRegimeRetour(form, lignes[0].regime || "propre");
   motifAuto(form, "");
   viderBon(form);
   for (const a of new Set(lignes.map((m) => m.article_id))) {
@@ -299,7 +321,7 @@ function dessinerOrigine(form) {
 }
 
 /** Même produit que la ligne reçue : même lot (ou même péremption, sans lot), même n° de série, même propriétaire. */
-const cleRecue = (x, proprietaire) => [proprietaire, x.lot || `/${x.peremption || ""}`, x.numero_serie || ""].join("|");
+const cleRecue = (x, proprietaire) => [proprietaire, x.lot || `/${x.peremption || ""}`, x.numero_serie || "", x.regime || "", x.deposant_id || ""].join("|");
 const resteRecu = (m) => Number(m.quantite) - Number(m.renvoye);
 
 /** Stock limité à ce qui a été reçu et pas encore renvoyé, dans les lieux où c'est arrivé. */
@@ -352,14 +374,37 @@ async function dessinerPropositions(form) {
     if (lots.length) boutons = [{ titre: `${pluriel(lots.length, "lot")} périmé${lots.length > 1 ? "s" : ""}`, faire: () => chargerPerimes(form, lots) }];
     if (form._perimes) { form._perimes = false; if (lots.length) await chargerPerimes(form, lots); }
   }
+  else if (form._type === "retour_fournisseur" && form._regime !== "propre") boutons = await aRendre(form);
   if (!zone.isConnected) return;
   zone.hidden = !boutons.length;
-  zone.innerHTML = `<span>${{ transfert: "À remplir", sortie: "Dotation" }[form._type] || "À retirer"}</span>${boutons.map((b, i) => `<button type="button" class="petit${b.actif ? " actif" : ""}" data-i="${i}" title="${esc(b.aide || "")}">${b.titre}</button>`).join("")}`;
+  zone.innerHTML = `<span>${{ transfert: "À remplir", sortie: "Dotation", retour_fournisseur: "À rendre" }[form._type] || "À retirer"}</span>${boutons.map((b, i) => `<button type="button" class="petit${b.actif ? " actif" : ""}" data-i="${i}" title="${esc(b.aide || "")}">${b.titre}</button>`).join("")}`;
   for (const b of $$("[data-i]", zone)) b.addEventListener("click", async () => { b.disabled = true; await boutons[b.dataset.i].faire(); b.disabled = false; });
 }
 
 const lignesSaisies = (form) => $$("tbody tr", form).filter((tr) => tr._p && nombreSaisi($(".pb-qte", tr).value) > 0);
 const viderBon = (form) => { $("tbody", form).innerHTML = ""; };
+
+/** Ce qui est encore au fournisseur, à lui rendre d'un clic : tout son dépôt, ou ce qui n'a pas été posé d'un prêt. */
+async function aRendre(form) {
+  const f = form.elements.fournisseur_id.value, pret = form._regime === "pret";
+  const lots = (await api(`/api/e/stock?${new URLSearchParams({ regime: form._regime, _lieu: etat.lieu.id, limit: "1000", _cols: "pret_id", ...(f ? { deposant_id: f } : {}) })}`)).filter((x) => Number(x.quantite) > 0);
+  const groupes = Map.groupBy(lots, (x) => (pret ? x.pret_id : x.deposant_id)), jour = aujourdhuiIso();
+  return [...groupes.values()].sort((a, b) => (a[0].intervention_le || "").localeCompare(b[0].intervention_le || "")).slice(0, 12).map((ls) => {
+    const x = ls[0], passee = pret && x.intervention_le < jour;
+    return { titre: `${pret ? codeHtml(decouper(x._l_pret_id)[0]) : ""} ${esc(decouper(x._l_deposant_id)[1])} · ${pluriel(ls.length, "ligne")}${pret ? ` · intervention ${passee ? "passée " : ""}le ${dateFr(x.intervention_le)}` : ""}`,
+      aide: [x.commentaire, pret ? "Ce qui n'a pas été posé" : "Tout ce qui est en dépôt ; retirez ensuite ce que vous gardez"].filter(Boolean).join(" · "),
+      faire: async () => {
+        if (lignesSaisies(form).length && !(await demander("Remplacer les lignes déjà saisies ?", "Remplacer"))) return;
+        remplirCombo("fournisseur_id", x.deposant_id, x._l_deposant_id, form);
+        viderBon(form);
+        for (const id of new Set(ls.map((l) => l.article_id))) {
+          await ajouterLigneBon(form, { article: await api(`/api/e/article/${id}`), lots: new Map(ls.filter((l) => l.article_id === id).map((l) => [l.id, Number(l.quantite)])) });
+        }
+        motifAuto(form, pret ? "Prêt non posé" : "Fin de dépôt");
+        majBon(form);
+      } };
+  });
+}
 
 /** Ce qui manque à chaque article suivi pour revenir à son maximum ; un périmé ne compte pas, un article complet est omis. */
 function aCompleter(lignes, stock) {
@@ -487,12 +532,19 @@ async function poserArticleBon(form, tr, { article, quantite = "", lots = null, 
   majBon(form);
 }
 
-/** Lots disponibles, dans l'ordre où les prendre : stock du destinataire d'abord, puis le premier à périmer. */
+/** Lots disponibles, dans l'ordre où les prendre : stock du destinataire d'abord, puis l'ordre de la convention entre achat et dépôt
+ *  (`rang_sortie`, donné par la base), puis le premier à périmer. */
 async function chargerStockBon(form, tr) {
   const depuis = form.elements.depuis.value, vers = form.elements.magasin_destination_id && form.elements.magasin_destination_id.value;
   const { recues } = tr._p;
   let lignes = await api(`/api/e/stock?${new URLSearchParams({ article_id: tr._p.article.id, limit: "1000", ...(depuis ? { magasin_id: depuis } : recues ? {} : { _lieu: etat.lieu.id }) })}`);
   if (recues) lignes = limiterAuRecu(recues, lignes);
+  // On rend au fournisseur ce qui vient de ce circuit, et à lui seul ; on ne détruit que ce qui est à nous.
+  if (form._type === "retour_fournisseur") {
+    const f = form.elements.fournisseur_id.value;
+    lignes = lignes.filter((l) => l.regime === form._regime && (form._regime === "propre" || !f || String(l.deposant_id) === f));
+  } else if (form._type === "destruction") lignes = lignes.filter((l) => l.regime === "propre");
+  tr._p.hybride = new Set(lignes.map((l) => l.regime)).size > 1;
   const autre = (l) => (form._etab && l.proprietaire_id !== form._etab ? 1 : 0);
   const rayon = form.elements.emplacement_destination_id && form.elements.emplacement_destination_id.value;
   tr._p.froid = ["transfert", "deplacement"].includes(form._type) ? await alerteConservation(tr._p.article, vers || depuis, rayon) : "";
@@ -501,7 +553,7 @@ async function chargerStockBon(form, tr) {
     ? "Le site d'arrivée n'utilise pas cet article : retirez la ligne" : "";
   await chargerIndications(form, tr);
   tr._p.stock = lignes.filter((l) => Number(l.quantite) > 0 && (form._type !== "transfert" || String(l.magasin_id) !== vers) && (!rayon || String(l.emplacement_id) !== rayon))
-    .sort((a, b) => autre(a) - autre(b) || (a.peremption || "9999").localeCompare(b.peremption || "9999") || a.id - b.id);
+    .sort((a, b) => autre(a) - autre(b) || a.rang_sortie - b.rang_sortie || (a.peremption || "9999").localeCompare(b.peremption || "9999") || a.id - b.id);
 }
 
 /** Sortie d'un médicament en sus : ses indications, selon l'activité de l'UF servie (rien à demander sinon). */
@@ -521,8 +573,8 @@ const risqueLigne = (form, article) => (["sortie", "transfert"].includes(form._t
 const perime = (l) => !!l.peremption && l.peremption < aujourdhuiIso();
 const quantiteBon = (tr) => (nombreSaisi($(".pb-qte", tr).value) || 0) * contenuUnite($(".pb-unite", tr));
 
-/** Un n° de série, ou un lot périmé qu'on ne détruit pas, ne se prend pas d'office. */
-const prisDOffice = (form, tr, l) => !l.numero_serie && (!perime(l) || form._type === "destruction" || (!!tr._p.recues && form._type === "retour_fournisseur"));
+/** Un n° de série, une pièce prêtée (pour une intervention précise), ou un lot périmé qu'on ne détruit pas, ne se prend pas d'office. */
+const prisDOffice = (form, tr, l) => !l.numero_serie && (l.regime !== "pret" || form._type === "retour_fournisseur") && (!perime(l) || form._type === "destruction" || (!!tr._p.recues && form._type === "retour_fournisseur"));
 
 /** Lots pris pour la quantité demandée ; ceux du produit scanné (`produitLu`) d'abord. */
 function repartirBon(form, tr) {
@@ -562,7 +614,7 @@ function prendreProduit(form, tr, produit, n) {
 /** Lot et, si l'article en a plusieurs, son produit. */
 function lotBon(tr, l) {
   const p = produitHtml(tr._p.produits, produitLigne(tr, l));
-  return nomLot(l) + (p ? ` · <span class="pb-produit">${p}</span>` : "");
+  return (tr._p.hybride || l.regime !== "propre" ? `${regimeHtml(l.regime, true)} ` : "") + nomLot(l) + (p ? ` · <span class="pb-produit">${p}</span>` : "");
 }
 
 function majBon(form) {
@@ -604,7 +656,7 @@ function majBon(form) {
     tr.classList.toggle("rc-erreur", manque > 0);
   }
   etat.modifie = n > 0;
-  $("#pb-valider").textContent = `${PREPARATIONS[form._type].verbe}${n > 1 ? ` les ${n} articles` : ""}`;
+  $("#pb-valider").textContent = `${(form._regime || "propre") !== "propre" ? "Rendre" : PREPARATIONS[form._type].verbe}${n > 1 ? ` les ${n} articles` : ""}`;
 }
 
 function activerScanBon(form) {
@@ -664,6 +716,7 @@ async function enregistrerBon(form) {
     for (const { l, q, recue } of tr._p.recues && form._type === "retour_fournisseur" ? partagerRecu(tr._p.recues, prises) : prises) {
       const produit = (recue && recue.reference_id) || produitLigne(tr, l), boite = conditionnementDuLot(tr._p.conds, k.value, produit);
       lignes.push({ article_id: l.article_id, indication: indicationLigne(tr), magasin_source_id: l.magasin_id, emplacement_source_id: l.emplacement_id, proprietaire_id: l.proprietaire_id,
+        regime: l.regime, deposant_id: l.deposant_id, pret_id: l.pret_id,
         lot: l.lot, numero_serie: l.numero_serie, peremption: l.peremption, iud: tr._p.iud && tr._p.iud.get(l.id),
         ...(form._type === "deplacement" ? { magasin_destination_id: l.magasin_id } : {}),
         ...(recue ? { retour_de_id: recue.id, commande_ligne_id: remplacement ? recue.commande_ligne_id : null } : {}),

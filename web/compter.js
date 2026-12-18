@@ -73,7 +73,7 @@ async function chargerAttendus(form, g) {
   let attendus = [];
   if (form._type === "inventaire") {
     attendus = magasin ? (await api(`/api/e/stock?article_id=${a.id}&magasin_id=${magasin}&limit=1000`)).filter((s) => Number(s.quantite) > 0) : [];
-    attendus.sort((x, y) => (x.peremption || "9999").localeCompare(y.peremption || "9999"));
+    attendus.sort((x, y) => (x.regime !== "propre") - (y.regime !== "propre") || (x.peremption || "9999").localeCompare(y.peremption || "9999"));
   } else if (form.elements.uf_id.value) {
     const parLot = new Map();
     for (const m of await api(`/api/e/mouvement?article_id=${a.id}&uf_id=${form.elements.uf_id.value}&limit=1000`)) {
@@ -100,7 +100,7 @@ function ajouterLotCompte(g, x = null) {
   tr._attendu = x;
   const produit = x && produitHtml(g._produits, produitDuLot(g._lots, x));
   tr.innerHTML = `<td>${x && x.emplacement_id ? `<span class="discret">${avecCodes(x._l_emplacement_id)}</span>` : ""}</td>${x
-    ? `<td>${esc(x.lot || "sans lot")}${produit ? `<div class="pb-produit">${produit}</div>` : ""}</td><td class="${classePeremption(x.peremption)}">${dateFr(x.peremption)}</td><td>${esc(x.numero_serie || "")}</td><td class="num">${nf.format(Number(x.quantite))}</td>`
+    ? `<td>${x.regime && x.regime !== "propre" ? `${regimeHtml(x.regime)} ` : ""}${esc(x.lot || "sans lot")}${produit ? `<div class="pb-produit">${produit}</div>` : ""}</td><td class="${classePeremption(x.peremption)}">${dateFr(x.peremption)}</td><td>${esc(x.numero_serie || "")}</td><td class="num">${nf.format(Number(x.quantite))}</td>`
     : `<td><input type="text" class="ct-lot" placeholder="Lot" list="ct-lots-${g._article.id}"><datalist id="ct-lots-${g._article.id}">${g._lots.map((l) => `<option value="${esc(l.lot)}">`).join("")}</datalist></td>
       <td><input type="date" class="ct-per"></td><td><input type="text" class="ct-serie" placeholder="N° de série"></td><td></td>`}
     <td><input type="text" inputmode="decimal" class="ct-qte" aria-label="Quantité"></td><td></td>`;
@@ -164,7 +164,7 @@ async function enregistrerCompte(form) {
         : { lot: $(".ct-lot", tr).value, gtin: tr._gtin, numero_serie: $(".ct-serie", tr).value, peremption: $(".ct-per", tr).value }) };
       if (inventaire && x) {
         const cote = ecart > 0 ? "destination" : "source";
-        Object.assign(l, { [`magasin_${cote}_id`]: magasin, [`emplacement_${cote}_id`]: x.emplacement_id, [ecart > 0 ? "proprietaire_destination_id" : "proprietaire_id"]: x.proprietaire_id });
+        Object.assign(l, { [`magasin_${cote}_id`]: magasin, [`emplacement_${cote}_id`]: x.emplacement_id, [ecart > 0 ? "proprietaire_destination_id" : "proprietaire_id"]: x.proprietaire_id, regime: x.regime, deposant_id: x.deposant_id, pret_id: x.pret_id });
       } else if (rangement) l.emplacement_destination_id = rangement.emplacement_principal_id;
       if (inventaire) l.type = ecart > 0 ? "inventaire_plus" : "inventaire_moins";
       // La boîte est celle du produit de ce lot, pas d'un autre produit de l'article.

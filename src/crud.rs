@@ -64,6 +64,9 @@ impl From<tokio_postgres::Error> for Erreur {
                 "dmi_tracabilite" => "Un DMI doit avoir le lot ou le n° de série obligatoire, à la réception et à la sortie".to_string(),
                 "liste_medicament" => "Seul un médicament peut relever des listes I et II ou des stupéfiants".to_string(),
                 "mds_tracabilite" => "Un médicament dérivé du sang doit avoir le lot obligatoire à la réception et à la sortie".to_string(),
+                "reception_intervention" => "Prêt : indiquez la date prévue de l'intervention".to_string(),
+                "convention_depot_ligne_quantite_check" => "Quantité convenue : un nombre supérieur à zéro".to_string(),
+                "convention_depot_dates" => "La convention finit avant de commencer".to_string(),
                 "commande_ligne_nombre_check" => "Quantité commandée : un nombre supérieur à zéro".to_string(),
                 "mouvement_indication_forme" => "Code d'indication : I, S, N, C, R ou D suivi de 6 caractères (ex. I000034)".to_string(),
                 "facture_sejour_forme" => "N° de facture : 9 chiffres au plus, différent de zéro".to_string(),
@@ -468,7 +471,7 @@ pub async fn lister(
                 "(t.id in (select magasins_commandes_ensemble($::text::bigint))
                   or t.magasin_source_id in (select magasins_commandes_ensemble($::text::bigint)))",
             ),
-            ("_lieu", "commande" | "reception" | "stock" | "article_magasin") => {
+            ("_lieu", "commande" | "reception" | "stock" | "article_magasin" | "convention_depot" | "suivi_depot") => {
                 Some("t.magasin_id in (select magasins_commandes_ensemble($::text::bigint))")
             }
             ("_lieu", "bon") => Some(
@@ -494,6 +497,13 @@ pub async fn lister(
                 "($::text <> '' and exists (select 1 from mouvement v join commande_ligne l on l.id = v.commande_ligne_id
                           where l.commande_id = t.id and v.type = 'reception'))",
             ),
+            // Prêts en attente de pose : tous (« attente »), ou ceux dont l'intervention est passée (« depasse »).
+            ("_pret", "stock") => Some(
+                "(t.regime = 'pret' and t.quantite > 0 and ($::text <> 'depasse'
+                  or (select r.intervention_le from reception r where r.id = t.pret_id) < current_date))",
+            ),
+            // Sous convention ou en dépôt (« depot ») : sans les produits seulement achetés.
+            ("_suivi", "suivi_depot") => Some("((t.convenu is not null or t.depot > 0) and $::text <> '')"),
             // « du..au » : péremption à partir du premier jour et avant le second, l'un ou l'autre facultatif.
             ("_peremption", "stock") => Some(
                 "(t.quantite > 0 and t.peremption >= coalesce(nullif(split_part($::text, '..', 1), '')::date, '-infinity')
@@ -505,7 +515,7 @@ pub async fn lister(
                   and exists (select 1 from article_magasin am where am.article_id = t.id and am.actif
                           and coalesce(am.point_commande, am.stock_mini) > 0
                           and am.magasin_id in (select magasins_commandes_ensemble($::text::bigint)))
-                  and not exists (select 1 from stock s where s.article_id = t.id and s.quantite > 0
+                  and not exists (select 1 from stock s where s.article_id = t.id and s.quantite > 0 and s.regime <> 'pret'
                           and (s.peremption is null or s.peremption >= current_date)
                           and s.magasin_id in (select magasins_commandes_ensemble($::text::bigint))))",
             ),
@@ -526,7 +536,7 @@ pub async fn lister(
             ("_permet", "article") => Some("refus_statut(t.id, $::text) is null"),
             // Types de produits d'un métier (« dm,dmi ») : articles, et ce qui désigne un article.
             ("_natures", "article") => Some("t.nature = any(string_to_array($::text, ','))"),
-            ("_natures", "stock" | "lot" | "mouvement" | "article_magasin" | "dotation" | "reference" | "article_site" | "commande_ligne") => Some(
+            ("_natures", "stock" | "lot" | "mouvement" | "article_magasin" | "dotation" | "reference" | "article_site" | "commande_ligne" | "suivi_depot") => Some(
                 "t.article_id in (select a.id from article a where a.nature = any(string_to_array($::text, ',')))",
             ),
             ("_pui", "mouvement") => Some(

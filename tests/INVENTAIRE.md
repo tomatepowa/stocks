@@ -254,8 +254,15 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ DEP01 Dépôt et prêt d'un fournisseur :
   - dépôt reçu sans prix ni valeur, hors PUMP (le PUMP du même article ne compte que le stock acheté) ;
   - pose = achat au tarif du déposant ; ce qui n'est pas posé lui est rendu, sans avoir ;
-  - prêt : jamais en stock, seul le DMI posé se saisit, le jour de la pose ou après (date passée gardée par le bon et la réception) ;
-  - refus : prêt reçu en stock, pose à venir, dépôt d'un article d'économat, destruction, rendu à un autre fournisseur.
+  - prêt posé sans avoir été reçu : seul le DMI posé se saisit, le jour de la pose ou après (date passée gardée par le bon et la réception) ;
+  - refus : pose à venir, dépôt d'un article d'économat, destruction, rendu à un autre fournisseur.
+- ✅ DEP02 Convention de dépôt et stock hybride :
+  - régime proposé d'office à la réception d'un produit sous convention ; achat possible s'il est choisi ; colis mêlé refusé ;
+  - acheté et en dépôt au même endroit : l'ordre de la convention départage, sans erreur ; une ligne peut être choisie à la main ;
+  - acheté, en dépôt (armoires comprises), convenu, écart ; stocks hybrides ; le besoin ne compte que l'acheté ; avis à la commande ;
+  - refus : même produit sous deux conventions aux mêmes dates et au même endroit.
+- ✅ DEP03 Prêt reçu à l'avance, sans séjour : date d'intervention et commentaire ; liste d'attente, interventions passées signalées ; pose de la pièce
+  choisie ou reconnue au scan, sans ressaisie ; pièce non posée rendue sans avoir.
 
 ## Inventaires : INV
 

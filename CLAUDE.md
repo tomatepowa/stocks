@@ -250,12 +250,20 @@ référentiels officiels dans [README.md](README.md).
   marque « hors règle », visible au registre), jamais obtenu en falsifiant un mouvement. Refuser toute
   demande qui reviendrait à fausser le registre.
 - **Retours** : les retours de service sont gérés (pratique officieuse mais réelle).
-- **Dépôt et prêt** (`stock.regime` / `mouvement.regime` : propre, depot, pret ; `deposant_id`) : un colis est reçu en achat ou en dépôt-vente d'un
-  fournisseur (`reception.regime`), si le type de produit le permet (`nature.depot_pret`, DMI par défaut). Dépôt : ni prix, ni valeur, ni PUMP ; le régime
-  suit le lot (transfert, déplacement, inventaire, retour) ; la pose (sortie vers une UF) est l'achat, au tarif du déposant ; ce qui n'est pas posé lui est
-  rendu, sans avoir ; ni destruction ni cession. **Prêt** (kit de tailles, ancillaire) : jamais en stock ; seul le DMI posé se saisit (« Poser un DMI prêté »,
-  `POST /api/pose_pret`), le jour de la pose ou après : entrée en prêt et sortie au séjour en une transaction, datées du jour de la pose (`pret_pose` refuse
-  un prêt resté en stock). Le PUMP et toute valeur de stock ne comptent que le stock propre (cas DEP01).
+- **Dépôt et prêt** (`stock.regime` / `mouvement.regime` : propre, depot, pret ; `deposant_id`, `pret_id`) : un colis est reçu en achat, en dépôt-vente ou en
+  prêt d'un fournisseur (`reception.regime`), si le type de produit le permet (`nature.depot_pret`, DMI par défaut). Dépôt et prêt : ni prix, ni valeur, ni
+  PUMP ; le régime suit le lot (transfert, déplacement, inventaire, retour) ; la pose (sortie vers une UF) est l'achat, au tarif du déposant ; ce qui n'est
+  pas posé lui est rendu, sans avoir ; ni destruction ni cession. Le PUMP, toute valeur et le calcul du besoin ne comptent que le stock propre (cas DEP01).
+  **Convention** (`convention_depot`, CDP… : fournisseur, magasin, dates, ordre de sortie ; produits et quantités convenues) : elle donne le régime proposé à
+  la réception (`convention_du_produit`, armoires remplies par le magasin comprises) ; acheter quand même reste possible, choisi et signalé ; un colis ne mêle
+  pas les deux. **Stock hybride** (acheté et en dépôt au même endroit) : permis ; l'ordre de sortie départage (`rang_sortie`, l'achat d'abord par défaut) quand
+  lot et série ne suffisent pas. Acheté, en dépôt, convenu, écart : vue `suivi_depot` (cas DEP02).
+  **Prêt** : reçu à l'avance pour une intervention (`reception.intervention_le`, `commentaire` libre, jamais d'identité de patient ni de séjour), il attend en
+  stock ; à la pose (`POST /api/pose_pret`) on choisit la pièce (`stock_id`) et on saisit le séjour. Pose d'une pièce jamais reçue toujours possible : entrée
+  et sortie en une transaction, datées du jour de la pose (cas DEP03). À venir : régularisation des poses et réassort, puis arrêté des stocks.
+- **Deux circuits à l'écran** : achats (bleu) et dépôt et prêt (violet) ne se mêlent jamais. Chacun a sa voie à l'accueil, son espace de menu, son bandeau
+  (`circuitDe`, `marquerCircuit` dans `etapes.js`, `body[data-circuit]`) ; là où l'on choisit (réception, retour au fournisseur), les deux blocs sont côte à
+  côte (`.circuits-choix`) ; là où ils se côtoient (lots, fiche article, inventaire), chaque ligne dit son régime (`regimeHtml`). Une page nouvelle suit cette règle.
 
 ## Données officielles et de test
 
