@@ -1,6 +1,6 @@
 # Profils et droits : proposition
 
-**Brouillon à valider**, rien n'est programmé. Ce sont des modèles livrés à l'installation, modifiables par chaque client. Une personne
+**Brouillon à valider** : les profils ne sont pas programmés, les droits le sont (voir « Les droits du serveur »). Ce sont des modèles livrés à l'installation, modifiables par chaque client. Une personne
 peut en cumuler plusieurs, chacun sur son périmètre.
 
 ## Pharmacie
@@ -41,6 +41,24 @@ peut en cumuler plusieurs, chacun sur son périmètre.
 | Comptes techniques (HL7, FHIR, collecteur) | Leur échange seulement | Ouvrir un écran |
 
 Personne ne modifie le journal, un mouvement ni une réception : la base le refuse déjà à tous.
+
+## Les droits du serveur
+
+Le serveur les exige déjà (`src/socle/droit.rs`) ; tant qu'il n'y a pas de comptes, le poste local les a tous. Un profil sera une liste de ces
+droits, avec un périmètre.
+
+| Domaine | Droits |
+|---|---|
+| Accueil | ouvrir le logiciel |
+| Articles, structure, réglages | consulter les articles ; gérer les articles ; gérer le livret, les seuils et les dotations ; gérer les établissements, les services et les magasins ; régler une PUI ; changer les réglages ; consulter l'historique des fiches |
+| Stock | consulter le stock et les mouvements ; consulter la valeur du stock ; consulter le registre des stupéfiants ; réceptionner ; délivrer ; transférer ; renvoyer à un fournisseur ; détruire ; enregistrer un inventaire ; poser un produit en prêt ; gérer les conventions de dépôt |
+| Achats | consulter les prix d'achat ; changer les tarifs ; gérer les fournisseurs ; consulter les commandes ; préparer une commande ; valider une commande |
+| Patients et facturation | consulter les patients et leurs séjours ; consulter les produits en sus ; compléter et envoyer à la facturation |
+| Référentiels officiels et catalogues | consulter les référentiels ; mettre à jour les référentiels ; envoyer les nouvelles versions des référentiels |
+| Échanges avec les autres logiciels | gérer les échanges avec les autres logiciels ; envoyer des messages du dossier patient ; lire par l'API FHIR |
+
+Les droits sensibles ci-dessous n'ont pas encore tous le leur : passer outre, détruire des stupéfiants, les seuils et les montants viendront avec les
+profils. Voir les patients, détruire, régler une PUI et valider une commande ont déjà le leur.
 
 ## Droits sensibles, attribués un par un
 

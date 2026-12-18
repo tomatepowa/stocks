@@ -6,25 +6,11 @@
 //! Un mouvement qui entre dans le périmètre est une entrée, un mouvement qui en sort une sortie ;
 //! un mouvement entre deux magasins du périmètre est « interne » (entrée et sortie, solde inchangé).
 
-use std::sync::Arc;
+use crate::socle::{Contexte, Droit, Erreur, Params};
 
-use axum::extract::State;
-use axum::response::Response;
-
-use crate::socle::{reponse, Erreur, Params};
-use crate::Etat;
-
-/// `GET /api/registre?pui_id=…|magasin_id=…|etablissement_id=…&du=AAAA-MM-JJ&au=AAAA-MM-JJ[&article_id=…]` :
-/// registre des stupéfiants : en-tête du périmètre, balance par article, lignes de la période avec le solde après chaque mouvement.
-#[utoipa::path(
-    get, path = "/api/registre", tag = "Rapports",
-    params(("pui_id" = Option<i64>, Query), ("magasin_id" = Option<i64>, Query), ("etablissement_id" = Option<i64>, Query), ("du" = String, Query), ("au" = String, Query), ("article_id" = Option<i64>, Query)),
-    responses((status = 200, body = Value)),
-)]
-pub async fn registre(
-    State(etat): State<Arc<Etat>>,
-    params: Params,
-) -> Result<Response, Erreur> {
+/// Registre des stupéfiants.
+pub async fn registre(ctx: &Contexte, params: &Params) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::RegistreLire).await?;
     let pui = params.entier("pui_id");
     let magasin = params.entier("magasin_id");
     let etab = params.entier("etablissement_id");
@@ -37,7 +23,6 @@ pub async fn registre(
     if du.is_empty() || au.is_empty() {
         return Err(Erreur::invalide("Indiquez la période (du, au)"));
     }
-    let c = etat.pool.get().await?;
     let texte: String = c
         .query_one(
             "with perimetre as (
@@ -125,5 +110,5 @@ pub async fn registre(
         )
         .await?
         .get(0);
-    Ok(reponse::json(texte))
+    Ok(texte)
 }

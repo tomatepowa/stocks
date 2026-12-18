@@ -60,7 +60,7 @@ référentiels officiels dans [README.md](README.md).
 - **PostgreSQL** : les règles métier vivent en base, dans des triggers PL/pgSQL (voir plus bas). Le Rust
   reste mince.
 - **Cap** : couches, droits et passage progressif à Vue 3 et TypeScript, dans l'ordre de `docs/architecture_cible.md` ; profils proposés dans
-  `docs/profils_et_droits.md`. Les droits côté serveur passent avant la conversion des écrans ; pas de gros écran nouveau dans l'ancien style.
+  `docs/profils_et_droits.md`. Chaque opération exige déjà son droit côté serveur ; les comptes et profils (étape 3) passent avant la conversion des écrans ; pas de gros écran nouveau dans l'ancien style.
 - **Front** (`web/`) : JavaScript sans framework, page unique, adresses lisibles (`/articles/MED000005`, voir `adresses.js`) ; dans le code, liens internes par hash (`#fichier`, `#fichier/id ou code`,
   `#fichier/nouveau?col=val`, pages outils `#registre`, `#plan`, `#vue_stock`, `#parametres`, `#codes`,
   `#receptionner`…). Ordre de chargement dans `index.html` : modules, puis `app.js`.
@@ -71,8 +71,10 @@ référentiels officiels dans [README.md](README.md).
 | `src/api.rs` | Liste des routes (`routes!`) et description OpenAPI qui en est tirée (`/api/openapi.json`, `/documentation`), fiches de `schema.rs` comprises ; copie pour les écrans : `front/openapi.json` (`npm run openapi`) |
 | `src/formes.rs` | Formes des réponses que la base écrit en JSON, vérifiées par `tests/contrat.py` ; une réponse reçoit la sienne quand un écran Vue s'en sert |
 | `src/schema.rs` | Métadonnées des entités : tables et colonnes exposées, et dessin des pages |
-| `src/crud.rs` | API générique `/api/e/{entite}`, filtres par colonne (`%` contient, `^` commence, `!` sauf, `:` bornes ou vide ; colonnes liées `article_id.designation`, `_cols`), filtres spéciaux, journal |
-| `src/socle/` | Commun à toutes les routes : `Erreur` (un motif et un message ; traduction des erreurs SQL en français), `reponse` (`json`, `cree`, `fait`), `Params` (paramètres d'une adresse : `texte`, `entier`, `oui`, `brut`), `Saisie` et `Corps` (corps lu dans une structure serde ; `entier`, `Nombre`), `Contexte` (qui agit ; `ctx.transaction` signe ce qui s'écrit) |
+| `src/routes/` | Routes : lire la demande, appeler l'opération du module de même nom, répondre ; ni SQL ni règle. Tests des droits et des couches dans `mod.rs` |
+| `src/crud.rs` | API générique `/api/e/{entite}` : fiche, création, modification, suppression, paramètres, journal |
+| `src/liste.rs` | Listes de l'API générique : recherche, filtres par colonne (`%` contient, `^` commence, `!` sauf, `:` bornes ou vide ; colonnes liées `article_id.designation`, `_cols`), filtres spéciaux (`filtre_special`), tri, pages |
+| `src/socle/` | Commun à toutes les routes : `Erreur` (un motif et un message ; traduction des erreurs SQL en français), `reponse` (`json`, `cree`, `fait`), `Params` (paramètres d'une adresse : `texte`, `entier`, `oui`, `brut`), `Saisie` et `Corps` (corps lu dans une structure serde ; `entier`, `Nombre`), `Droit` (ce qu'on peut faire), `Contexte` (qui agit, avec quels droits ; `ctx.base(droit)` donne la seule connexion à la base, `ctx.transaction` signe ce qui s'écrit) |
 | `src/reception.rs` | Réception d'un colis et bons multi-articles (sortie, transfert, retour, destruction), en une seule transaction |
 | `src/commandes.rs` | Commandes fournisseurs : plan de réapprovisionnement (consommation ou seuils), création (une par fournisseur), envoi, livraisons attendues ; articles en rupture (ANSM) |
 | `src/tarifs.rs` | Tarifs d'un fournisseur : lecture, application en une fois, tarifs payés à un autre prix |
@@ -129,16 +131,22 @@ référentiels officiels dans [README.md](README.md).
 
 1. Nouvelle migration `migrations/0NN_xxx.sql`, ajoutée à `MIGRATIONS` dans `src/main.rs`.
 2. Déclarer le champ dans `src/schema.rs` (genre, `.req()`, `.l()` liste, `.s()` section, `.quand()`,
-   `.x()` externe, `.calc()`, `.derive()`…). Le front dessine la fiche à partir de `/api/schema`.
+   `.x()` externe, `.calc()`, `.derive()`…) ; une entité dit aussi qui la lit et qui y écrit (`lecture`, `ecriture`). Le front dessine la fiche à partir de `/api/schema`.
 3. Si une règle s'impose quelle que soit l'interface, la mettre dans un trigger, et ajouter le message
    français de la contrainte dans `src/socle/erreur.rs`.
 4. Une colonne nommée `code` est ignorée en écriture par `crud::nettoyer` (codes attribués par la base) :
    ne pas appeler ainsi une colonne saisissable.
 
+### Changer une règle de mouvement
+
+`appliquer_mouvement` enchaîne des fonctions nommées (`etape_…`, `verifier_…`, `ecrire_…`, migration 023) : une nouvelle migration remplace celle
+de la règle, pas tout le trigger.
+
 ### Ajouter une route
 
-`#[utoipa::path(…)]` devant la fonction (première phrase du commentaire : son résumé), structure serde pour son corps (`Saisie<T>`), ajout dans `src/api.rs`,
-puis `npm run openapi` dans `front/` (aussi après tout changement de `schema.rs`) : un test Rust échoue si la copie a vieilli.
+L'opération d'abord, dans son module : `pub async fn …(ctx: &Contexte, …)`, dont la première ligne demande la base contre un droit (`ctx.base(Droit::…)`),
+sans rien de HTTP. Puis la route, dans `src/routes/` : `#[utoipa::path(…)]` devant la fonction (première phrase du commentaire : son résumé), structure serde pour son corps
+(`Saisie<T>`), ajout dans `src/api.rs`, et `npm run openapi` dans `front/` (aussi après tout changement de `schema.rs`) : un test Rust échoue si la copie a vieilli.
 
 ### Migrations
 
@@ -314,7 +322,7 @@ puis `npm run openapi` dans `front/` (aussi après tout changement de `schema.rs
   magasins ayant du stock, lots disponibles…) ; les prix déjà connus s'affichent quand on en saisit un ;
   les impacts d'une modification s'affichent (avec un compteur cliquable s'ils sont nombreux).
 - **Recherche sans accents, partout** : « parace » trouve tout ce que trouve « paracé » (et « coeur », « cœur »). En SQL, comparer
-  `sans_accent(texte) like '%' || sans_accent($n) || '%'` (`contient` dans `crud.rs`, `contient_mots`), jamais `ilike` seul ; à l'écran,
+  `sans_accent(texte) like '%' || sans_accent($n) || '%'` (`contient` dans `liste.rs`, `contient_mots`), jamais `ilike` seul ; à l'écran,
   `plier(texte)` (`filtres.js`). Cas LST02.
 - Vocabulaire : « frigo » plutôt que « chambre froide » dans les exemples.
 

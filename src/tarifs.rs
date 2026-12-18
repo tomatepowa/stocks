@@ -1,34 +1,19 @@
 //! Tarifs d'un fournisseur, tous ses articles ensemble : lecture, changements relus puis appliqués d'un coup, et prix
 //! payés qui ne correspondent plus au tarif.
 
-use std::sync::Arc;
-
-use axum::extract::State;
-use axum::response::Response;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
 use utoipa::ToSchema;
 
-use crate::formes;
-use crate::socle::{entier, reponse, Contexte, Erreur, Nombre, Oui, Params, Saisie};
-use crate::Etat;
+use crate::socle::{entier, Contexte, Droit, Erreur, Nombre, Params};
 
-/// `GET /api/tarifs?fournisseur_id=…` : tarifs actifs d'un fournisseur. `ecarts=oui[&magasin_id=…]` : seulement ceux dont le dernier
-/// prix payé (dans ce lieu) diffère, tous fournisseurs confondus si aucun n'est donné. `compte=oui` : leur nombre.
-#[utoipa::path(
-    get, path = "/api/tarifs", tag = "Achats",
-    params(("fournisseur_id" = Option<i64>, Query), ("magasin_id" = Option<i64>, Query), ("ecarts" = Option<Oui>, Query), ("compte" = Option<Oui>, Query)),
-    responses((status = 200, body = Value)),
-)]
-pub async fn lister(
-    State(etat): State<Arc<Etat>>,
-    params: Params,
-) -> Result<Response, Erreur> {
+/// Tarifs actifs d'un fournisseur.
+pub async fn lister(ctx: &Contexte, params: &Params) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::PrixLire).await?;
     let (fournisseur, magasin, ecarts) = (params.entier("fournisseur_id"), params.entier("magasin_id"), params.oui("ecarts"));
     if fournisseur.is_none() && !ecarts {
         return Err(Erreur::invalide("Choisissez le fournisseur"));
     }
-    let c = etat.pool.get().await?;
     if params.oui("compte") {
         let n: i64 = c
             .query_one(
@@ -38,7 +23,7 @@ pub async fn lister(
             )
             .await?
             .get(0);
-        return Ok(reponse::json(json!({ "total": n })));
+        return Ok(json!({ "total": n }).to_string());
     }
     let t: String = c
         .query_one(
@@ -67,7 +52,7 @@ pub async fn lister(
         )
         .await?
         .get(0);
-    Ok(reponse::json(t))
+    Ok(t)
 }
 
 /// Tarifs à changer, à garder ou à ajouter.
@@ -99,15 +84,12 @@ pub struct LigneTarif {
     conditionnement_id: Option<i64>,
 }
 
-/// `POST /api/tarifs` `{ lignes: […] }` : applique des tarifs, tout ou rien. Une ligne : `{ id, avant, prix, confirme }` change un tarif (`avant` :
-/// prix affiché, refusé s'il a changé entre-temps) ; `{ id, garder: true }` garde le tarif malgré le prix payé ;
-/// `{ article_id, fournisseur_id, conditionnement_id, prix }` ajoute un article au fournisseur. Prix par unité de stock.
-#[utoipa::path(post, path = "/api/tarifs", tag = "Achats", request_body = Tarifs, responses((status = 200, body = formes::Lignes)))]
-pub async fn appliquer(State(etat): State<Arc<Etat>>, ctx: Contexte, Saisie(Tarifs { lignes }): Saisie<Tarifs>) -> Result<Response, Erreur> {
+/// Applique des tarifs, tout ou rien.
+pub async fn appliquer(ctx: &Contexte, Tarifs { lignes }: Tarifs) -> Result<Value, Erreur> {
+    let mut c = ctx.base(Droit::TarifsGerer).await?;
     if lignes.is_empty() {
         return Err(Erreur::invalide("Aucun tarif à changer"));
     }
-    let mut c = etat.pool.get().await?;
     let tx = ctx.transaction(&mut c).await?;
     for l in &lignes {
         let prix = |n: &Option<Nombre>| n.as_ref().map(|n| format!("{:.4}", n.valeur()));
@@ -155,5 +137,5 @@ pub async fn appliquer(State(etat): State<Arc<Etat>>, ctx: Contexte, Saisie(Tari
         }
     }
     tx.commit().await?;
-    Ok(reponse::json(json!({ "lignes": lignes.len() })))
+    Ok(json!({ "lignes": lignes.len() }))
 }

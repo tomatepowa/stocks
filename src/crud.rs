@@ -1,37 +1,30 @@
-//! API générique des fichiers de base : liste, création, modification, suppression.
+//! API générique des fichiers de base : lecture d'une fiche, création, modification, suppression ; les listes sont dans `liste.rs`.
 //!
 //! Les noms de table et de colonne viennent uniquement de `schema::ENTITES` ; les valeurs passent
-//! toujours en paramètres SQL (le corps JSON entier est lu par `json_populate_record`).
+//! toujours en paramètres SQL (le corps JSON entier est lu par `json_populate_record`). Chaque fichier déclare dans `schema.rs` le
+//! droit de le lire et celui d'y écrire.
 
-use std::sync::Arc;
-
-use axum::extract::{Path, State};
-use axum::http::StatusCode;
-use axum::response::Response;
-use axum::Json;
+use deadpool_postgres::Object;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use tokio_postgres::types::ToSql;
 use utoipa::ToSchema;
 
-use crate::schema::{self, Champ, Entite, Extra, Genre, GenreDecrit, Mode};
-use crate::formes;
-use crate::socle::{entier, reponse, Contexte, Corps, Erreur, Params, Saisie};
-use crate::Etat;
+use crate::reception::droit_du_mouvement;
+use crate::schema::{self, Ecriture, Entite, Extra, Genre, GenreDecrit};
+use crate::socle::{entier, Contexte, Droit, Erreur, Params};
 
 fn introuvable() -> Erreur {
     Erreur::introuvable("Fichier inconnu")
 }
 
-fn entite(nom: &str) -> Result<&'static Entite, Erreur> {
+pub(crate) fn entite(nom: &str) -> Result<&'static Entite, Erreur> {
     schema::trouver(nom).ok_or_else(introuvable)
 }
 
 /// Description des fichiers, avec les types de produits et les paramètres généraux du moment : la liste
 /// des natures (article, famille, référentiel utilisé) vient de la table des types.
-#[utoipa::path(get, path = "/api/schema", tag = "Fichiers", responses((status = 200, body = schema::Description)))]
-pub async fn schema_json(State(etat): State<Arc<Etat>>) -> Result<Json<schema::Description>, Erreur> {
-    let c = etat.pool.get().await?;
+pub async fn description(ctx: &Contexte) -> Result<schema::Description, Erreur> {
+    let c = ctx.base(Droit::Ouvrir).await?;
     let lire = |t: String| serde_json::from_str::<Value>(&t).unwrap_or(Value::Null);
     let natures = lire(c
         .query_one("select coalesce(json_agg(n order by n.ordre, n.libelle), '[]')::text from nature n", &[])
@@ -82,30 +75,21 @@ pub async fn schema_json(State(etat): State<Arc<Etat>>) -> Result<Json<schema::D
             }
         }
     }
-    Ok(Json(schema::Description { entites, natures, roles_magasin, types_emplacement, statuts_article, metiers, parametres }))
+    Ok(schema::Description { entites, natures, roles_magasin, types_emplacement, statuts_article, metiers, parametres })
 }
 
-/// `GET /api/parametres` : les paramètres généraux, avec leur libellé et leur aide.
-#[utoipa::path(get, path = "/api/parametres", tag = "Réglages", responses((status = 200, body = Vec<formes::Parametre>)))]
-pub async fn parametres(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
-    let c = etat.pool.get().await?;
-    let texte: String = c
-        .query_one("select coalesce(json_agg(p order by p.groupe, p.ordre), '[]')::text from parametre p", &[])
-        .await?
-        .get(0);
-    Ok(reponse::json(texte))
+/// Les paramètres généraux, avec leur libellé et leur aide.
+pub async fn parametres(ctx: &Contexte) -> Result<String, Erreur> {
+    lire_parametres(&ctx.base(Droit::Ouvrir).await?).await
 }
 
-/// `PUT /api/parametres` `{cle: valeur, …}` : chaque valeur est vérifiée selon son genre.
-#[utoipa::path(
-    put, path = "/api/parametres", tag = "Réglages", request_body = formes::ValeursParametres,
-    responses((status = 200, body = Vec<formes::Parametre>)),
-)]
-pub async fn modifier_parametres(
-    State(etat): State<Arc<Etat>>,
-    Corps(corps): Corps<Map<String, Value>>,
-) -> Result<Response, Erreur> {
-    let mut c = etat.pool.get().await?;
+async fn lire_parametres(c: &Object) -> Result<String, Erreur> {
+    Ok(c.query_one("select coalesce(json_agg(p order by p.groupe, p.ordre), '[]')::text from parametre p", &[]).await?.get(0))
+}
+
+/// Change des paramètres généraux : chaque valeur est vérifiée selon son genre.
+pub async fn modifier_parametres(ctx: &Contexte, corps: Map<String, Value>) -> Result<String, Erreur> {
+    let mut c = ctx.base(Droit::ReglagesGerer).await?;
     let tx = c.transaction().await?;
     for (cle, v) in &corps {
         let valeur = match v {
@@ -131,25 +115,15 @@ pub async fn modifier_parametres(
         tx.execute("update parametre set valeur = $2 where cle = $1", &[cle, &valeur]).await?;
     }
     tx.commit().await?;
-    drop(c); // rendue avant d'en demander une autre (cas PAR04)
-    parametres(State(etat)).await
+    lire_parametres(&c).await
 }
 
-/// `GET /api/e/{entite}/valeurs/{col}?q=texte` : valeurs déjà saisies d'un champ texte (laboratoire,
-/// forme…), les plus fréquentes d'abord, pour les proposer dans la recherche (`labo:zim` → ZIMMER…).
-#[utoipa::path(
-    get, path = "/api/e/{entite}/valeurs/{col}", tag = "Fichiers",
-    params(("entite" = String, Path), ("col" = String, Path), ("q" = Option<String>, Query)),
-    responses((status = 200, body = Vec<formes::ValeurSaisie>)),
-)]
-pub async fn valeurs(
-    State(etat): State<Arc<Etat>>,
-    Path((nom, col)): Path<(String, String)>,
-    params: Params,
-) -> Result<Response, Erreur> {
-    let e = entite(&nom)?;
+/// Valeurs déjà saisies d'un champ texte (laboratoire, forme…), les plus fréquentes d'abord.
+pub async fn valeurs(ctx: &Contexte, nom: &str, col: &str, params: &Params) -> Result<String, Erreur> {
+    let e = entite(nom)?;
+    let base = ctx.base(e.lecture).await?;
     let c = e
-        .champ(&col)
+        .champ(col)
         .filter(|c| matches!(c.genre, Genre::Texte) && c.derive.is_empty())
         .ok_or_else(introuvable)?;
     let q = params.texte("q").unwrap_or_default();
@@ -160,448 +134,16 @@ pub async fn valeurs(
                   group by t.{0} order by count(*) desc, t.{0} limit 12) x",
         c.col, e.table
     );
-    let c = etat.pool.get().await?;
-    let texte: String = c.query_one(&sql, &[&q]).await?.get(0);
-    Ok(reponse::json(texte))
+    Ok(base.query_one(&sql, &[&q]).await?.get(0))
 }
 
 /// Liens déduits (ex. établissement d'un emplacement) : colonnes calculées à la lecture.
-fn colonnes_derivees(e: &Entite) -> String {
+pub(crate) fn colonnes_derivees(e: &Entite) -> String {
     e.champs
         .iter()
         .filter(|c| !c.derive.is_empty())
         .map(|c| format!(", ({}) as {}", c.derive, c.col))
         .collect()
-}
-
-/// Colonne d'une liste : un champ du fichier, ou celui d'une fiche qu'il relie (« article_id.designation »).
-/// Rend le champ et son expression SQL, lue sur la ligne `alias`.
-fn colonne(e: &'static Entite, nom: &str, alias: &str) -> Option<(&'static Champ, String)> {
-    // Un champ déduit s'écrit avec l'alias `t` ; dans la page déjà choisie (`x`), il est devenu une colonne.
-    let sur_ligne = |c: &Champ| if c.derive.is_empty() || alias != "t" { format!("{alias}.{}", c.col) } else { format!("({})", c.derive) };
-    let Some((lien, sous)) = nom.split_once('.') else {
-        return e.champ(nom).map(|c| (c, sur_ligne(c)));
-    };
-    let (lien, Genre::Ref(cible)) = e.champ(lien).map(|c| (c, &c.genre))? else { return None };
-    let cible = schema::trouver(cible)?;
-    let c = cible.champ(sous)?;
-    let valeur = if c.derive.is_empty() { format!("t.{}", c.col) } else { format!("({})", c.derive) };
-    // Le lien est lu avant d'entrer dans la fiche liée, qui s'appelle `t` elle aussi.
-    Some((c, format!(
-        "(select _cible.v from (select {} as id) _lien cross join lateral (select {valeur} as v from {} t where t.id = _lien.id) _cible)",
-        sur_ligne(lien), cible.table
-    )))
-}
-
-/// Étiquette de la fiche que désigne `valeur`.
-fn etiquette_de(cible: &Entite, valeur: &str) -> String {
-    format!(
-        "(select _cible.v from (select {valeur} as id) _lien cross join lateral (select {} as v from {} t where t.id = _lien.id) _cible)",
-        cible.etiquette, cible.table
-    )
-}
-
-/// Filtre `:col` : « vide », « rempli », ou des bornes (« >=2026-12-01 <2027-01-01 », « >10 », « =5 ») sur une date ou un nombre.
-fn condition_bornes(c: &Champ, valeur: &str, bornes: &str) -> Result<String, Erreur> {
-    match bornes.trim() {
-        "vide" => return Ok(format!("coalesce({valeur}::text, '') = ''")),
-        "rempli" => return Ok(format!("coalesce({valeur}::text, '') <> ''")),
-        _ => {}
-    }
-    let refus = || Erreur::invalide(format!("Filtre illisible pour « {} » : {bornes}", c.libelle));
-    let date = matches!(c.genre, Genre::Date | Genre::Horodatage);
-    if !date && !matches!(c.genre, Genre::Entier | Genre::Decimal) {
-        return Err(refus());
-    }
-    let mut conds = Vec::new();
-    for b in bornes.split_whitespace() {
-        let op = [">=", "<=", ">", "<", "="].into_iter().find(|op| b.starts_with(op)).ok_or_else(refus)?;
-        let v = &b[op.len()..];
-        // Seuls des chiffres passent dans la requête ; une date impossible est refusée ici plutôt que par la base.
-        let lu = if date { date_sql(v) } else { nombre_sql(v) };
-        conds.push(format!("{valeur} {op} {}", lu.ok_or_else(refus)?));
-    }
-    if conds.is_empty() { Err(refus()) } else { Ok(format!("({})", conds.join(" and "))) }
-}
-
-/// Le texte contient le paramètre `$n`, sans tenir compte des majuscules ni des accents (« parace » trouve « Paracétamol »).
-fn contient(texte: &str, n: usize) -> String {
-    format!("sans_accent({texte}) like '%' || sans_accent(${n}) || '%'")
-}
-
-/// Date « 2026-12-31 » qui existe au calendrier.
-fn date_sql(v: &str) -> Option<String> {
-    let n: Vec<u32> = v.split('-').map(|x| x.parse().ok().filter(|_| x.chars().all(|c| c.is_ascii_digit()))).collect::<Option<_>>()?;
-    let &[a, m, j] = n.as_slice() else { return None };
-    let jours = match m {
-        2 if (a % 4 == 0 && a % 100 != 0) || a % 400 == 0 => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        1..=12 => 31,
-        _ => return None,
-    };
-    ((1..=9999).contains(&a) && (1..=jours).contains(&j)).then(|| format!("date '{a:04}-{m:02}-{j:02}'"))
-}
-
-fn nombre_sql(v: &str) -> Option<String> {
-    let chiffres = v.strip_prefix('-').unwrap_or(v);
-    let valide = chiffres.len() <= 20
-        && chiffres.starts_with(|c: char| c.is_ascii_digit())
-        && chiffres.ends_with(|c: char| c.is_ascii_digit())
-        && chiffres.chars().all(|c| c.is_ascii_digit() || c == '.')
-        && chiffres.matches('.').count() <= 1;
-    valide.then(|| format!("({v})"))
-}
-
-/// `GET /api/e/{entite}?q=texte&col=valeur&~col=valeur&limit=n&_utilisable_par=etab` : lignes triées par
-/// étiquette (5 000 au plus), avec l'étiquette de chaque lien affiché en colonne (`_l_<col>`).
-/// `~col` : la valeur, ou vide (ex. : familles d'un référentiel et familles communes).
-/// `_utilisable_par` (articles) : articles des référentiels qu'utilise l'établissement.
-/// `_reception` (magasins) : magasins pouvant recevoir cet article d'un fournisseur.
-/// `_en_stock` (articles) : articles en stock dans ce magasin.
-/// `_lieu` : lignes d'une pharmacie ou d'un économat (magasins commandés ensemble) ; `_attendue`, `_peremption`,
-/// `_rupture`, `_a_remplir`, `_depuis` : travail en attente (accueil).
-/// `%col`, `^col`, `!col`, `:col` : contient (chaque mot ; sur un lien, dans son étiquette), commence par, sauf, bornes
-/// (voir `condition_bornes`). Une colonne peut être celle d'une fiche liée : `article_id.designation`.
-/// `_cols=a,b.c` : colonnes affichées en plus (fiches liées, étiquettes des liens hors des colonnes d'origine).
-/// `tri=col` / `tri=-col` : ordre d'une colonne ; `offset=n` : page suivante (avec `limit`).
-/// En-tête `X-Total` : nombre de lignes sans la limite (`limit=0` : seulement ce nombre).
-#[utoipa::path(
-    get, path = "/api/e/{entite}", tag = "Fichiers",
-    params(("entite" = String, Path), ("q" = Option<String>, Query), ("limit" = Option<i64>, Query), ("offset" = Option<i64>, Query), ("tri" = Option<String>, Query), ("_cols" = Option<String>, Query)),
-    responses((status = 200, body = Vec<formes::Fiche>, headers(("x-total" = i64, description = "Nombre de lignes sans la limite")))),
-)]
-pub async fn lister(
-    State(etat): State<Arc<Etat>>,
-    Path(nom): Path<String>,
-    params: Params,
-) -> Result<Response, Erreur> {
-    let e = entite(&nom)?;
-    let limite = params.entier("limit").unwrap_or(5000).clamp(0, 5000);
-    let mut conds: Vec<String> = Vec::new();
-    let mut vals: Vec<String> = Vec::new();
-    if let Some(q) = params.brut("q").filter(|q| !q.trim().is_empty()) {
-        let textes: Vec<String> = e
-            .champs
-            .iter()
-            // Les champs déduits n'existent pas dans la table : ils ne servent pas à la recherche.
-            .filter(|c| matches!(c.genre, Genre::Texte) && c.derive.is_empty())
-            .map(|c| format!("t.{}", c.col))
-            .collect();
-        // Fiches liées montrées en colonne (prix : article et fournisseur) : un mot peut aussi se trouver dans leur
-        // libellé (« zopiclone » trouve les prix de l'article). Les fiches liées qui conviennent sont cherchées une
-        // fois (`t` y désigne la fiche liée), puis les lignes qui pointent vers elles.
-        let liees: Vec<(&str, &Entite)> = e
-            .champs
-            .iter()
-            .filter(|c| c.liste && c.derive.is_empty())
-            .filter_map(|c| match c.genre {
-                Genre::Ref(cible) => schema::trouver(cible).filter(|ce| ce.table != e.table).map(|ce| (c.col, ce)),
-                _ => None,
-            })
-            .collect();
-        // Chaque mot doit se trouver quelque part, dans n'importe quel ordre : « paracet 500 ».
-        for mot in q.split_whitespace().take(8) {
-            vals.push(mot.to_string());
-            let n = vals.len();
-            let champs: Vec<&str> = std::iter::once(e.etiquette).chain(textes.iter().map(String::as_str)).collect();
-            let mut ou = vec![contient(&format!("concat_ws(' ', {})", champs.join(", ")), n)];
-            for (col, ce) in &liees {
-                ou.push(format!("t.{col} in (select t.id from {} t where {})", ce.table, contient(ce.etiquette, n)));
-            }
-            // Un article se trouve aussi par ses références (laboratoire, nom commercial, CIP, UCD, LPP) et ses codes-barres.
-            if e.table == "article" {
-                ou.push(format!(
-                    "t.id in (select r.article_id from reference r where {})",
-                    contient("concat_ws(' ', r.designation, r.laboratoire, r.reference_fabricant, r.cip13, r.cip7, r.ucd13, r.ucd7, r.lpp)", n)
-                ));
-                ou.push(format!("t.id in (select b.article_id from code_barre b where b.valeur ilike '%' || ${n} || '%')"));
-            }
-            conds.push(format!("({})", ou.join(" or ")));
-        }
-    }
-    for (k, v) in params.tous() {
-        // `%col` : contient ; `^col` : commence par ; `!col` : tout sauf cette valeur ; `:col` : bornes, vide ou rempli.
-        if let Some(op) = k.chars().next().filter(|c| matches!(c, '%' | '^' | '!' | ':')) {
-            let Some((c, valeur)) = colonne(e, &k[1..], "t") else { continue };
-            if op == ':' {
-                conds.push(condition_bornes(c, &valeur, v)?);
-                continue;
-            }
-            if op == '%' {
-                let cible = match c.genre { Genre::Ref(cible) => schema::trouver(cible), _ => None };
-                // Chaque mot, dans n'importe quel ordre ; sur un lien, dans l'étiquette de la fiche liée.
-                for mot in v.split_whitespace().take(8) {
-                    vals.push(mot.to_string());
-                    let n = vals.len();
-                    conds.push(match cible {
-                        Some(ce) => format!("{valeur} in (select t.id from {} t where {})", ce.table, contient(ce.etiquette, n)),
-                        None => contient(&format!("{valeur}::text"), n),
-                    });
-                }
-                continue;
-            }
-            vals.push(v.to_string());
-            let n = vals.len();
-            conds.push(if op == '^' { format!("sans_accent({valeur}::text) like sans_accent(${n}) || '%'") } else { format!("{valeur}::text is distinct from ${n}") });
-            continue;
-        }
-        // Valeur exacte d'une colonne de fiche liée (type de l'article d'une ligne de stock).
-        if k.contains('.') {
-            if let Some((_, valeur)) = colonne(e, k, "t") {
-                vals.push(v.to_string());
-                conds.push(format!("{valeur}::text = ${}", vals.len()));
-            }
-            continue;
-        }
-        let filtre_special = match (k, e.table) {
-            ("_reception", "magasin") => Some("magasin_peut_recevoir(t.id, $::text::bigint)"),
-            // Magasins qui reçoivent des fournisseurs (livraison d'une commande).
-            ("_livrable", "magasin") => Some("(t.type <> 'service' and (t.magasin_source_id is null or t.reception_directe) and $::text <> '')"),
-            // Établissements dont ce magasin peut garder le stock ; UF qu'il peut servir.
-            ("_admis_magasin", "etablissement") => Some("proprietaire_admis($::text::bigint, t.id)"),
-            ("_admis_magasin", "uf") => Some("proprietaire_admis($::text::bigint, t.etablissement_id)"),
-            // Magasin par défaut de son établissement, pour la pharmacie (« pui ») ou l'économat (arrivée d'un transfert).
-            ("_defaut_site", "magasin") => Some("t.id = magasin_defaut(t.etablissement_id, $::text)"),
-            // UF dont ce lieu sert la dotation (au moins un article de son circuit).
-            ("_en_dotation", "uf") => Some(
-                "exists (select 1 from dotation d join article a on a.id = d.article_id join nature n on n.code = a.nature, magasin m
-                          where d.uf_id = t.id and d.actif and a.actif and m.id = $::text::bigint
-                            and (n.circuit = 'economat') = (m.type = 'economat'))",
-            ),
-            ("_en_stock", "article") => Some(
-                "exists (select 1 from stock s where s.article_id = t.id and s.magasin_id = $::text::bigint and s.quantite > 0)",
-            ),
-            ("_en_stock_lieu", "article") => Some(
-                "exists (select 1 from stock s where s.article_id = t.id and s.quantite > 0
-                          and s.magasin_id in (select magasins_commandes_ensemble($::text::bigint)))",
-            ),
-            // Magasins d'un lieu de travail : ceux de la pharmacie (ou de l'économat) du site, et les armoires qu'ils approvisionnent.
-            ("_lieu", "magasin") => Some(
-                "(t.id in (select magasins_commandes_ensemble($::text::bigint))
-                  or t.magasin_source_id in (select magasins_commandes_ensemble($::text::bigint)))",
-            ),
-            ("_lieu", "commande" | "reception" | "stock" | "article_magasin" | "convention_depot" | "suivi_depot") => {
-                Some("t.magasin_id in (select magasins_commandes_ensemble($::text::bigint))")
-            }
-            ("_lieu", "bon") => Some(
-                "exists (select 1 from magasins_commandes_ensemble($::text::bigint) x(id)
-                          where x.id in (t.magasin_id, t.magasin_destination_id))",
-            ),
-            ("_lieu", "mouvement") => Some(
-                "exists (select 1 from magasins_commandes_ensemble($::text::bigint) x(id)
-                          where x.id in (t.magasin_source_id, t.magasin_destination_id))",
-            ),
-            // Commandes à livrer (« oui ») ou dont la livraison est en retard (« retard »).
-            // Articles au livret de l'établissement d'un lieu (pharmacie ou économat).
-            ("_livret_lieu", "article") => Some(
-                "au_livret(t.id, (select m.etablissement_id from magasin m where m.id = $::text::bigint))",
-            ),
-            ("_attendue", "commande") => Some(
-                "(t.statut in ('validee', 'partielle') and ($::text <> 'retard' or t.livraison_prevue < current_date))",
-            ),
-            // Commandes validées dont le bon n'est pas encore parti chez le fournisseur.
-            ("_a_envoyer", "commande") => Some("(t.statut in ('validee', 'partielle') and t.envoyee_le is null and $::text <> '')"),
-            // Commandes dont quelque chose a été reçu (à renvoyer au fournisseur).
-            ("_recue", "commande") => Some(
-                "($::text <> '' and exists (select 1 from mouvement v join commande_ligne l on l.id = v.commande_ligne_id
-                          where l.commande_id = t.id and v.type = 'reception'))",
-            ),
-            // Prêts en attente de pose : tous (« attente »), ou ceux dont l'intervention est passée (« depasse »).
-            ("_pret", "stock") => Some(
-                "(t.regime = 'pret' and t.quantite > 0 and ($::text <> 'depasse'
-                  or (select r.intervention_le from reception r where r.id = t.pret_id) < current_date))",
-            ),
-            // Sous convention ou en dépôt (« depot ») : sans les produits seulement achetés.
-            ("_suivi", "suivi_depot") => Some("((t.convenu is not null or t.depot > 0) and $::text <> '')"),
-            // « du..au » : péremption à partir du premier jour et avant le second, l'un ou l'autre facultatif.
-            ("_peremption", "stock") => Some(
-                "(t.quantite > 0 and t.peremption >= coalesce(nullif(split_part($::text, '..', 1), '')::date, '-infinity')
-                  and t.peremption < coalesce(nullif(split_part($::text, '..', 2), '')::date, 'infinity'))",
-            ),
-            // Articles suivis par un seuil dans ce lieu et dont il ne reste rien d'utilisable.
-            ("_rupture", "article") => Some(
-                "(t.actif and refus_statut(t.id, 'commandable') is null
-                  and exists (select 1 from article_magasin am where am.article_id = t.id and am.actif
-                          and coalesce(am.point_commande, am.stock_mini) > 0
-                          and am.magasin_id in (select magasins_commandes_ensemble($::text::bigint)))
-                  and not exists (select 1 from stock s where s.article_id = t.id and s.quantite > 0 and s.regime <> 'pret'
-                          and (s.peremption is null or s.peremption >= current_date)
-                          and s.magasin_id in (select magasins_commandes_ensemble($::text::bigint))))",
-            ),
-            // Dotations que ce lieu sert : selon le circuit de l'article, sa pharmacie ou son économat.
-            ("_servie_par", "dotation") => Some(
-                "(t.actif and exists (select 1 from article a join nature n on n.code = a.nature, magasin m
-                          where a.id = t.article_id and a.actif and m.id = $::text::bigint
-                            and (n.circuit = 'economat') = (m.type = 'economat')))",
-            ),
-            // Articles sous leur seuil dans les armoires que ce lieu réapprovisionne.
-            ("_a_remplir", "article_magasin") => Some(
-                "(t.actif and exists (select 1 from magasin m where m.id = t.magasin_id and m.actif and m.type = 'service'
-                          and m.magasin_source_id in (select magasins_commandes_ensemble($::text::bigint)))
-                  and coalesce((select sum(s.quantite) from stock s where s.article_id = t.article_id and s.magasin_id = t.magasin_id
-                          and (s.peremption is null or s.peremption >= current_date)), 0) <= coalesce(t.point_commande, t.stock_mini))",
-            ),
-            // Articles que leur statut laisse commander, réceptionner ou délivrer (« commandable », « receptionnable », « delivrable »).
-            ("_permet", "article") => Some("refus_statut(t.id, $::text) is null"),
-            // Types de produits d'un métier (« dm,dmi ») : articles, et ce qui désigne un article.
-            ("_natures", "article") => Some("t.nature = any(string_to_array($::text, ','))"),
-            ("_natures", "stock" | "lot" | "mouvement" | "article_magasin" | "dotation" | "reference" | "article_site" | "commande_ligne" | "suivi_depot") => Some(
-                "t.article_id in (select a.id from article a where a.nature = any(string_to_array($::text, ',')))",
-            ),
-            ("_pui", "mouvement") => Some(
-                "exists (select 1 from magasin m where m.id in (t.magasin_source_id, t.magasin_destination_id) and m.pui_id = $::text::bigint)",
-            ),
-            ("_depuis", "mouvement") => Some("t.le >= $::text::date"),
-            // Articles dont une référence porte ce code (CIP, UCD, GTIN, code-barres) ou ce code LPP ; ou ce laboratoire.
-            ("_code", "article") => Some(
-                "(t.id in (select ac.article_id from article_code ac where ac.code like $::text || '%')
-                  or t.id in (select r.article_id from reference r where r.lpp like $::text || '%'))",
-            ),
-            ("_labo", "article") => Some(
-                "t.id in (select r.article_id from reference r where r.actif and sans_accent(r.laboratoire) like '%' || sans_accent($::text) || '%')",
-            ),
-            // Articles qu'un fournisseur propose (prix actif), retrouvé par son code ou sa raison sociale.
-            ("_fournisseur", "article") => Some(
-                "exists (select 1 from article_fournisseur af join fournisseur f on f.id = af.fournisseur_id
-                          where af.article_id = t.id and af.actif
-                            and (f.code = $::text or sans_accent(f.raison_sociale) like '%' || sans_accent($::text) || '%'))",
-            ),
-            _ => None,
-        };
-        if let Some(modele) = filtre_special {
-            vals.push(v.to_string());
-            conds.push(modele.replace('$', &format!("${}", vals.len())));
-            continue;
-        }
-        if k == "_utilisable_magasin" && e.table == "article" {
-            vals.push(v.to_string());
-            conds.push(format!(
-                "article_utilisable_magasin(t.id, ${}::text::bigint)",
-                vals.len()
-            ));
-            continue;
-        }
-        if k == "_utilisable_par" && e.table == "article" {
-            vals.push(v.to_string());
-            conds.push(format!("article_utilisable(t.id, ${}::text::bigint)", vals.len()));
-            continue;
-        }
-        let (col, ou_vide) = match k.strip_prefix('~') {
-            Some(col) => (col, true),
-            None => (k, false),
-        };
-        if let Some(c) = e.champ(col) {
-            vals.push(v.to_string());
-            // Lien déduit : filtré sur son expression.
-            if !c.derive.is_empty() {
-                conds.push(format!("({})::text = ${}", c.derive, vals.len()));
-                continue;
-            }
-            conds.push(if ou_vide {
-                format!("(t.{0}::text = ${1} or t.{0} is null)", c.col, vals.len())
-            } else {
-                format!("t.{}::text = ${}", c.col, vals.len())
-            });
-        }
-    }
-    let filtre = if conds.is_empty() { String::new() } else { format!("where {}", conds.join(" and ")) };
-    // Étiquettes des liens affichés en colonne : calculées ici, sans charger les fichiers liés.
-    let demandees: Vec<&str> = params.brut("_cols").map(|v| v.split(',').take(60).collect()).unwrap_or_default();
-    let mut liens: String = e
-        .champs
-        .iter()
-        .filter_map(|c| match c.genre {
-            Genre::Ref(cible) if c.liste || demandees.contains(&c.col) => schema::trouver(cible).map(|ce| {
-                format!(", (select {} from {} t where t.id = x.{}) as _l_{}", ce.etiquette, ce.table, c.col, c.col)
-            }),
-            _ => None,
-        })
-        .collect();
-    // Colonnes des fiches liées, sous leur nom entier (« article_id.designation »).
-    for nom in demandees.iter().filter(|n| n.contains('.')) {
-        let Some((c, valeur)) = colonne(e, nom, "x") else { continue };
-        liens += &format!(", {valeur} as \"{nom}\"");
-        if let Genre::Ref(cible) = c.genre {
-            if let Some(ce) = schema::trouver(cible) {
-                liens += &format!(", {} as \"_l_{nom}\"", etiquette_de(ce, &valeur));
-            }
-        }
-    }
-    let derives = colonnes_derivees(e);
-    // Fichier avec un ordre d'affichage (formes, rôles…) : dans cet ordre, sinon par étiquette.
-    // (L'expression de l'étiquette, pas son alias : le tri sert aussi au rang, où l'alias n'existe pas.)
-    let tri_t = if e.champ("ordre").is_some() {
-        format!("t.ordre, {}", e.etiquette)
-    } else if matches!(e.table, "commande" | "reception" | "bon" | "mouvement" | "sejour") {
-        "t.id desc".into() // les plus récentes d'abord
-    } else {
-        e.etiquette.to_string()
-    };
-    // Fiches proposées en tête, marquées `_d_abord` : `_d_abord=1,2,3` (ex. : fournisseurs des articles affichés) ;
-    // `_d_abord_article=id` (magasins) : ceux où l'article a un seuil ou du stock ;
-    // `_d_abord_fournisseur=id` (magasins) : ceux où un article ayant un prix actif chez ce fournisseur a un seuil ou du stock.
-    let nombres = |k: &str| {
-        params.brut(k).map(|v| v.trim_matches(',')).filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == ','))
-    };
-    let d_abord = if let Some(v) = nombres("_d_abord") {
-        format!("t.id = any('{{{v}}}'::bigint[])")
-    } else if let Some(v) = nombres("_d_abord_article").filter(|_| e.table == "magasin") {
-        format!(
-            "(exists (select 1 from article_magasin am where am.magasin_id = t.id and am.article_id = {v} and am.actif)
-              or exists (select 1 from stock s where s.magasin_id = t.id and s.article_id = {v} and s.quantite > 0))"
-        )
-    } else if let Some(v) = params.brut("_d_abord_fournisseur").filter(|v| e.table == "magasin" && !v.is_empty() && v.chars().all(|c| c.is_ascii_digit())) {
-        format!(
-            "exists (select 1 from article_fournisseur af where af.fournisseur_id = {v} and af.actif
-                      and (exists (select 1 from article_magasin am where am.magasin_id = t.id and am.article_id = af.article_id and am.actif)
-                        or exists (select 1 from stock s where s.magasin_id = t.id and s.article_id = af.article_id and s.quantite > 0)))"
-        )
-    } else {
-        "t.id is null".into() // toujours faux (une constante ne se trie pas)
-    };
-    // `tri=col` ou `tri=-col` : colonne choisie dans la liste, triée ici pour que les pages se suivent.
-    // Un lien se trie sur l'étiquette de la fiche liée, un choix sur son libellé ; les vides en dernier.
-    let tri_col = params.brut("tri").and_then(|v| {
-        let (sens, col) = match v.strip_prefix('-') { Some(c) => ("desc", c), None => ("asc", v) };
-        let (c, valeur) = colonne(e, col, "t")?;
-        let expr = match c.genre {
-            Genre::Ref(cible) => etiquette_de(schema::trouver(cible)?, &valeur),
-            Genre::Choix(v) => format!(
-                "(case {valeur}::text {} else {valeur}::text end)",
-                v.iter().map(|(k, l)| format!("when '{}' then '{}'", k.replace('\'', "''"), l.replace('\'', "''"))).collect::<String>()
-            ),
-            _ => valeur,
-        };
-        Some(format!("{expr} {sens} nulls last"))
-    });
-    let tri_t = match &tri_col {
-        Some(t) => format!("{t}, {tri_t}"),
-        None => tri_t.to_string(),
-    };
-    // `_rang` : place de la ligne dans cet ordre, gardée jusqu'au JSON. `offset` : pages suivantes.
-    let decalage = params.entier("offset").unwrap_or(0).max(0);
-    // La page est d'abord choisie (identifiants seuls) ; les colonnes déduites, parfois coûteuses, ne sont
-    // calculées que pour ses lignes.
-    let sql = format!(
-        "select coalesce(json_agg(y order by y._rang), '[]')::text from (
-            select x.* {liens} from (
-                select t.*, {etiq} as _etiquette, {d_abord} as _d_abord {derives}, p._rang
-                  from (select t.id, row_number() over (order by {d_abord} desc, {tri_t}) as _rang
-                          from {table} t {filtre}
-                         order by {d_abord} desc, {tri_t} limit {limite} offset {decalage}) p
-                  join {table} t on t.id = p.id) x) y",
-        etiq = e.etiquette,
-        table = e.table,
-    );
-    let total_sql = format!("select count(*) from {} t {}", e.table, filtre);
-    let c = etat.pool.get().await?;
-    let p: Vec<&(dyn ToSql + Sync)> = vals.iter().map(|v| v as &(dyn ToSql + Sync)).collect();
-    let texte: String = c.query_one(&sql, &p).await?.get(0);
-    let total: i64 = c.query_one(&total_sql, &p).await?.get(0);
-    let mut r = reponse::json(texte);
-    r.headers_mut().insert("x-total", total.into());
-    Ok(r)
 }
 
 #[derive(Default, Deserialize, ToSchema)]
@@ -613,19 +155,9 @@ pub struct Referencement {
     famille_id: Option<i64>,
 }
 
-/// `POST /api/etablissement/{id}/referencer` `{nature?, famille_id?}` : crée les articles-sites
-/// manquants pour les articles actifs des référentiels de l'établissement (les seuils de stock se règlent par magasin).
-#[utoipa::path(
-    post, path = "/api/etablissement/{id}/referencer", tag = "Articles", params(("id" = i64, Path)), request_body = Referencement,
-    responses((status = 200, body = formes::Crees)),
-)]
-pub async fn referencer(
-    State(etat): State<Arc<Etat>>,
-    ctx: Contexte,
-    Path(id): Path<i64>,
-    Saisie(Referencement { nature, famille_id }): Saisie<Referencement>,
-) -> Result<Response, Erreur> {
-    let mut c = etat.pool.get().await?;
+/// Crée les articles-sites manquants pour les articles actifs des référentiels de l'établissement ; rend leur nombre.
+pub async fn referencer(ctx: &Contexte, id: i64, Referencement { nature, famille_id }: Referencement) -> Result<Value, Erreur> {
+    let mut c = ctx.base(Droit::LivretGerer).await?;
     let tx = ctx.transaction(&mut c).await?;
     let n = tx
         .execute(
@@ -642,11 +174,7 @@ pub async fn referencer(
         )
         .await?;
     tx.commit().await?;
-    Ok(reponse::json(json!({ "crees": n })))
-}
-
-pub async fn route_inconnue() -> Erreur {
-    Erreur::introuvable("Adresse inconnue")
+    Ok(json!({ "crees": n }))
 }
 
 /// Code comparé sans tenir compte des majuscules ni des zéros des numéros (« med5 » : MED000005).
@@ -685,16 +213,13 @@ async fn id_du_code(c: &deadpool_postgres::Object, e: &Entite, code: &str) -> Re
     }
 }
 
-/// `GET /api/e/{entite}/{id}` : une fiche, par son identifiant ou son code, avec son étiquette.
-#[utoipa::path(
-    get, path = "/api/e/{entite}/{id}", tag = "Fichiers", params(("entite" = String, Path), ("id" = String, Path)),
-    responses((status = 200, body = formes::Fiche)),
-)]
-pub async fn lire(
-    State(etat): State<Arc<Etat>>,
-    Path((nom, cle)): Path<(String, String)>,
-) -> Result<Response, Erreur> {
-    let e = entite(&nom)?;
+/// Une fiche, par son identifiant ou son code, avec son étiquette.
+pub async fn lire(ctx: &Contexte, nom: &str, cle: &str) -> Result<String, Erreur> {
+    let e = entite(nom)?;
+    fiche(&ctx.base(e.lecture).await?, e, cle).await
+}
+
+async fn fiche(c: &Object, e: &Entite, cle: &str) -> Result<String, Erreur> {
     // Ce qui désigne la fiche dans l'adresse de sa page ; rien si une autre fiche y répondrait aussi.
     let adresse = match e.adresse() {
         a if a.is_empty() || e.champ("code").is_some() => if a.is_empty() { "null".into() } else { a },
@@ -709,13 +234,11 @@ pub async fn lire(
         table = e.table,
         derives = colonnes_derivees(e),
     );
-    let c = etat.pool.get().await?;
     let id = match cle.parse::<i64>() {
         Ok(id) => id,
-        Err(_) => id_du_code(&c, e, cle.trim()).await?,
+        Err(_) => id_du_code(c, e, cle.trim()).await?,
     };
-    let ligne = c.query_opt(&sql, &[&id]).await?.ok_or_else(introuvable)?;
-    Ok(reponse::json(ligne.get::<_, String>(0)))
+    Ok(c.query_opt(&sql, &[&id]).await?.ok_or_else(introuvable)?.get(0))
 }
 
 #[derive(Default, Deserialize, ToSchema)]
@@ -729,22 +252,15 @@ pub struct ConditionnementTexte {
     article_id: Option<i64>,
 }
 
-/// `POST /api/conditionnement` `{ texte: "boîte de 14", reference_id | article_id }` (ou « 14 », « carton de 10 »,
-/// « carton de 10 boîtes de 14 ») : le niveau de conditionnement ainsi décrit du produit (sinon du produit retenu de
-/// l'article), retrouvé ou créé par la base, comme le rend `GET /api/e/conditionnement/{id}`.
-#[utoipa::path(
-    post, path = "/api/conditionnement", tag = "Articles", request_body = ConditionnementTexte,
-    responses((status = 200, body = formes::Fiche)),
-)]
-pub async fn conditionnement_texte(State(etat): State<Arc<Etat>>, Saisie(corps): Saisie<ConditionnementTexte>) -> Result<Response, Erreur> {
-    let id: i64 = etat
-        .pool
-        .get()
-        .await?
+/// Le niveau de conditionnement que décrit un texte (« boîte de 14 »), retrouvé ou créé par la base chez le produit (sinon chez le
+/// produit retenu de l'article) : sa fiche.
+pub async fn conditionnement_texte(ctx: &Contexte, corps: ConditionnementTexte) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::ArticlesGerer).await?;
+    let id: i64 = c
         .query_one("select conditionnement_texte($1, coalesce($2, reference_retenue($3)))", &[&corps.texte, &corps.reference_id, &corps.article_id])
         .await?
         .get(0);
-    lire(State(etat), Path(("conditionnement".into(), id.to_string()))).await
+    fiche(&c, entite("conditionnement")?, &id.to_string()).await
 }
 
 /// Garde les clés connues de l'entité ; une chaîne vide devient nulle.
@@ -774,8 +290,8 @@ pub(crate) fn nettoyer(e: &Entite, corps: Value) -> Result<Map<String, Value>, E
 }
 
 /// `confirme` : ce que la base demande de confirmer (prix très différent, référence non équivalente…) a été vérifié.
-async fn ecrire(etat: &Etat, ctx: &Contexte, sql: &str, corps: &Map<String, Value>, id: Option<i64>, confirme: bool) -> Result<Option<String>, Erreur> {
-    let mut c = etat.pool.get().await?;
+async fn ecrire(ctx: &Contexte, droit: Droit, sql: &str, corps: &Map<String, Value>, id: Option<i64>, confirme: bool) -> Result<String, Erreur> {
+    let mut c = ctx.base(droit).await?;
     let tx = ctx.transaction(&mut c).await?;
     if confirme {
         tx.execute("select set_config('stocks.prix_confirme', 'oui', true), set_config('stocks.confirme', 'oui', true)", &[]).await?;
@@ -786,24 +302,19 @@ async fn ecrire(etat: &Etat, ctx: &Contexte, sql: &str, corps: &Map<String, Valu
         None => tx.query_opt(sql, &[&corps]).await?,
     };
     tx.commit().await?;
-    Ok(ligne.map(|l| l.get(0)))
+    Ok(ligne.ok_or_else(introuvable)?.get(0))
 }
 
-/// `POST /api/e/{entite}` : crée une ligne ; les champs absents prennent leur valeur par défaut.
-#[utoipa::path(
-    post, path = "/api/e/{entite}", tag = "Fichiers", params(("entite" = String, Path)), request_body = formes::SaisieFiche,
-    responses((status = 201, body = formes::Fiche)),
-)]
-pub async fn creer(
-    State(etat): State<Arc<Etat>>,
-    ctx: Contexte,
-    Path(nom): Path<String>,
-    Corps(corps): Corps<Value>,
-) -> Result<Response, Erreur> {
-    let e = entite(&nom)?;
-    if schema::mode(e.nom) == Mode::Lecture {
-        return Err(Erreur::non_permis("Ce fichier est calculé : il ne se saisit pas"));
-    }
+/// Crée une fiche ; les champs absents prennent leur valeur par défaut.
+pub async fn creer(ctx: &Contexte, nom: &str, corps: Value) -> Result<String, Erreur> {
+    let e = entite(nom)?;
+    let droit = match e.ecriture {
+        Ecriture::Saisie(droit) => droit,
+        // Type absent ou inconnu : la base refuse, en disant pourquoi.
+        Ecriture::ParType => corps["type"].as_str().and_then(droit_du_mouvement).unwrap_or(e.lecture),
+        Ecriture::Calcule => return Err(Erreur::non_permis("Ce fichier est calculé : il ne se saisit pas")),
+    };
+    ctx.exiger(droit)?;
     let confirme = corps.get("_confirme") == Some(&json!(true));
     // Un champ laissé vide à la création prend la valeur par défaut de la base.
     let mut corps = nettoyer(e, corps)?;
@@ -819,26 +330,16 @@ pub async fn creer(
         cols = cols.join(", "),
         rcols = cols.iter().map(|c| format!("r.{c}")).collect::<Vec<_>>().join(", "),
     );
-    let ligne = ecrire(&etat, &ctx, &sql, &corps, None, confirme).await?.ok_or_else(introuvable)?;
-    Ok(reponse::cree(ligne))
+    ecrire(ctx, droit, &sql, &corps, None, confirme).await
 }
 
-/// `PUT /api/e/{entite}/{id}` : modifie les champs envoyés. `_prix_confirme` (tarif très différent de l'ancien) ou
-/// `_confirme` (ce que la base demande de confirmer) : vérifié.
-#[utoipa::path(
-    put, path = "/api/e/{entite}/{id}", tag = "Fichiers", params(("entite" = String, Path), ("id" = i64, Path)),
-    request_body = formes::SaisieFiche, responses((status = 200, body = formes::Fiche)),
-)]
-pub async fn modifier(
-    State(etat): State<Arc<Etat>>,
-    ctx: Contexte,
-    Path((nom, id)): Path<(String, i64)>,
-    Corps(corps): Corps<Value>,
-) -> Result<Response, Erreur> {
-    let e = entite(&nom)?;
-    if schema::mode(e.nom) != Mode::Normal {
+/// Modifie les champs envoyés.
+pub async fn modifier(ctx: &Contexte, nom: &str, id: i64, corps: Value) -> Result<String, Erreur> {
+    let e = entite(nom)?;
+    let Ecriture::Saisie(droit) = e.ecriture else {
         return Err(Erreur::non_permis("Ces fiches ne se modifient pas"));
-    }
+    };
+    ctx.exiger(droit)?;
     let prix_confirme = corps.get("_prix_confirme") == Some(&json!(true)) || corps.get("_confirme") == Some(&json!(true));
     let corps = nettoyer(e, corps)?;
     let cols: Vec<&str> = corps.keys().map(|k| k.as_str()).collect();
@@ -849,45 +350,30 @@ pub async fn modifier(
         cols = cols.join(", "),
         rcols = cols.iter().map(|c| format!("r.{c}")).collect::<Vec<_>>().join(", "),
     );
-    let ligne = ecrire(&etat, &ctx, &sql, &corps, Some(id), prix_confirme).await?.ok_or_else(introuvable)?;
-    Ok(reponse::json(ligne))
+    ecrire(ctx, droit, &sql, &corps, Some(id), prix_confirme).await
 }
 
-/// `DELETE /api/e/{entite}/{id}` : refusé si d'autres fiches y sont liées (désactiver à la place).
-#[utoipa::path(
-    delete, path = "/api/e/{entite}/{id}", tag = "Fichiers", params(("entite" = String, Path), ("id" = i64, Path)),
-    responses((status = 204)),
-)]
-pub async fn supprimer(
-    State(etat): State<Arc<Etat>>,
-    ctx: Contexte,
-    Path((nom, id)): Path<(String, i64)>,
-) -> Result<StatusCode, Erreur> {
-    let e = entite(&nom)?;
-    if schema::mode(e.nom) != Mode::Normal {
+/// Supprime une fiche ; refusé si d'autres fiches y sont liées (désactiver à la place).
+pub async fn supprimer(ctx: &Contexte, nom: &str, id: i64) -> Result<(), Erreur> {
+    let e = entite(nom)?;
+    let Ecriture::Saisie(droit) = e.ecriture else {
         return Err(Erreur::non_permis("Ces fiches ne se suppriment pas"));
-    }
-    let mut c = etat.pool.get().await?;
+    };
+    let mut c = ctx.base(droit).await?;
     let tx = ctx.transaction(&mut c).await?;
     let n = tx.execute(&format!("delete from {} where id = $1", e.table), &[&id]).await?;
     tx.commit().await?;
     if n == 0 {
         return Err(introuvable());
     }
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
-/// `GET /api/journal/{entite}/{id}` : historique d'une fiche, du plus récent au plus ancien.
-#[utoipa::path(
-    get, path = "/api/journal/{entite}/{id}", tag = "Fichiers", params(("entite" = String, Path), ("id" = i64, Path)),
-    responses((status = 200, body = Vec<formes::EvenementJournal>)),
-)]
-pub async fn journal(
-    State(etat): State<Arc<Etat>>,
-    Path((nom, id)): Path<(String, i64)>,
-) -> Result<Response, Erreur> {
-    let e = entite(&nom)?;
-    let c = etat.pool.get().await?;
+/// Historique d'une fiche, du plus récent au plus ancien : il montre ce que montre la fiche, il faut donc aussi pouvoir la lire.
+pub async fn journal(ctx: &Contexte, nom: &str, id: i64) -> Result<String, Erreur> {
+    let e = entite(nom)?;
+    ctx.exiger(e.lecture)?;
+    let c = ctx.base(Droit::JournalLire).await?;
     let texte: String = c
         .query_one(
             "select coalesce(json_agg(j order by j.id desc), '[]')::text from (
@@ -897,5 +383,5 @@ pub async fn journal(
         )
         .await?
         .get(0);
-    Ok(reponse::json(texte))
+    Ok(texte)
 }

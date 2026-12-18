@@ -8,15 +8,12 @@
 //! le serveur. Chaque réponse est gardée (`ref_en_ligne`) pour ne pas redemander, et pour dire d'où vient l'information.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::State;
-use axum::response::Response;
 use serde_json::{json, Value};
 
-use crate::socle::{reponse, Erreur, Params};
-use crate::{gs1, Etat};
+use crate::socle::{Contexte, Droit, Erreur, Params};
+use crate::gs1;
 
 /// Client HTTP commun : délais courts (une source lente ne doit pas bloquer une réception), proxy de l'établissement
 /// pris dans HTTPS_PROXY, certificats du système (une autorité interne installée sur le serveur est reconnue).
@@ -34,8 +31,8 @@ struct Reglages {
     jours: i32,
 }
 
-async fn reglages(etat: &Etat) -> Result<Reglages, Erreur> {
-    let c = etat.pool.get().await?;
+async fn reglages(ctx: &Contexte) -> Result<Reglages, Erreur> {
+    let c = ctx.base(Droit::ReferentielsLire).await?;
     let p: HashMap<String, String> = c
         .query("select cle, valeur from parametre where cle in ('consultation_en_ligne', 'contact_en_ligne', 'cache_en_ligne_jours')", &[])
         .await?
@@ -79,14 +76,14 @@ fn libelle_source(source: &str) -> &'static str {
 /// Interroge une source (ou relit sa réponse gardée) : GET `url`, JSON, puis `extraire` retient ce qui sert (None :
 /// la source ne connaît pas la clé). Un 404 vaut « inconnu ».
 async fn consulter(
-    etat: &Etat,
+    ctx: &Contexte,
     r: &Reglages,
     source: &str,
     cle: &str,
     url: &str,
     extraire: impl Fn(&Value) -> Option<Value>,
 ) -> Result<Reponse, Erreur> {
-    let c = etat.pool.get().await?;
+    let c = ctx.base(Droit::ReferentielsLire).await?;
     if let Some(l) = c
         .query_opt(
             "select trouve, coalesce(donnees, 'null')::text, to_char(consulte_le, 'YYYY-MM-DD\"T\"HH24:MI:SSOF') from ref_en_ligne
@@ -99,7 +96,7 @@ async fn consulter(
         return Ok(Reponse { trouve: l.get(0), donnees: serde_json::from_str(&t).unwrap_or(Value::Null), erreur: None, le: l.get(2) });
     }
     let echec = |e: String| Ok(Reponse { trouve: false, donnees: Value::Null, erreur: Some(e), le: None });
-    let rep = match etat.http.get(url).header("User-Agent", &r.agent).header("Accept", "application/json").send().await {
+    let rep = match ctx.http().get(url).header("User-Agent", &r.agent).header("Accept", "application/json").send().await {
         Ok(rep) => rep,
         Err(e) if e.is_timeout() => return echec("la source n'a pas répondu à temps".into()),
         Err(e) => return echec(format!("source injoignable ({})", cause(&e))),
@@ -203,23 +200,17 @@ fn ean(code: &str) -> Option<String> {
     Some(if code.len() == 14 && code.starts_with('0') { code[1..].to_string() } else { code.to_string() })
 }
 
-/// `GET /api/identifier?code=…[&en_ligne=auto|oui|non]` : ce que l'on sait d'un code scanné. `lu` : sa lecture (GTIN,
-/// lot, péremption, série) ; `cip` : la présentation de la BDPM ; `eudamed` : le dispositif (et le niveau qui porte le
-/// code) ; `en_ligne` : chaque source interrogée ; `proposition` : de quoi préremplir un article et sa référence.
-/// En ligne « auto » : seulement si les référentiels importés ne connaissent pas le code.
-#[utoipa::path(
-    get, path = "/api/identifier", tag = "Codes", params(("code" = String, Query), ("en_ligne" = Option<String>, Query)),
-    responses((status = 200, body = Value)),
-)]
-pub async fn identifier(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
+/// Ce que l'on sait d'un code scanné.
+pub async fn identifier(ctx: &Contexte, params: &Params) -> Result<Value, Erreur> {
+    ctx.exiger(Droit::ReferentielsLire)?;
     let brut = params.texte("code")
         .ok_or_else(|| Erreur::invalide("Code à identifier"))?;
     let mut lu = gs1::lire(&brut);
-    let r = reglages(&etat).await?;
+    let r = reglages(ctx).await?;
     let mode = params.brut("en_ligne").unwrap_or("auto").to_string();
 
     // HIBC : le DI se lit mieux par le décodeur de GUDID quand la structure est inhabituelle.
-    let c = etat.pool.get().await?;
+    let c = ctx.base(Droit::ReferentielsLire).await?;
     let officiel: String = c
         .query_one(
             "with cle as (select cle_code('iud_id', $1) as k)
@@ -248,7 +239,7 @@ pub async fn identifier(State(etat): State<Arc<Etat>>, params: Params) -> Result
     if interroger {
         if lu.norme == "hibc" {
             let url = format!("https://accessgudid.nlm.nih.gov/api/v3/parse_udi.json?udi={}", encoder(&brut));
-            let p = consulter(&etat, &r, "gudid_lecture", &brut, &url, |v| texte(&v["di"]).map(|d| json!(d))).await?;
+            let p = consulter(ctx, &r, "gudid_lecture", &brut, &url, |v| texte(&v["di"]).map(|d| json!(d))).await?;
             if let Some(di) = p.donnees.as_str() {
                 lu.code = di.to_string();
             }
@@ -257,7 +248,7 @@ pub async fn identifier(State(etat): State<Arc<Etat>>, params: Params) -> Result
         // CIP français (340…) : ni GUDID ni Open Facts ne les connaissent.
         if !(numerique && ean(&lu.code).is_some_and(|e| e.starts_with("340"))) {
             let url = format!("https://accessgudid.nlm.nih.gov/api/v3/devices/lookup.json?di={}", encoder(&lu.code));
-            let g = consulter(&etat, &r, "gudid", &lu.code, &url, extraire_gudid).await?;
+            let g = consulter(ctx, &r, "gudid", &lu.code, &url, extraire_gudid).await?;
             let trouve = g.trouve;
             sources.push(g.json("gudid"));
             if let (false, Some(e)) = (trouve, ean(&lu.code)) {
@@ -266,7 +257,7 @@ pub async fn identifier(State(etat): State<Arc<Etat>>, params: Params) -> Result
                         "https://world.{s}.org/api/v2/product/{e}.json?fields=code,product_name,product_name_fr,brands,quantity,categories_tags,image_front_url"
                     );
                     let nom = s.to_string();
-                    let o = consulter(&etat, &r, s, &e, &url, move |v| {
+                    let o = consulter(ctx, &r, s, &e, &url, move |v| {
                         let mut v = v.clone();
                         v["_source"] = json!(nom);
                         extraire_open_facts(&v)
@@ -287,7 +278,7 @@ pub async fn identifier(State(etat): State<Arc<Etat>>, params: Params) -> Result
         "lu": lu.json(), "cip": officiel["cip"], "eudamed": officiel["eudamed"], "imports": officiel["imports"],
         "en_ligne": sources, "consultation_en_ligne": r.actif, "proposition": proposition,
     });
-    Ok(reponse::json(t))
+    Ok(t)
 }
 
 /// Ce que l'on reprendrait pour créer l'article et sa référence, de la source la plus sûre : BDPM, EUDAMED, GUDID,
@@ -364,16 +355,14 @@ fn extraire_entreprises(v: &Value) -> Option<Value> {
     (!l.is_empty()).then(|| json!(l))
 }
 
-/// `GET /api/en_ligne/entreprises?q=nom, SIREN ou SIRET` : sociétés du répertoire des entreprises (INSEE), avec leur
-/// siège (SIRET, adresse), leur activité et si elles sont en activité. Ni les dirigeants ni les entrepreneurs individuels
-/// (des personnes) ne sont repris.
-#[utoipa::path(get, path = "/api/en_ligne/entreprises", tag = "Codes", params(("q" = String, Query)), responses((status = 200, body = Value)))]
-pub async fn entreprises(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
+/// Sociétés du répertoire des entreprises (INSEE), avec leur siège (SIRET, adresse), leur activité et si elles sont en activité.
+pub async fn entreprises(ctx: &Contexte, params: &Params) -> Result<Value, Erreur> {
+    ctx.exiger(Droit::ReferentielsLire)?;
     let q = params.brut("q").map(|q| q.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
     if q.chars().count() < 3 {
         return Err(Erreur::invalide("Au moins 3 caractères (nom, SIREN ou SIRET)"));
     }
-    let r = reglages(&etat).await?;
+    let r = reglages(ctx).await?;
     if !r.actif {
         return Err(Erreur::conflit("Consultation en ligne désactivée (Paramètres, Sources en ligne)"));
     }
@@ -381,11 +370,11 @@ pub async fn entreprises(State(etat): State<Arc<Etat>>, params: Params) -> Resul
     let cherche: String = q.chars().filter(|c| !c.is_whitespace()).collect();
     let q = if cherche.len() == 14 && cherche.bytes().all(|b| b.is_ascii_digit()) { cherche[..9].to_string() } else { q };
     let url = format!("https://recherche-entreprises.api.gouv.fr/search?q={}&per_page=10", encoder(&q));
-    let rep = consulter(&etat, &r, "entreprises", &q.to_lowercase(), &url, extraire_entreprises).await?;
+    let rep = consulter(ctx, &r, "entreprises", &q.to_lowercase(), &url, extraire_entreprises).await?;
     if let Some(e) = rep.erreur {
         return Err(Erreur::source_externe(format!("Répertoire des entreprises : {e}")));
     }
-    Ok(reponse::json(rep.json("entreprises")))
+    Ok(rep.json("entreprises"))
 }
 
 #[cfg(test)]

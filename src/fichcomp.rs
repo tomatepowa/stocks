@@ -4,18 +4,13 @@
 //! logiciel de facturation. Une délivrance à laquelle il manque une donnée obligatoire est écartée, avec son motif.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::Arc;
 
-use axum::extract::State;
-use axum::response::Response;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio_postgres::GenericClient;
 use utoipa::ToSchema;
 
-use crate::formes;
-use crate::socle::{entier, reponse, Erreur, Params, Saisie};
-use crate::Etat;
+use crate::socle::{entier, Contexte, Droit, Erreur, Params};
 
 /// Unités de stock qui ne comptent pas des UCD.
 const UNITES_DE_MESURE: &[&str] = &["ml", "cl", "l", "mg", "g", "kg", "µg", "ui", "litre", "gramme", "millilitre"];
@@ -332,18 +327,12 @@ pub fn motifs(d: &Delivrance, f: Option<&Value>) -> Vec<String> {
     motifs
 }
 
-/// `GET /api/fichcomp?etablissement_id=…&du=…&au=…[&regroupement=administration|sejour]` : fichiers FICHCOMP, lignes pour les
-/// factures et délivrances écartées d'un établissement sur une période.
-#[utoipa::path(
-    get, path = "/api/fichcomp", tag = "Produits en sus",
-    params(("etablissement_id" = i64, Query), ("du" = String, Query), ("au" = String, Query), ("regroupement" = Option<String>, Query)),
-    responses((status = 200, body = Value)),
-)]
-pub async fn produire(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
+/// Fichiers FICHCOMP, lignes pour les factures et délivrances écartées d'un établissement sur une période.
+pub async fn produire(ctx: &Contexte, params: &Params) -> Result<Value, Erreur> {
+    let c = ctx.base(Droit::FacturationLire).await?;
     let etab: i64 = params.entier("etablissement_id").ok_or_else(|| Erreur::invalide("Choisissez un établissement"))?;
     let jour = |cle: &str| params.brut(cle).filter(|v| est_date(v)).map(String::from).ok_or_else(|| Erreur::invalide("Indiquez la période (du, au)"));
     let (du, au) = (jour("du")?, jour("au")?);
-    let c = etat.pool.get().await?;
     let p = lire_periode(&**c, etab, &du, &au).await?;
     let finess = &p.finess;
     let regroupement = params.brut("regroupement").filter(|v| !v.is_empty()).map(String::from).unwrap_or_else(|| p.regroupement.clone());
@@ -467,7 +456,7 @@ pub async fn produire(State(etat): State<Arc<Etat>>, params: Params) -> Result<R
         sejours.iter().map(|((s, f), (du, au, n))| json!({"sejour": s, "facture": f, "du": du, "au": au, "delivrances": n})).collect();
     let t = json!({"etablissement": p.nom, "secteur": p.secteur, "finess": finess, "du": du, "au": au, "regroupement": regroupement,
                    "fichiers": fichiers, "facture": facture, "facture_dmi": facture_dmi, "envoi": envoi.resume(), "ecartees": ecartees, "avertissements": avertissements, "sejours": sejours});
-    Ok(reponse::json(t))
+    Ok(t)
 }
 
 #[derive(Default, Deserialize, ToSchema)]
@@ -482,19 +471,14 @@ pub struct FactureSejour {
     facture: String,
 }
 
-/// `PUT /api/fichcomp/facture` `{"etablissement_id", "sejour", "du", "au", "facture"}` : n° de facture des délivrances du
-/// séjour sur ces jours ; vide : retiré.
-#[utoipa::path(
-    put, path = "/api/fichcomp/facture", tag = "Produits en sus", request_body = FactureSejour,
-    responses((status = 200, body = formes::Fait)),
-)]
-pub async fn noter_facture(State(etat): State<Arc<Etat>>, Saisie(corps): Saisie<FactureSejour>) -> Result<Response, Erreur> {
+/// N° de facture des délivrances du séjour sur ces jours.
+pub async fn noter_facture(ctx: &Contexte, corps: FactureSejour) -> Result<(), Erreur> {
+    let mut c = ctx.base(Droit::FacturationGerer).await?;
     let FactureSejour { etablissement_id, sejour, du, au, facture } = corps;
     let etab = etablissement_id.ok_or_else(|| Erreur::invalide("Établissement manquant"))?;
     if sejour.is_empty() || !est_date(&du) || !est_date(&au) {
         return Err(Erreur::invalide("Séjour et période obligatoires"));
     }
-    let mut c = etat.pool.get().await?;
     let tx = c.transaction().await?;
     tx.execute(
         "delete from facture_sejour where etablissement_id = $1 and sejour = $2 and du <= $4::text::date and au >= $3::text::date",
@@ -509,5 +493,5 @@ pub async fn noter_facture(State(etat): State<Arc<Etat>>, Saisie(corps): Saisie<
         .await?;
     }
     tx.commit().await?;
-    Ok(reponse::fait())
+    Ok(())
 }

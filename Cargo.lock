@@ -1452,6 +1452,7 @@ dependencies = [
  "serde_path_to_error",
  "tokio",
  "tokio-postgres",
+ "tower",
  "tower-http",
  "utoipa",
  "utoipa-axum",

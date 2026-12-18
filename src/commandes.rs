@@ -2,42 +2,15 @@
 //! livraisons attendues. Les règles (statuts, lignes figées, reçu) sont dans la base.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
-use axum::extract::{Path, State};
-use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::formes;
-use crate::socle::{entier, reponse, Contexte, Erreur, Nombre, Oui, Params, Saisie};
-use crate::Etat;
+use crate::socle::{entier, Contexte, Droit, Erreur, Nombre, Params};
 
-/// `GET /api/achats?magasin_id=…&etablissement_id=…[&fournisseur_id=…][&q=…][&catalogue=oui][&compte=oui][&jours=…][&periode=…]` :
-/// plan de réapprovisionnement de ce magasin et de ceux qu'il remplit avec lui (frigo, coffre…). Sans `catalogue`,
-/// seulement les articles à commander. Chaque article vient avec son stock, ce qui est déjà en commande, sa consommation
-/// moyenne par jour, sa couverture en jours, sa disponibilité ANSM et les prix en vigueur de ses fournisseurs (avec leur
-/// délai, leurs jours à couvrir et la disponibilité de leur produit). Quantités en unités de stock.
-///
-/// Besoin, selon la méthode de l'article dans le magasin (`article_magasin.methode` ; vide : les seuils s'il y en a,
-/// sinon la consommation) :
-/// - seuils : sous le point de commande (ou le mini), jusqu'au maxi ;
-/// - consommation : quand le stock et ce qui est commandé ne couvrent plus délai + sécurité, de quoi couvrir
-///   délai + jours à couvrir + sécurité. Jours à couvrir : `jours`, sinon l'article dans le magasin, le fournisseur, le
-///   réglage général. Le fournisseur retenu d'office : le premier dont le produit n'est ni en rupture ni arrêté.
-/// `jours` imposés : tout article qui a une consommation se compte sur elle, même réglé aux seuils (`a_seuils`) ; sans
-/// consommation, il garde ses seuils.
-///
-/// `compte` : seulement leur nombre. `panier=1,2,3` : articles déjà dans le panier, toujours montrés (sauf recherche).
-#[utoipa::path(
-    get, path = "/api/achats", tag = "Achats",
-    params(("magasin_id" = i64, Query), ("etablissement_id" = i64, Query), ("fournisseur_id" = Option<i64>, Query), ("q" = Option<String>, Query), ("catalogue" = Option<Oui>, Query), ("compte" = Option<Oui>, Query), ("jours" = Option<i64>, Query), ("periode" = Option<i64>, Query), ("panier" = Option<String>, Query)),
-    responses((status = 200, body = Value)),
-)]
-pub async fn a_commander(
-    State(etat): State<Arc<Etat>>,
-    params: Params,
-) -> Result<Response, Erreur> {
+/// Plan de réapprovisionnement de ce magasin et de ceux qu'il remplit avec lui (frigo, coffre…).
+pub async fn a_commander(ctx: &Contexte, params: &Params) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::CommandesLire).await?;
     let magasin = params.entier("magasin_id").ok_or_else(|| Erreur::invalide("Choisissez le magasin à livrer"))?;
     let etab = params.entier("etablissement_id").ok_or_else(|| Erreur::invalide("Choisissez l'établissement qui commande"))?;
     let fournisseur = params.entier("fournisseur_id");
@@ -50,7 +23,6 @@ pub async fn a_commander(
         .brut("panier")
         .map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect())
         .unwrap_or_default();
-    let c = etat.pool.get().await?;
     let t: String = c
         .query_one(
             r"with mag as (select magasins_commandes_ensemble($1) as id),
@@ -190,7 +162,7 @@ pub async fn a_commander(
         )
         .await?
         .get(0);
-    Ok(reponse::json(t))
+    Ok(t)
 }
 
 #[derive(Default, Deserialize, ToSchema)]
@@ -224,22 +196,17 @@ pub struct LigneCommandee {
     prix_unitaire: Option<Nombre>,
 }
 
-/// `POST /api/commandes` `{ magasin_id, etablissement_id, valider, lignes: [{ article_id, fournisseur_id,
-/// conditionnement_id, nombre, prix_unitaire }] }` (prix vide : celui du fournisseur) : une commande par fournisseur (stupéfiants à part si c'est le réglage).
-/// `commande_id` : complète cette commande en préparation au lieu d'en créer ; un article déjà présent voit sa
-/// quantité augmentée. `ajouter: { "<fournisseur_id>": commande_id }` : les lignes de ce fournisseur complètent sa
-/// commande en préparation (franco, minimum) au lieu d'en ouvrir une autre. Tout passe ou rien.
-#[utoipa::path(
-    post, path = "/api/commandes", tag = "Achats", request_body = Commandes,
-    responses((status = 201, body = Vec<formes::CommandeCreee>)),
-)]
-pub async fn creer(State(etat): State<Arc<Etat>>, ctx: Contexte, Saisie(corps): Saisie<Commandes>) -> Result<Response, Erreur> {
+/// Une commande par fournisseur (stupéfiants à part si c'est le réglage).
+pub async fn creer(ctx: &Contexte, corps: Commandes) -> Result<String, Erreur> {
+    if corps.valider {
+        ctx.exiger(Droit::CommandesValider)?;
+    }
+    let mut c = ctx.base(Droit::CommandesPreparer).await?;
     if corps.lignes.is_empty() {
         return Err(Erreur::invalide("Aucun article à commander"));
     }
     let existante = corps.commande_id;
 
-    let mut c = etat.pool.get().await?;
     let tx = ctx.transaction(&mut c).await?;
     let a_part: bool = tx
         .query_one("select coalesce(parametre_texte('commande_stupefiants_a_part'), 'non') = 'oui'", &[])
@@ -335,7 +302,7 @@ pub async fn creer(State(etat): State<Arc<Etat>>, ctx: Contexte, Saisie(corps): 
         .await?
         .get(0);
     tx.commit().await?;
-    Ok(reponse::cree(t))
+    Ok(t)
 }
 
 /// Une commande et ses lignes (alias `c` : commande), pour la fiche, le bon imprimé et la réception.
@@ -407,22 +374,19 @@ const COMMANDE_JSON: &str = "json_build_object(
         left join lateral prix_en_vigueur(l.article_id, c.fournisseur_id, c.etablissement_id, l.conditionnement_id) t on true
         where l.commande_id = c.id))";
 
-/// `GET /api/commandes/{id}` : la commande avec ses lignes, ce qui est reçu et ce qui reste à livrer.
-#[utoipa::path(get, path = "/api/commandes/{id}", tag = "Achats", params(("id" = i64, Path)), responses((status = 200, body = Value)))]
-pub async fn detail(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
-    let c = etat.pool.get().await?;
+/// La commande avec ses lignes, ce qui est reçu et ce qui reste à livrer.
+pub async fn detail(ctx: &Contexte, id: i64) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::CommandesLire).await?;
     let l = c
         .query_opt(&format!("select ({COMMANDE_JSON})::text from commande c where c.id = $1"), &[&id])
         .await?
         .ok_or_else(|| Erreur::introuvable("Commande inconnue"))?;
-    Ok(reponse::json(l.get::<_, String>(0)))
+    Ok(l.get::<_, String>(0))
 }
 
-/// `GET /api/commandes/attendues` : commandes validées dont il reste à livrer, de la plus ancienne à la plus
-/// récente.
-#[utoipa::path(get, path = "/api/commandes/attendues", tag = "Achats", responses((status = 200, body = Vec<Value>)))]
-pub async fn attendues(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
-    let c = etat.pool.get().await?;
+/// Commandes validées dont il reste à livrer, de la plus ancienne à la plus récente.
+pub async fn attendues(ctx: &Contexte) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::CommandesLire).await?;
     let t: String = c
         .query_one(
             &format!(
@@ -433,23 +397,15 @@ pub async fn attendues(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur
         )
         .await?
         .get(0);
-    Ok(reponse::json(t))
+    Ok(t)
 }
 
-/// `GET /api/chaine/{document}/{id}` (`commande`, `reception` ou `bon`) : les documents liés entre eux, de la
-/// commande à ses réceptions, aux retours au fournisseur et aux réceptions qui les remplacent.
-#[utoipa::path(
-    get, path = "/api/chaine/{document}/{id}", tag = "Achats", params(("document" = String, Path), ("id" = i64, Path)),
-    responses((status = 200, body = Value)),
-)]
-pub async fn chaine(
-    State(etat): State<Arc<Etat>>,
-    Path((document, id)): Path<(String, i64)>,
-) -> Result<Response, Erreur> {
-    if !["commande", "reception", "bon"].contains(&document.as_str()) {
+/// Les documents liés entre eux, de la commande à ses réceptions, aux retours au fournisseur et aux réceptions qui les remplacent.
+pub async fn chaine(ctx: &Contexte, document: &str, id: i64) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::StockLire).await?;
+    if !["commande", "reception", "bon"].contains(&document) {
         return Err(Erreur::introuvable("Document inconnu"));
     }
-    let c = etat.pool.get().await?;
     let t: String = c
         .query_one(
             r"with r0 as (
@@ -488,21 +444,12 @@ pub async fn chaine(
         )
         .await?
         .get(0);
-    Ok(reponse::json(t))
+    Ok(t)
 }
 
-/// `POST /api/commandes/{id}/{action}` : fait avancer une commande. `valider`, `reprendre` (remettre en préparation), `annuler`, `solder`
-/// (ne plus attendre ce qui reste à livrer), `envoyer` (bon parti chez le fournisseur), `pas_envoyee` (pas encore).
-#[utoipa::path(
-    post, path = "/api/commandes/{id}/{action}", tag = "Achats", params(("id" = i64, Path), ("action" = String, Path)),
-    responses((status = 200, body = formes::Fait)),
-)]
-pub async fn agir(
-    State(etat): State<Arc<Etat>>,
-    ctx: Contexte,
-    Path((id, action)): Path<(i64, String)>,
-) -> Result<Response, Erreur> {
-    let sql = match action.as_str() {
+/// Fait avancer une commande.
+pub async fn agir(ctx: &Contexte, id: i64, action: &str) -> Result<(), Erreur> {
+    let sql = match action {
         "valider" => "update commande set statut = 'validee' where id = $1 and statut = 'brouillon'",
         "reprendre" => "update commande set statut = 'brouillon' where id = $1 and statut <> 'brouillon'",
         "annuler" => "update commande set statut = 'annulee' where id = $1 and statut <> 'annulee'",
@@ -514,37 +461,28 @@ pub async fn agir(
         }
         _ => return Err(Erreur::introuvable("Action inconnue")),
     };
-    let mut c = etat.pool.get().await?;
+    let droit = match action {
+        "valider" | "reprendre" | "annuler" => Droit::CommandesValider,
+        _ => Droit::CommandesPreparer,
+    };
+    let mut c = ctx.base(droit).await?;
     let tx = ctx.transaction(&mut c).await?;
     if tx.execute(sql, &[&id]).await? == 0 {
         return Err(Erreur::invalide("La commande a changé entre-temps : rechargez la fiche"));
     }
     tx.commit().await?;
-    Ok(reponse::fait())
+    Ok(())
 }
 
-/// `GET /api/ruptures?magasin_id=…&etablissement_id=…[&sans_stock=oui][&tous=oui][&periode=…]` : articles de ce magasin
-/// (et de ceux qu'il remplit avec lui) touchés par une rupture, une tension ou un arrêt de commercialisation publiés par
-/// l'ANSM, pour le pharmacien. Articles du magasin : suivis par un seuil, en stock, consommés ou en commande ; `tous` :
-/// tout le livret de l'établissement. Chacun avec ses produits touchés ou non, son stock, sa consommation par jour, le
-/// nombre de jours que tient le stock (avec ce qui est commandé), et les articles du livret que la BDPM dit
-/// équivalents et qui restent disponibles. `sans_stock` : aussi les articles suivis ici dont il ne reste rien, sans
-/// fiche de l'ANSM. Les plus urgents d'abord : tous les produits touchés par une rupture ou un arrêt, puis le moins de jours.
-#[utoipa::path(
-    get, path = "/api/ruptures", tag = "Achats",
-    params(("magasin_id" = i64, Query), ("etablissement_id" = i64, Query), ("sans_stock" = Option<Oui>, Query), ("tous" = Option<Oui>, Query), ("periode" = Option<i64>, Query)),
-    responses((status = 200, body = Value)),
-)]
-pub async fn ruptures(
-    State(etat): State<Arc<Etat>>,
-    params: Params,
-) -> Result<Response, Erreur> {
+/// Articles de ce magasin (et de ceux qu'il remplit avec lui) touchés par une rupture, une tension ou un arrêt de commercialisation
+/// publiés par l'ANSM, pour le pharmacien.
+pub async fn ruptures(ctx: &Contexte, params: &Params) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::CommandesLire).await?;
     let magasin = params.entier("magasin_id").ok_or_else(|| Erreur::invalide("Choisissez le magasin"))?;
     let etab = params.entier("etablissement_id").ok_or_else(|| Erreur::invalide("Choisissez l'établissement"))?;
     let sans_stock = params.oui("sans_stock");
     let tous = params.oui("tous");
     let periode = params.entier("periode").filter(|j| (7..=730).contains(j)).map(|j| j as i32);
-    let c = etat.pool.get().await?;
     let t: String = c
         .query_one(
             r"with mag as (select magasins_commandes_ensemble($1) as id),
@@ -634,5 +572,5 @@ pub async fn ruptures(
         )
         .await?
         .get(0);
-    Ok(reponse::json(t))
+    Ok(t)
 }

@@ -20,3 +20,6 @@ tower-http = { version = "0.6", features = ["fs", "set-header"] }
 utoipa = "6"
 utoipa-axum = "0.3"
 utoipa-swagger-ui = { version = "10", default-features = false, features = ["axum", "vendored"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

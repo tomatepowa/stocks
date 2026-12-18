@@ -1,21 +1,13 @@
 //! Mises à jour des référentiels officiels : ce que le collecteur (outils/collecteur.py) doit vérifier, les versions
 //! qu'il envoie, leur comparaison avec celles en place, et la décision (appliquer, écarter).
 
-use std::sync::Arc;
-
-use axum::body::Bytes;
-use axum::extract::{Path, State};
-use axum::http::header;
-use axum::response::{IntoResponse, Response};
 use deadpool_postgres::{GenericClient, Object, Transaction};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 use utoipa::ToSchema;
 
-use crate::formes;
 use crate::officiel::{self, Import};
-use crate::socle::{entier, reponse, Contexte, Erreur, Oui, Params, Saisie};
-use crate::Etat;
+use crate::socle::{entier, Contexte, Droit, Erreur, Params};
 
 /// Table où attendent les lignes d'une version à valider.
 fn attente(table: &str) -> String {
@@ -302,7 +294,7 @@ async fn lister_ecarts(tx: &Transaction<'_>, table: &str, total: i64) -> Result<
 
 /// Dernier paquet reçu du collecteur : la version est comparée à celle en place, puis appliquée d'office (rien de
 /// changé, ou référentiel réglé ainsi) ou mise en attente.
-pub async fn cloturer(c: &mut Object, table: &str, recu: &str, import: &Import) -> Result<Response, Erreur> {
+pub async fn cloturer(c: &mut Object, table: &str, recu: &str, import: &Import) -> Result<String, Erreur> {
     let libelle = import.libelle.as_deref().unwrap_or(table);
     let Import { version, fichier, empreinte, .. } = import;
     let neuve = attente(table);
@@ -359,8 +351,8 @@ pub async fn cloturer(c: &mut Object, table: &str, recu: &str, import: &Import) 
     if appliquee {
         appliquer_version(c, id, "automatique").await?;
     }
-    Ok(reponse::json(json!({"version_id": id, "lignes": lignes, "ajoutees": ajoutees, "modifiees": modifiees, "retirees": retirees,
-                            "alerte": alerte, "appliquee": appliquee})))
+    Ok(json!({"version_id": id, "lignes": lignes, "ajoutees": ajoutees, "modifiees": modifiees, "retirees": retirees,
+                            "alerte": alerte, "appliquee": appliquee}).to_string())
 }
 
 /// Une seule version d'un même référentiel traitée à la fois.
@@ -441,17 +433,12 @@ const A_FAIRE: &str = "(s.en_cours_depuis is null or s.en_cours_depuis < now() -
                   or (current_date >= s.verifiee_le::date + s.rythme_jours
                       and extract(hour from now()) >= least(parametre_texte('collecte_heure')::int, 23)))))";
 
-/// `GET /api/collecte` : le collecteur, chaque source, ses fichiers et ses référentiels (version en place, version en
-/// attente), les dernières décisions. `?compte=oui` : seulement le nombre de versions à valider.
-#[utoipa::path(
-    get, path = "/api/collecte", tag = "Mises à jour des référentiels", params(("compte" = Option<Oui>, Query)),
-    responses((status = 200, body = Value)),
-)]
-pub async fn lire(State(etat): State<Arc<Etat>>, p: Params) -> Result<Response, Erreur> {
-    let c = etat.pool.get().await?;
+/// Le collecteur, chaque source, ses fichiers et ses référentiels (version en place, version en attente), les dernières décisions.
+pub async fn lire(ctx: &Contexte, p: &Params) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::ReferentielsLire).await?;
     if p.brut("compte").is_some() {
         let n: i64 = c.query_one("select count(*) from collecte_version where statut = 'en_attente'", &[]).await?.get(0);
-        return Ok(reponse::json(json!({"total": n})));
+        return Ok(json!({"total": n}).to_string());
     }
     let t: String = c
         .query_one(
@@ -496,16 +483,12 @@ pub async fn lire(State(etat): State<Arc<Etat>>, p: Params) -> Result<Response, 
         )
         .await?
         .get(0);
-    Ok(reponse::json(t))
+    Ok(t)
 }
 
-/// `GET /api/collecte/version/{id}` : la version et ce qu'elle change pour nos produits.
-#[utoipa::path(
-    get, path = "/api/collecte/version/{id}", tag = "Mises à jour des référentiels", params(("id" = i64, Path)),
-    responses((status = 200, body = Value)),
-)]
-pub async fn version(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
-    let c = etat.pool.get().await?;
+/// La version et ce qu'elle change pour nos produits.
+pub async fn version(ctx: &Contexte, id: i64) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::ReferentielsLire).await?;
     let t: Option<String> = c
         .query_opt(
             "select json_build_object('version', to_json(v), 'libelle', x.libelle,
@@ -519,20 +502,12 @@ pub async fn version(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Resu
         )
         .await?
         .map(|l| l.get(0));
-    t.map(reponse::json).ok_or_else(|| Erreur::introuvable("Version introuvable"))
+    t.ok_or_else(|| Erreur::introuvable("Version introuvable"))
 }
 
-/// `GET /api/collecte/version/{id}/lignes?genre=modifiee&q=…&depart=0` : les lignes qu'une version en attente ajoute,
-/// modifie ou retire, par cent ; `total` : celles qui répondent à la recherche, dans chaque genre.
-#[utoipa::path(
-    get, path = "/api/collecte/version/{id}/lignes", tag = "Mises à jour des référentiels",
-    params(("id" = i64, Path), ("genre" = Option<String>, Query), ("q" = Option<String>, Query), ("depart" = Option<i64>, Query)),
-    responses((status = 200, body = Value)),
-)]
-pub async fn lignes(
-    State(etat): State<Arc<Etat>>, Path(id): Path<i64>, p: Params,
-) -> Result<Response, Erreur> {
-    let mut c = etat.pool.get().await?;
+/// Les lignes qu'une version en attente ajoute, modifie ou retire, par cent.
+pub async fn lignes(ctx: &Contexte, id: i64, p: &Params) -> Result<String, Erreur> {
+    let mut c = ctx.base(Droit::ReferentielsLire).await?;
     let tx = c.transaction().await?;
     let table: String = tx
         .query_opt("select referentiel from collecte_version where id = $1", &[&id])
@@ -547,7 +522,7 @@ pub async fn lignes(
         return Err(Erreur::conflit("Cette version a déjà été traitée"));
     }
     if !lister_ecarts(&tx, &table, l.get(1)).await? {
-        return Ok(reponse::json(json!({"trop": true, "lignes": [], "total": {}})));
+        return Ok(json!({"trop": true, "lignes": [], "total": {}}).to_string());
     }
     let genre = p.brut("genre").unwrap_or("modifiee");
     let depart: i64 = p.entier("depart").unwrap_or(0).max(0);
@@ -568,7 +543,7 @@ pub async fn lignes(
         .await?
         .get(0);
     tx.commit().await?;
-    Ok(reponse::json(t))
+    Ok(t)
 }
 
 #[derive(Default, Deserialize, ToSchema)]
@@ -578,16 +553,10 @@ pub struct Decision {
     _confirme: bool,
 }
 
-/// `POST /api/collecte/version/{id}/{action}` : décide d'une version en attente. `appliquer` (confirmer si le fichier a anormalement baissé) ou `ecarter`.
-#[utoipa::path(
-    post, path = "/api/collecte/version/{id}/{action}", tag = "Mises à jour des référentiels",
-    params(("id" = i64, Path), ("action" = String, Path)), request_body = Decision, responses((status = 200, body = formes::Fait)),
-)]
-pub async fn decider(
-    State(etat): State<Arc<Etat>>, ctx: Contexte, Path((id, action)): Path<(i64, String)>, Saisie(corps): Saisie<Decision>,
-) -> Result<Response, Erreur> {
-    let mut c = etat.pool.get().await?;
-    match action.as_str() {
+/// Décide d'une version en attente.
+pub async fn decider(ctx: &Contexte, id: i64, action: &str, corps: Decision) -> Result<(), Erreur> {
+    let mut c = ctx.base(Droit::ReferentielsGerer).await?;
+    match action {
         "appliquer" => {
             let alerte: Option<String> = c
                 .query_opt("select alerte from collecte_version where id = $1 and statut = 'en_attente'", &[&id])
@@ -616,7 +585,7 @@ pub async fn decider(
         }
         _ => return Err(Erreur::invalide(format!("Action inconnue : {action}"))),
     }
-    Ok(reponse::fait())
+    Ok(())
 }
 
 #[derive(Default, Deserialize, ToSchema)]
@@ -628,13 +597,9 @@ pub struct ReglageSource {
     rythme_jours: Option<i64>,
 }
 
-/// `PUT /api/collecte/source/{source}` `{"actif", "rythme_jours"}` : source suivie ou non, et à quel rythme.
-#[utoipa::path(
-    put, path = "/api/collecte/source/{source}", tag = "Mises à jour des référentiels", params(("source" = String, Path)),
-    request_body = ReglageSource, responses((status = 200, body = formes::Fait)),
-)]
-pub async fn regler_source(State(etat): State<Arc<Etat>>, Path(source): Path<String>, Saisie(corps): Saisie<ReglageSource>) -> Result<Response, Erreur> {
-    let c = etat.pool.get().await?;
+/// Source suivie ou non, et à quel rythme.
+pub async fn regler_source(ctx: &Contexte, source: &str, corps: ReglageSource) -> Result<(), Erreur> {
+    let c = ctx.base(Droit::ReferentielsGerer).await?;
     let rythme = corps.rythme_jours.map(|n| n.clamp(1, 366) as i16);
     let n = c
         .execute(
@@ -643,7 +608,7 @@ pub async fn regler_source(State(etat): State<Arc<Etat>>, Path(source): Path<Str
             &[&source, &corps.actif, &rythme],
         )
         .await?;
-    if n == 0 { Err(Erreur::invalide("Source inconnue")) } else { Ok(reponse::fait()) }
+    if n == 0 { Err(Erreur::invalide("Source inconnue")) } else { Ok(()) }
 }
 
 #[derive(Default, Deserialize, ToSchema)]
@@ -653,19 +618,14 @@ pub struct ReglageReferentiel {
     application: String,
 }
 
-/// `PUT /api/collecte/referentiel/{table}` `{"application": "validation" | "auto"}` : nouvelles versions de ce référentiel
-/// à valider, ou appliquées d'office.
-#[utoipa::path(
-    put, path = "/api/collecte/referentiel/{table}", tag = "Mises à jour des référentiels", params(("table" = String, Path)),
-    request_body = ReglageReferentiel, responses((status = 200, body = formes::Fait)),
-)]
-pub async fn regler_referentiel(State(etat): State<Arc<Etat>>, Path(table): Path<String>, Saisie(ReglageReferentiel { application: mode }): Saisie<ReglageReferentiel>) -> Result<Response, Erreur> {
+/// Nouvelles versions de ce référentiel à valider, ou appliquées d'office.
+pub async fn regler_referentiel(ctx: &Contexte, table: &str, ReglageReferentiel { application: mode }: ReglageReferentiel) -> Result<(), Erreur> {
+    let c = ctx.base(Droit::ReferentielsGerer).await?;
     if !["validation", "auto"].contains(&mode.as_str()) {
         return Err(Erreur::invalide("Application : « validation » ou « auto »"));
     }
-    let c = etat.pool.get().await?;
     let n = c.execute("update collecte_referentiel set application = $2 where referentiel = $1", &[&table, &mode]).await?;
-    if n == 0 { Err(Erreur::invalide("Référentiel inconnu")) } else { Ok(reponse::fait()) }
+    if n == 0 { Err(Erreur::invalide("Référentiel inconnu")) } else { Ok(()) }
 }
 
 #[derive(Default, Deserialize, ToSchema)]
@@ -675,32 +635,24 @@ pub struct Verification {
     source: Option<String>,
 }
 
-/// `POST /api/collecte/verifier` `{"source"}` (sans source : toutes) : à vérifier au prochain passage du collecteur.
-#[utoipa::path(
-    post, path = "/api/collecte/verifier", tag = "Mises à jour des référentiels", request_body = Verification,
-    responses((status = 200, body = formes::Fait)),
-)]
-pub async fn verifier(State(etat): State<Arc<Etat>>, Saisie(Verification { source }): Saisie<Verification>) -> Result<Response, Erreur> {
-    let c = etat.pool.get().await?;
+/// À vérifier au prochain passage du collecteur.
+pub async fn verifier(ctx: &Contexte, Verification { source }: Verification) -> Result<(), Erreur> {
+    let c = ctx.base(Droit::ReferentielsGerer).await?;
     c.execute(
         "update collecte_source set demandee_le = now() where source = $1 or ($1 is null and actif and rythme_jours is not null)",
         &[&source],
     )
     .await?;
-    Ok(reponse::fait())
+    Ok(())
 }
 
-/// `POST /api/collecte/depot?nom=…` (le fichier en corps) : fichier déposé à la main, reconnu à son nom.
-#[utoipa::path(
-    post, path = "/api/collecte/depot", tag = "Mises à jour des référentiels", params(("nom" = String, Query)),
-    request_body(content = Vec<u8>, content_type = "application/octet-stream"), responses((status = 200, body = formes::Fait)),
-)]
-pub async fn deposer(State(etat): State<Arc<Etat>>, p: Params, contenu: Bytes) -> Result<Response, Erreur> {
+/// Fichier déposé à la main, reconnu à son nom.
+pub async fn deposer(ctx: &Contexte, p: &Params, contenu: &[u8]) -> Result<(), Erreur> {
+    let mut c = ctx.base(Droit::ReferentielsGerer).await?;
     let nom = p.brut("nom").map(str::trim).unwrap_or_default();
     if contenu.is_empty() {
         return Err(Erreur::invalide("Fichier vide"));
     }
-    let mut c = etat.pool.get().await?;
     let tx = c.transaction().await?;
     let sources: Vec<String> = tx
         .query_opt("select sources from collecte_fichier where $1 ~* ('^' || motif || '$')", &[&nom])
@@ -710,12 +662,12 @@ pub async fn deposer(State(etat): State<Arc<Etat>>, p: Params, contenu: Bytes) -
     tx.execute(
         "insert into collecte_depot (nom, contenu) values ($1, $2)
          on conflict (nom) do update set contenu = excluded.contenu, depose_le = now()",
-        &[&nom, &contenu.as_ref()],
+        &[&nom, &contenu],
     )
     .await?;
     tx.execute("update collecte_source set demandee_le = now() where source = any($1)", &[&sources]).await?;
     tx.commit().await?;
-    Ok(reponse::fait())
+    Ok(())
 }
 
 // ------------------------------------------------------------------ Côté collecteur
@@ -727,12 +679,10 @@ pub struct Presence {
     libre: bool,
 }
 
-/// `POST /api/collecte/travail` : le collecteur signale sa présence, et reçoit les fichiers déposés et les sources à
-/// vérifier, avec les fichiers dont vient chaque version en place. `{"libre": true}` : il n'a rien en cours ; une
-/// vérification encore notée en cours a été interrompue (collecteur ou serveur relancé), elle est à refaire.
-#[utoipa::path(post, path = "/api/collecte/travail", tag = "Collecteur", request_body = Presence, responses((status = 200, body = Value)))]
-pub async fn travail(State(etat): State<Arc<Etat>>, Saisie(Presence { libre }): Saisie<Presence>) -> Result<Response, Erreur> {
-    let c = etat.pool.get().await?;
+/// Le collecteur signale sa présence, et reçoit les fichiers déposés et les sources à vérifier, avec les fichiers dont vient chaque
+/// version en place.
+pub async fn travail(ctx: &Contexte, Presence { libre }: Presence) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::Collecter).await?;
     c.execute("update collecte_etat set vu_le = now()", &[]).await?;
     if libre {
         c.execute(
@@ -755,31 +705,23 @@ pub async fn travail(State(etat): State<Arc<Etat>>, Saisie(Presence { libre }): 
         )
         .await?
         .get(0);
-    Ok(reponse::json(t))
+    Ok(t)
 }
 
-/// `GET /api/collecte/depot/{id}` : le fichier déposé ; `DELETE` : le collecteur l'a rangé.
-#[utoipa::path(
-    get, path = "/api/collecte/depot/{id}", tag = "Collecteur", params(("id" = i64, Path)),
-    responses((status = 200, body = Vec<u8>, content_type = "application/octet-stream")),
-)]
-pub async fn depot(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
-    let c = etat.pool.get().await?;
+/// Le fichier déposé.
+pub async fn depot(ctx: &Contexte, id: i64) -> Result<Vec<u8>, Erreur> {
+    let c = ctx.base(Droit::Collecter).await?;
     let l = c
         .query_opt("select contenu from collecte_depot where id = $1", &[&id])
         .await?
         .ok_or_else(|| Erreur::introuvable("Fichier déposé introuvable"))?;
-    Ok(([(header::CONTENT_TYPE, "application/octet-stream")], l.get::<_, Vec<u8>>(0)).into_response())
+    Ok(l.get(0))
 }
 
-/// `DELETE /api/collecte/depot/{id}` : fichier déposé traité, à oublier.
-#[utoipa::path(
-    delete, path = "/api/collecte/depot/{id}", tag = "Collecteur", params(("id" = i64, Path)),
-    responses((status = 200, body = formes::Fait)),
-)]
-pub async fn depot_range(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
-    etat.pool.get().await?.execute("delete from collecte_depot where id = $1", &[&id]).await?;
-    Ok(reponse::fait())
+/// Fichier déposé traité, à oublier.
+pub async fn depot_range(ctx: &Contexte, id: i64) -> Result<(), Erreur> {
+    ctx.base(Droit::Collecter).await?.execute("delete from collecte_depot where id = $1", &[&id]).await?;
+    Ok(())
 }
 
 #[derive(Default, Deserialize, ToSchema)]
@@ -791,14 +733,9 @@ pub struct EtatVerification {
     bilan: Option<String>,
 }
 
-/// `POST /api/collecte/source/{source}/etat` `{"etape": "debut" | "fin", "erreur", "bilan"}` : début ou fin de la vérification
-/// d'une source.
-#[utoipa::path(
-    post, path = "/api/collecte/source/{source}/etat", tag = "Collecteur", params(("source" = String, Path)),
-    request_body = EtatVerification, responses((status = 200, body = formes::Fait)),
-)]
-pub async fn suivre(State(etat): State<Arc<Etat>>, Path(source): Path<String>, Saisie(corps): Saisie<EtatVerification>) -> Result<Response, Erreur> {
-    let c = etat.pool.get().await?;
+/// Début ou fin de la vérification d'une source.
+pub async fn suivre(ctx: &Contexte, source: &str, corps: EtatVerification) -> Result<(), Erreur> {
+    let c = ctx.base(Droit::Collecter).await?;
     match corps.etape.as_str() {
         "debut" => {
             c.execute("update collecte_source set en_cours_depuis = now(), demandee_le = null, etape = null where source = $1", &[&source]).await?
@@ -812,7 +749,7 @@ pub async fn suivre(State(etat): State<Arc<Etat>>, Path(source): Path<String>, S
         }
         _ => return Err(Erreur::invalide("Étape : « debut » ou « fin »")),
     };
-    Ok(reponse::fait())
+    Ok(())
 }
 
 /// Où en est la vérification en cours. Sans `total`, la durée est inconnue. Une étape (ou son détail) qui change repart
@@ -837,25 +774,14 @@ pub struct Avancement {
     lignes: Option<i64>,
 }
 
-/// `POST /api/collecte/source/{source}/avancement` `{"etape", "detail", "fait", "total", "lignes"}` : où en est la vérification
-/// d'une source.
-#[utoipa::path(
-    post, path = "/api/collecte/source/{source}/avancement", tag = "Collecteur", params(("source" = String, Path)),
-    request_body = Avancement, responses((status = 200, body = formes::Fait)),
-)]
-pub async fn avancer(State(etat): State<Arc<Etat>>, Path(source): Path<String>, Saisie(corps): Saisie<Avancement>) -> Result<Response, Erreur> {
+/// Où en est la vérification d'une source.
+pub async fn avancer(ctx: &Contexte, source: &str, corps: Avancement) -> Result<(), Erreur> {
+    let c = ctx.base(Droit::Collecter).await?;
     if !["telechargement", "lecture", "envoi", "comparaison", "mise_en_place"].contains(&corps.etape.as_str()) {
         return Err(Erreur::invalide("Étape : « telechargement », « lecture », « envoi », « comparaison » ou « mise_en_place »"));
     }
-    etat.pool
-        .get()
-        .await?
-        .execute(
-            AVANCER,
-            &[&source, &corps.etape, &corps.detail, &corps.fait, &corps.total, &corps.lignes],
-        )
-        .await?;
-    Ok(reponse::fait())
+    c.execute(AVANCER, &[&source, &corps.etape, &corps.detail, &corps.fait, &corps.total, &corps.lignes]).await?;
+    Ok(())
 }
 
 /// Mise en place d'un très gros référentiel : le travail en cours (sans effet si sa source n'est pas en vérification).
@@ -866,14 +792,9 @@ pub async fn noter_travail(c: &impl GenericClient, table: &str, travail: &str) -
     Ok(())
 }
 
-/// `GET /api/collecte/connue?referentiel=…&empreinte=…` : ce contenu est-il celui de la dernière version reçue (en
-/// attente, appliquée ou écartée) ? Il n'est alors pas renvoyé.
-#[utoipa::path(
-    get, path = "/api/collecte/connue", tag = "Collecteur", params(("referentiel" = String, Query), ("empreinte" = String, Query)),
-    responses((status = 200, body = formes::Connue)),
-)]
-pub async fn connue(State(etat): State<Arc<Etat>>, p: Params) -> Result<Response, Erreur> {
-    let c = etat.pool.get().await?;
+/// Ce contenu est-il celui de la dernière version reçue (en attente, appliquée ou écartée) ? Il n'est alors pas renvoyé.
+pub async fn connue(ctx: &Contexte, p: &Params) -> Result<Value, Erreur> {
+    let c = ctx.base(Droit::Collecter).await?;
     let oui: bool = c
         .query_one(
             "select coalesce((select empreinte = $2 from collecte_version where referentiel = $1 order by id desc limit 1), false)",
@@ -881,5 +802,5 @@ pub async fn connue(State(etat): State<Arc<Etat>>, p: Params) -> Result<Response
         )
         .await?
         .get(0);
-    Ok(reponse::json(json!({"connue": oui})))
+    Ok(json!({"connue": oui}))
 }

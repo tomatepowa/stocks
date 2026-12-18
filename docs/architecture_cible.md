@@ -20,7 +20,7 @@ Une règle vit à un seul endroit. L'écran peut l'anticiper (griser un bouton, 
 |---|---|---|
 | 0. Outils | Node, Vite, Vue, TypeScript, tests de navigateur, intégration à Docker et à GitHub | **fait** |
 | 1. Socle Rust | Erreurs, réponses et lecture des paramètres hors de `crud.rs` ; structures serde ; **OpenAPI** (utoipa à essayer) pour en tirer les types TypeScript et la documentation de l'API ; **contexte de requête** (qui agit, quels droits, quel périmètre) à la place du « poste local » | **fait** (`src/socle/`, `src/api.rs`, `src/formes.rs`) |
-| 2. Opérations | Routes et opérations séparées, un droit déclaré sur chacune ; `crud::lister` découpé ; `appliquer_mouvement` découpé en étapes | à faire |
+| 2. Opérations | Routes et opérations séparées, un droit déclaré sur chacune ; `crud::lister` découpé ; `appliquer_mouvement` découpé en étapes | **fait** (`src/routes/`, `src/socle/droit.rs`, `src/liste.rs`, migration 023) |
 | 3. Connexion et profils | Comptes, sessions, profils paramétrables ; connexion par **OIDC** (Keycloak ou annuaire du client, Pro Santé Connect possible) et LDAP, compte de secours local | à faire |
 | 4. Essai Vue | Un seul écran, la préparation d'un bon (`web/preparer.js`) ; on compare taille, confort et anomalies, puis on confirme ou on arrête | à faire |
 | 5. Conversion | Composants communs (listes de choix, grille, fiche), puis les pages une par une ; l'ancien code part avec chaque page convertie | à faire |
@@ -41,8 +41,9 @@ Nettoyage et nouvelle fonction ne vont pas dans le même envoi.
 - **`Saisie<T>`** et **`Corps<T>`** : corps d'une demande, lu dans une structure serde. `Saisie` pour ce qui vient d'un écran (textes rognés,
   champ vide compté pour absent, « 12 » et « 2,5 » compris par `entier` et `Nombre`), `Corps` pour un import, tel quel. Un corps illisible est refusé en
   français, en nommant le champ (cas API02).
-- **`Contexte`** : qui agit. Une route qui écrit au nom de quelqu'un le demande et ouvre sa transaction par `ctx.transaction(&mut c)`. L'auteur
-  est encore toujours le « poste local » ; les droits et leur périmètre s'y ajouteront à l'étape 2, la session à l'étape 3.
+- **`Contexte`** : qui agit, et avec quels droits. Toute opération le reçoit en premier ; une écriture au nom de quelqu'un ouvre sa transaction par
+  `ctx.transaction(&mut c)`. L'auteur est encore toujours le « poste local », qui a tous les droits ; la session et le périmètre s'y ajouteront à
+  l'étape 3.
 - **Une seule connexion à la base par demande** : en demander une deuxième en gardant la première bloque tout le serveur dès que les
   16 connexions sont prises en même temps (cas REC11, PAR04 et DPI06) ; la rendre (`drop(c)`) avant d'appeler une fonction qui en prend une.
 
@@ -61,13 +62,49 @@ oubliée. La description est servie par `/api/openapi.json`, et se lit et s'essa
 - **Types des écrans** : `front/openapi.json` est la copie de la description, suivie par git (`npm run openapi` la refait, un test Rust échoue si elle
   a vieilli) ; les types TypeScript en sont tirés à chaque vérification.
 
+## Routes, opérations et droits
+
+```rust
+// src/routes/tarifs.rs : lire la demande, appeler, répondre
+pub async fn appliquer(ctx: Contexte, Saisie(corps): Saisie<Tarifs>) -> Result<Response, Erreur> {
+    Ok(reponse::json(tarifs::appliquer(&ctx, corps).await?))
+}
+
+// src/tarifs.rs : le droit d'abord, puis le travail
+pub async fn appliquer(ctx: &Contexte, Tarifs { lignes }: Tarifs) -> Result<Value, Erreur> {
+    let mut c = ctx.base(Droit::TarifsGerer).await?;
+```
+
+- **Pas de droit, pas de base** : une connexion ne s'obtient que par `ctx.base(droit)`. Une opération qui oublie son droit ne peut rien lire.
+- **Droits** (`src/socle/droit.rs`) : une trentaine. Le refus est un 403, « Vous n'avez pas le droit de : changer les tarifs ».
+- **Droit selon la demande** : celui d'un bon ou d'un mouvement dépend de son type (`reception::droit_du_mouvement`), celui d'une commande, de l'action.
+- **API générique** : chaque fichier de `schema.rs` déclare `lecture` et `ecriture` ; le Rust ne compile pas sans. Une liste ne montre pas les
+  étiquettes des fiches liées qu'on n'a pas le droit de lire, et refuse de filtrer ou de trier dessus.
+- **Un droit n'en comprend pas un autre** : gérer les articles ne donne pas le droit de les lire. C'est au profil de réunir ce qu'il faut.
+- **Programmes** : la réception HL7 par MLLP, l'entretien des échanges et FHIR agissent sous leur propre identité, avec leur seul droit
+  (`Contexte::technique`). Le collecteur et `POST /api/hl7` exigent déjà un droit à eux, mais passent encore pour le poste local : leur identité
+  viendra avec les comptes.
+- **Tests** (`src/routes/mod.rs`) : sans aucun droit, chaque route et chaque fichier refuse ; pas d'axum dans une opération, pas de SQL dans une route.
+
+Reste pour l'étape 3 :
+
+- **Un droit ouvre une fiche entière**, pas une colonne : qui lit le stock en lit aussi la valeur, qui lit les mouvements en lit le séjour et le prix.
+- **Stupéfiants et passer outre** : pas encore de droits à part.
+- **Le périmètre** (quelle PUI, quels magasins) n'est vérifié nulle part.
+
+## Les étapes d'un mouvement (migration 023)
+
+`appliquer_mouvement` n'est plus qu'une suite d'appels : quantité, lieux, série, lot, propriétaire au départ, régime, UF, propriétaire à l'arrivée,
+cession, réception, stupéfiants, traçabilité, valeur, PUMP, stock. Chaque étape est une fonction qui reçoit le mouvement : `etape_…` le rend complété,
+`verifier_…` ne fait que refuser, `ecrire_…` écrit ce qui en découle. Leur ordre décide du premier message quand plusieurs règles refusent. Pour changer une
+règle, une nouvelle migration remplace la seule fonction concernée.
+
 ## Préparer les droits
 
 - **Un droit = une action et un périmètre** (« valider une commande », « PUI du Littoral »). Un profil regroupe des droits. Le code
   teste le droit, jamais le profil.
 - **Le serveur décide.** Il envoie ses droits à l'écran, qui masque ou grise ; le refus (403) vient toujours de lui.
-- **Ce qui n'est pas déclaré est refusé.** L'API générique `/api/e/…` ouvre presque tous les fichiers par le même chemin : chaque entité
-  de `schema.rs` déclarera ses droits de lecture et d'écriture. Un test passe toutes les routes et échoue si l'une n'en déclare pas.
+- **Ce qui n'est pas déclaré est refusé** (fait, voir plus haut).
 - **Trois notions distinctes** : le métier (ce qu'on me montre), le droit (ce que je peux faire), le module (ce qui est installé).
 - **Comptes techniques** : le collecteur, HL7 et FHIR ont leur propre identité.
 

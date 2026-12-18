@@ -7,6 +7,8 @@ use utoipa::openapi::schema::{AllOfBuilder, ArrayBuilder, ObjectBuilder, Type};
 use utoipa::openapi::Ref as UtoipaRef;
 use utoipa::ToSchema;
 
+use crate::socle::Droit;
+
 pub enum Genre {
     Texte,
     TexteLong,
@@ -107,11 +109,25 @@ pub struct Entite {
     pub libelle: &'static str,
     pub pluriel: &'static str,
     pub groupe: &'static str,
+    /// Droit de lire ces fiches, seules ou dans une liste, et leur étiquette dans les autres.
+    pub lecture: Droit,
+    pub ecriture: Ecriture,
     /// Expression SQL (alias `t`) qui nomme une ligne dans les listes et les menus.
     pub etiquette: &'static str,
     pub champs: &'static [Champ],
 }
 
+/// Qui écrit dans un fichier par l'API générique.
+pub enum Ecriture {
+    /// Personne : calculé par la base, ou reçu d'un autre logiciel.
+    Calcule,
+    /// Mouvements : le droit dépend du type (`reception::droit_du_mouvement`). On en saisit, on ne les modifie ni ne les supprime.
+    ParType,
+    /// Qui a ce droit crée, modifie et supprime.
+    Saisie(Droit),
+}
+
+use Ecriture::*;
 use Genre::*;
 
 const CODE_AUTO: &str = "Attribué par le compteur à la création (Paramètres › Compteurs de codes) ; ne se modifie jamais.";
@@ -149,6 +165,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Référentiel articles",
         pluriel: "Référentiels articles",
         groupe: "Structure",
+        lecture: Droit::Ouvrir,
+        ecriture: Saisie(Droit::StructureGerer),
         etiquette: "t.code || ' – ' || t.libelle",
         champs: &[
             c("code", "Code", Texte).l().aide(CODE_AUTO),
@@ -176,6 +194,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "PUI",
         pluriel: "PUI",
         groupe: "Structure",
+        lecture: Droit::Ouvrir,
+        ecriture: Saisie(Droit::PuiRegler),
         etiquette: "t.code || ' – ' || t.libelle",
         champs: &[
             c("code", "Code", Texte).l().aide(CODE_AUTO),
@@ -193,6 +213,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Entité juridique",
         pluriel: "Entités juridiques",
         groupe: "Structure",
+        lecture: Droit::Ouvrir,
+        ecriture: Saisie(Droit::StructureGerer),
         etiquette: "t.code || ' – ' || t.raison_sociale",
         champs: &[
             c("code", "Code", Texte).l().aide(CODE_AUTO),
@@ -209,6 +231,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Compte transcodé",
         pluriel: "Comptes transcodés",
         groupe: "Structure",
+        lecture: Droit::Ouvrir,
+        ecriture: Saisie(Droit::StructureGerer),
         etiquette: "(select e.code from entite_juridique e where e.id = t.entite_juridique_id) || ' : ' || t.compte_groupe || ' → ' || t.compte_local",
         champs: &[
             c("entite_juridique_id", "Entité juridique", Ref("entite_juridique")).req().l().p(1),
@@ -222,6 +246,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Établissement",
         pluriel: "Établissements",
         groupe: "Structure",
+        lecture: Droit::Ouvrir,
+        ecriture: Saisie(Droit::StructureGerer),
         etiquette: "t.code || ' – ' || coalesce(t.nom_usuel, t.raison_sociale)",
         champs: &[
             c("entite_juridique_id", "Entité juridique", Ref("entite_juridique")).req().l().s("Identité › Identification").p(1),
@@ -245,6 +271,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Utilisation par un établissement",
         pluriel: "Utilisation par les établissements",
         groupe: "Structure",
+        lecture: Droit::Ouvrir,
+        ecriture: Saisie(Droit::StructureGerer),
         etiquette: "(select e.code from etablissement e where e.id = t.etablissement_id) || ' / ' || t.nature \
                     || ' : ' || (select r.code || ' – ' || r.libelle from referentiel r where r.id = t.referentiel_id)",
         champs: &[
@@ -259,6 +287,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Pôle",
         pluriel: "Pôles",
         groupe: "Structure",
+        lecture: Droit::Ouvrir,
+        ecriture: Saisie(Droit::StructureGerer),
         etiquette: "t.code || ' – ' || t.libelle",
         champs: &[
             c("etablissement_id", "Établissement", Ref("etablissement")).req().l().p(1),
@@ -273,6 +303,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Service",
         pluriel: "Services",
         groupe: "Structure",
+        lecture: Droit::Ouvrir,
+        ecriture: Saisie(Droit::StructureGerer),
         etiquette: "t.code || ' – ' || t.libelle",
         champs: &[
             c("etablissement_id", "Établissement", Ref("etablissement")).req().l().p(2),
@@ -289,6 +321,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Unité fonctionnelle",
         pluriel: "Unités fonctionnelles",
         groupe: "Structure",
+        lecture: Droit::Ouvrir,
+        ecriture: Saisie(Droit::StructureGerer),
         etiquette: "t.code || ' – ' || t.libelle",
         champs: &[
             c("etablissement_id", "Établissement", Ref("etablissement")).req().l().s("Rattachement"),
@@ -310,6 +344,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Magasin",
         pluriel: "Magasins",
         groupe: "Structure",
+        lecture: Droit::Ouvrir,
+        ecriture: Saisie(Droit::StructureGerer),
         etiquette: "t.code || ' – ' || t.libelle",
         champs: &[
             c("etablissement_id", "Établissement", Ref("etablissement")).req().l().p(1),
@@ -332,6 +368,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Emplacement",
         pluriel: "Emplacements",
         groupe: "Structure",
+        lecture: Droit::Ouvrir,
+        ecriture: Saisie(Droit::StructureGerer),
         etiquette: "t.code || coalesce(' – ' || t.libelle, '') || ' · ' || (select m.code from magasin m where m.id = t.magasin_id)",
         champs: &[
             c("magasin_id", "Magasin", Ref("magasin")).req().l().p(1),
@@ -349,6 +387,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Code-barres",
         pluriel: "Codes-barres",
         groupe: "Articles",
+        lecture: Droit::ArticlesLire,
+        ecriture: Saisie(Droit::ArticlesGerer),
         etiquette: "t.valeur || ' · ' || (select a.code from article a where a.id = t.article_id)",
         champs: &[
             c("article_id", "Article", Ref("article")).l().p(2).aide("Déduit du produit."),
@@ -366,6 +406,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Conditionnement",
         pluriel: "Conditionnements",
         groupe: "Articles",
+        lecture: Droit::ArticlesLire,
+        ecriture: Saisie(Droit::ArticlesGerer),
         etiquette: "'N' || t.niveau || ' · ' || t.libelle || coalesce(' · ' || (select coalesce(r.laboratoire, r.designation) from reference r where r.id = t.reference_id), '')",
         champs: &[
             c("article_id", "Article", Ref("article")).l().p(2).aide("Déduit du produit."),
@@ -386,6 +428,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Partage de magasin",
         pluriel: "Magasins partagés",
         groupe: "Structure",
+        lecture: Droit::Ouvrir,
+        ecriture: Saisie(Droit::StructureGerer),
         etiquette: "(select m.code from magasin m where m.id = t.magasin_id) || ' partagé avec ' \
                     || (select e.code || ' – ' || coalesce(e.nom_usuel, e.raison_sociale) from etablissement e where e.id = t.etablissement_id)",
         champs: &[
@@ -400,6 +444,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Famille",
         pluriel: "Familles",
         groupe: "Articles",
+        lecture: Droit::ArticlesLire,
+        ecriture: Saisie(Droit::ArticlesGerer),
         etiquette: "t.code || ' – ' || t.libelle || coalesce(' · ' || (select coalesce(r.abrege, r.code) from referentiel r where r.id = t.referentiel_id), ' · commune')",
         champs: &[
             c("referentiel_id", "Référentiel", Ref("referentiel")).l().p(1).aide("Vide : famille commune à tous les référentiels du groupe."),
@@ -416,6 +462,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Article",
         pluriel: "Articles",
         groupe: "Articles",
+        lecture: Droit::ArticlesLire,
+        ecriture: Saisie(Droit::ArticlesGerer),
         etiquette: "t.code || ' – ' || t.designation || ' · ' || (select coalesce(r.abrege, r.code) from referentiel r where r.id = t.referentiel_id)",
         champs: &[
             c("referentiel_id", "Référentiel", Ref("referentiel")).req().l().s("Identité").p(2),
@@ -473,6 +521,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Produit",
         pluriel: "Produits",
         groupe: "Articles",
+        lecture: Droit::ArticlesLire,
+        ecriture: Saisie(Droit::ArticlesGerer),
         etiquette: "t.code || ' – ' || coalesce(t.designation, (select a.designation from article a where a.id = t.article_id)) || coalesce(' · ' || t.laboratoire, '')",
         champs: &[
             c("article_id", "Article", Ref("article")).req().l().s("Produit").p(1).aide("Article dont ce produit partage le stock, les seuils et le PUMP. Un produit n'appartient qu'à un article."),
@@ -499,6 +549,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Article-site",
         pluriel: "Articles-sites",
         groupe: "Articles",
+        lecture: Droit::ArticlesLire,
+        ecriture: Saisie(Droit::LivretGerer),
         etiquette: "(select a.code || ' – ' || coalesce(t.designation_locale, a.designation) from article a where a.id = t.article_id)                     || ' @ ' || (select e.code from etablissement e where e.id = t.etablissement_id)",
         champs: &[
             c("article_id", "Article", Ref("article")).req().l().s("Rattachement").p(1),
@@ -518,6 +570,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Médicament à risque du service",
         pluriel: "Médicaments à risque des services",
         groupe: "Articles",
+        lecture: Droit::ArticlesLire,
+        ecriture: Saisie(Droit::LivretGerer),
         etiquette: "(select a.code from article a where a.id = t.article_id) \
                     || ' @ ' || (select s.code from service s where s.id = t.service_id)",
         champs: &[
@@ -533,6 +587,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Code article d'une source",
         pluriel: "Codes des sources externes",
         groupe: "Articles",
+        lecture: Droit::ArticlesLire,
+        ecriture: Saisie(Droit::ArticlesGerer),
         etiquette: "(select a.code from article a where a.id = t.article_id) \
                     || ' / ' || (select s.libelle from source_externe s where s.id = t.source_id) || ' ' || t.code_externe",
         champs: &[
@@ -547,6 +603,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Fournisseur",
         pluriel: "Fournisseurs",
         groupe: "Achats",
+        lecture: Droit::Ouvrir,
+        ecriture: Saisie(Droit::FournisseursGerer),
         etiquette: "t.code || ' – ' || t.raison_sociale",
         champs: &[
             c("code", "Code", Texte).l().aide(CODE_AUTO).s("Identification"),
@@ -571,6 +629,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Prix fournisseur",
         pluriel: "Prix fournisseurs",
         groupe: "Achats",
+        lecture: Droit::PrixLire,
+        ecriture: Saisie(Droit::TarifsGerer),
         etiquette: "(select a.code from article a where a.id = t.article_id) \
                     || ' / ' || (select f.code from fournisseur f where f.id = t.fournisseur_id)",
         champs: &[
@@ -602,6 +662,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Commande",
         pluriel: "Commandes",
         groupe: "Achats",
+        lecture: Droit::CommandesLire,
+        ecriture: Saisie(Droit::CommandesPreparer),
         etiquette: "t.code || ' – ' || (select f.raison_sociale from fournisseur f where f.id = t.fournisseur_id)",
         champs: &[
             c("code", "Code", Texte).l().aide(CODE_AUTO).s("Commande"),
@@ -624,6 +686,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Ligne de commande",
         pluriel: "Lignes de commande",
         groupe: "Achats",
+        lecture: Droit::CommandesLire,
+        ecriture: Saisie(Droit::CommandesPreparer),
         etiquette: "(select c.code from commande c where c.id = t.commande_id) \
                     || ' – ' || (select a.code || ' ' || a.designation from article a where a.id = t.article_id)",
         champs: &[
@@ -655,6 +719,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Réception",
         pluriel: "Réceptions",
         groupe: "Achats",
+        lecture: Droit::StockLire,
+        ecriture: Calcule,
         etiquette: "t.code || ' – ' || (select f.raison_sociale from fournisseur f where f.id = t.fournisseur_id)",
         champs: &[
             c("code", "Numéro", Texte).l().aide(CODE_AUTO).s("Réception"),
@@ -677,6 +743,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Convention de dépôt",
         pluriel: "Conventions de dépôt",
         groupe: "Dépôt et prêt",
+        lecture: Droit::StockLire,
+        ecriture: Saisie(Droit::ConventionsGerer),
         etiquette: "t.code || ' – ' || (select f.raison_sociale from fournisseur f where f.id = t.fournisseur_id)",
         champs: &[
             c("code", "Code", Texte).l().aide(CODE_AUTO),
@@ -698,6 +766,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Produit en dépôt",
         pluriel: "Produits de la convention",
         groupe: "Dépôt et prêt",
+        lecture: Droit::StockLire,
+        ecriture: Saisie(Droit::ConventionsGerer),
         etiquette: "(select c.code from convention_depot c where c.id = t.convention_id) || ' / ' || (select r.code from reference r where r.id = t.reference_id)",
         champs: &[
             c("convention_id", "Convention", Ref("convention_depot")).req().l().p(1),
@@ -714,6 +784,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Produit acheté et en dépôt",
         pluriel: "Achat, dépôt et convenu",
         groupe: "Dépôt et prêt",
+        lecture: Droit::StockLire,
+        ecriture: Calcule,
         etiquette: "(select r.code from reference r where r.id = t.reference_id) || ' @ ' || (select m.code from magasin m where m.id = t.magasin_id)",
         champs: &[
             c("magasin_id", "Magasin", Ref("magasin")).l().p(1),
@@ -738,6 +810,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Source externe",
         pluriel: "Sources externes",
         groupe: "Achats",
+        lecture: Droit::Ouvrir,
+        ecriture: Saisie(Droit::ReglagesGerer),
         etiquette: "t.code || ' – ' || t.libelle",
         champs: &[
             c("code", "Code", Texte).l().aide(CODE_AUTO),
@@ -753,6 +827,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Dotation de service",
         pluriel: "Dotations des services",
         groupe: "Stock",
+        lecture: Droit::ArticlesLire,
+        ecriture: Saisie(Droit::LivretGerer),
         etiquette: "(select u.code from uf u where u.id = t.uf_id) \
                     || ' / ' || (select a.code || ' – ' || a.designation from article a where a.id = t.article_id)",
         champs: &[
@@ -770,6 +846,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Séjour",
         pluriel: "Séjours",
         groupe: "Stock",
+        lecture: Droit::PatientsLire,
+        ecriture: Calcule,
         etiquette: "t.numero || ' – ' || (select nom_patient(p) from patient p where p.id = t.patient_id)",
         champs: &[
             c("etablissement_id", "Établissement", Ref("etablissement")).l().p(1),
@@ -794,6 +872,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Mouvement de séjour",
         pluriel: "Mouvements du séjour",
         groupe: "Stock",
+        lecture: Droit::PatientsLire,
+        ecriture: Calcule,
         etiquette: "to_char(t.le, 'DD/MM/YYYY HH24:MI') || ' – ' || t.evenement",
         champs: &[
             c("sejour_id", "Séjour", Ref("sejour")).l().p(1),
@@ -816,6 +896,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Patient",
         pluriel: "Patients",
         groupe: "Stock",
+        lecture: Droit::PatientsLire,
+        ecriture: Calcule,
         etiquette: "nom_patient(t) || coalesce(' – ' || to_char(t.naissance, 'DD/MM/YYYY'), '') || ' – IPP ' || t.ipp",
         champs: &[
             c("ipp", "IPP", Texte).l(),
@@ -836,6 +918,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Connexion",
         pluriel: "Connexions",
         groupe: "Paramètres",
+        lecture: Droit::EchangesGerer,
+        ecriture: Saisie(Droit::EchangesGerer),
         etiquette: "t.code || ' – ' || t.libelle",
         champs: &[
             c("etablissement_id", "Établissement", Ref("etablissement")).req().l().p(1).aide("Celui des séjours dont l'UF n'est pas encore connue. Un même émetteur peut servir plusieurs établissements : chaque séjour suit son UF."),
@@ -862,6 +946,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "UF du dossier patient",
         pluriel: "Correspondance des UF",
         groupe: "Paramètres",
+        lecture: Droit::EchangesGerer,
+        ecriture: Saisie(Droit::EchangesGerer),
         etiquette: "(select c.code from connexion c where c.id = t.connexion_id) || ' / ' || t.code_externe || coalesce(' – ' || t.libelle_externe, '')",
         champs: &[
             c("connexion_id", "Connexion", Ref("connexion")).req().l().p(1),
@@ -876,6 +962,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Seuil de stock",
         pluriel: "Seuils de stock",
         groupe: "Stock",
+        lecture: Droit::ArticlesLire,
+        ecriture: Saisie(Droit::LivretGerer),
         etiquette: "(select m.code from magasin m where m.id = t.magasin_id) \
                     || ' / ' || (select a.code || ' – ' || a.designation from article a where a.id = t.article_id)",
         champs: &[
@@ -898,6 +986,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Ligne de stock",
         pluriel: "Stock détaillé par lot",
         groupe: "Stock",
+        lecture: Droit::StockLire,
+        ecriture: Calcule,
         etiquette: "(select a.code || ' – ' || a.designation from article a where a.id = t.article_id) \
                     || coalesce(' · lot ' || t.lot, '') || ' @ ' || (select m.code from magasin m where m.id = t.magasin_id)",
         champs: &[
@@ -926,6 +1016,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Lot",
         pluriel: "Lots",
         groupe: "Stock",
+        lecture: Droit::StockLire,
+        ecriture: Calcule,
         etiquette: "t.lot || coalesce(' · péremption ' || to_char(t.peremption, 'DD/MM/YYYY'), '') \
                     || ' · ' || (select a.code from article a where a.id = t.article_id)",
         champs: &[
@@ -943,6 +1035,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Bon",
         pluriel: "Bons",
         groupe: "Stock",
+        lecture: Droit::StockLire,
+        ecriture: Calcule,
         etiquette: "t.code || ' – ' || coalesce((select u.libelle from uf u where u.id = t.uf_id), \
                     (select f.raison_sociale from fournisseur f where f.id = t.fournisseur_id), \
                     (select m.libelle from magasin m where m.id = coalesce(t.magasin_destination_id, t.magasin_id)))",
@@ -965,6 +1059,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Ligne de stock",
         pluriel: "Historique du stock",
         groupe: "Stock",
+        lecture: Droit::StockLire,
+        ecriture: ParType,
         // Le numéro montré est celui du document (réception ou bon) ; celui de la ligne reste interne.
         etiquette: "coalesce((select r.code from reception r where r.id = t.reception_id), (select b.code from bon b where b.id = t.bon_id)) \
                     || ' – ' || to_char(t.le, 'DD/MM/YYYY HH24:MI') || ' · ' \
@@ -1026,6 +1122,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Valorisation",
         pluriel: "Valorisation (PUMP)",
         groupe: "Stock",
+        lecture: Droit::ValeurLire,
+        ecriture: Calcule,
         etiquette: "(select a.code || ' – ' || a.designation from article a where a.id = t.article_id) \
                     || ' @ ' || (select e.code from etablissement e where e.id = t.etablissement_id)",
         champs: &[
@@ -1041,6 +1139,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Type de produit",
         pluriel: "Types de produits",
         groupe: "Paramètres",
+        lecture: Droit::Ouvrir,
+        ecriture: Saisie(Droit::ReglagesGerer),
         etiquette: "t.libelle",
         champs: &[
             c("code", "Code", Texte).l().aide("Clé technique du type (variante des compteurs d'articles) ; attribuée à la création, ne change jamais."),
@@ -1073,6 +1173,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Statut d'article",
         pluriel: "Statuts des articles",
         groupe: "Paramètres",
+        lecture: Droit::Ouvrir,
+        ecriture: Saisie(Droit::ReglagesGerer),
         etiquette: "t.libelle",
         champs: &[
             c("code", "Code", Texte).l().aide("Clé technique ; attribuée à la création, ne change jamais."),
@@ -1092,6 +1194,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Rôle de magasin",
         pluriel: "Rôles des magasins",
         groupe: "Paramètres",
+        lecture: Droit::Ouvrir,
+        ecriture: Saisie(Droit::ReglagesGerer),
         etiquette: "t.libelle",
         champs: &[
             c("code", "Code", Texte).l().aide("Clé technique du rôle ; attribuée à la création, ne change jamais."),
@@ -1107,6 +1211,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Métier",
         pluriel: "Métiers",
         groupe: "Paramètres",
+        lecture: Droit::Ouvrir,
+        ecriture: Saisie(Droit::ReglagesGerer),
         etiquette: "t.libelle",
         champs: &[
             c("code", "Code", Texte).l().aide("Clé technique ; attribuée à la création, ne change jamais."),
@@ -1123,6 +1229,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Type de produit du métier",
         pluriel: "Types de produits des métiers",
         groupe: "Paramètres",
+        lecture: Droit::Ouvrir,
+        ecriture: Saisie(Droit::ReglagesGerer),
         etiquette: "(select m.libelle from metier m where m.id = t.metier_id) || ' : ' || coalesce((select n.libelle from nature n where n.code = t.nature), t.nature)",
         champs: &[
             c("metier_id", "Métier", Ref("metier")).req().l().p(1),
@@ -1135,6 +1243,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Lieu de travail du métier",
         pluriel: "Lieux de travail des métiers",
         groupe: "Paramètres",
+        lecture: Droit::Ouvrir,
+        ecriture: Saisie(Droit::ReglagesGerer),
         etiquette: "(select m.libelle from metier m where m.id = t.metier_id) || ' : ' || coalesce((select r.libelle from role_magasin r where r.code = t.role), t.role)",
         champs: &[
             c("metier_id", "Métier", Ref("metier")).req().l().p(1),
@@ -1147,6 +1257,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Type d'emplacement",
         pluriel: "Types d'emplacement",
         groupe: "Paramètres",
+        lecture: Droit::Ouvrir,
+        ecriture: Saisie(Droit::ReglagesGerer),
         etiquette: "t.libelle",
         champs: &[
             c("code", "Code", Texte).l().aide("Clé technique ; attribuée à la création, ne change jamais."),
@@ -1164,6 +1276,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Forme de conditionnement",
         pluriel: "Formes de conditionnement",
         groupe: "Paramètres",
+        lecture: Droit::Ouvrir,
+        ecriture: Saisie(Droit::ReglagesGerer),
         etiquette: "t.libelle",
         champs: &[
             c("libelle", "Libellé", Texte).req().l().aide("Au singulier, avec une majuscule : Boîte, Carton, Sachet…"),
@@ -1179,6 +1293,8 @@ pub static ENTITES: &[Entite] = &[
         libelle: "Compteur de codes",
         pluriel: "Compteurs de codes",
         groupe: "Paramètres",
+        lecture: Droit::Ouvrir,
+        ecriture: Saisie(Droit::ReglagesGerer),
         etiquette: "t.entite || coalesce(nullif(' / ' || t.variante, ' / '), '') \
                     || coalesce(' / ' || (select e.code from etablissement e where e.id = t.etablissement_id), '') \
                     || ' : ' || t.prefixe || lpad(t.prochain::text, t.longueur, '0')",
@@ -1205,19 +1321,19 @@ pub enum Mode {
     Ajout,
 }
 
-pub fn mode(nom: &str) -> Mode {
-    match nom {
-        "stock" | "suivi_depot" | "valorisation" | "lot" | "reception" | "bon" | "patient" | "sejour" | "sejour_mouvement" => Mode::Lecture,
-        "mouvement" => Mode::Ajout,
-        _ => Mode::Normal,
-    }
-}
-
 pub fn trouver(nom: &str) -> Option<&'static Entite> {
     ENTITES.iter().find(|e| e.nom == nom)
 }
 
 impl Entite {
+    pub fn mode(&self) -> Mode {
+        match self.ecriture {
+            Calcule => Mode::Lecture,
+            ParType => Mode::Ajout,
+            Saisie(_) => Mode::Normal,
+        }
+    }
+
     /// Expression SQL (alias `t`) qui désigne une fiche dans l'adresse de sa page : son code, sinon les codes de ce
     /// qu'elle relie, l'article d'abord (MED000005-CHE-MAG01). Vide : seul l'identifiant la désigne.
     pub fn adresse(&self) -> String {
@@ -1391,7 +1507,7 @@ pub fn description() -> Vec<EntiteDecrite> {
     ENTITES
         .iter()
         .map(|e| EntiteDecrite {
-            nom: e.nom, libelle: e.libelle, pluriel: e.pluriel, groupe: e.groupe, mode: mode(e.nom),
+            nom: e.nom, libelle: e.libelle, pluriel: e.pluriel, groupe: e.groupe, mode: e.mode(),
             champs: e.champs.iter().map(champ).collect(),
         })
         .collect()

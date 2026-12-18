@@ -5,34 +5,25 @@
 //! (codes attribués, unité de la présentation, boîte de la BDPM, produits équivalents, doublons de codes) restent
 //! celles des triggers : l'assistant ne fait qu'écrire ce que l'on aurait saisi fiche par fiche.
 
-use std::sync::Arc;
-
-use axum::extract::State;
-use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use utoipa::ToSchema;
 
 use crate::crud::nettoyer;
-use crate::socle::{reponse, Contexte, entier, Erreur, Params, Saisie};
-use crate::{schema, Etat};
+use crate::socle::{entier, Contexte, Droit, Erreur, Params};
+use crate::schema;
 
 /// Mots cherchés, normalisés une seule fois (comme la recherche des référentiels).
 const MOTS: &str = r"mots as (select coalesce(array_agg(m), '{}') as a from regexp_split_to_table(sans_accent($1), '[\s,;]+') m where m <> '')";
 
 // ------------------------------------------------------------------ Médicaments
 
-/// `GET /api/assistant/medicaments?q=…[&referentiel_id=…]` : spécialités de la BDPM (une ligne par CIS) dont le nom,
-/// le titulaire, la DCI de l'UCD ou un code (CIP 7 ou 13, UCD 7 ou 13) correspond ; avec leurs présentations
-/// commercialisées et les articles du référentiel qui en portent déjà une.
-#[utoipa::path(
-    get, path = "/api/assistant/medicaments", tag = "Assistants",
-    params(("q" = String, Query), ("referentiel_id" = Option<i64>, Query)), responses((status = 200, body = Vec<Value>)),
-)]
-pub async fn medicaments(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
+/// Spécialités de la BDPM (une ligne par CIS) dont le nom, le titulaire, la DCI de l'UCD ou un code (CIP 7 ou 13, UCD 7 ou 13) correspond.
+pub async fn medicaments(ctx: &Contexte, params: &Params) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::ReferentielsLire).await?;
     let q = params.texte("q").unwrap_or_default();
     if q.chars().count() < 2 {
-        return Ok(reponse::json("[]"));
+        return Ok("[]".into());
     }
     let referentiel = params.entier("referentiel_id");
     let sql = format!(
@@ -68,9 +59,8 @@ pub async fn medicaments(State(etat): State<Arc<Etat>>, params: Params) -> Resul
                        and ($2::bigint is null or a.referentiel_id = $2)) as articles
               from g order by g.commercialisees > 0 desc, g.specialite limit 40) x"
     );
-    let c = etat.pool.get().await?;
     let t: String = c.query_one(&sql, &[&q, &referentiel]).await?.get(0);
-    Ok(reponse::json(t))
+    Ok(t)
 }
 
 /// Majuscule à l'initiale seulement : « PARACÉTAMOL » → « Paracétamol ».
@@ -187,17 +177,10 @@ fn proposer_medicament(cip: &Value, compo: &[Value], ucd: &Value, bdpm: &Value) 
     (a, s)
 }
 
-/// `GET /api/assistant/medicament?cis=…|cip13=…[&referentiel_id=…]` : une spécialité de la BDPM, ses présentations (et
-/// l'article qui porte déjà chacune), sa composition, l'UCD, et la proposition d'article ; les articles du référentiel
-/// qui ont déjà un produit de la même spécialité, du même groupe générique ou de même composition (`apparentes`).
-#[utoipa::path(
-    get, path = "/api/assistant/medicament", tag = "Assistants",
-    params(("cis" = Option<String>, Query), ("cip13" = Option<String>, Query), ("referentiel_id" = Option<i64>, Query)),
-    responses((status = 200, body = Value)),
-)]
-pub async fn medicament(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
+/// Une spécialité de la BDPM, ses présentations (et l'article qui porte déjà chacune), sa composition, l'UCD, et la proposition d'article.
+pub async fn medicament(ctx: &Contexte, params: &Params) -> Result<Value, Erreur> {
+    let c = ctx.base(Droit::ReferentielsLire).await?;
     let referentiel = params.entier("referentiel_id");
-    let c = etat.pool.get().await?;
     let mut cis = params.texte("cis");
     let cip13 = params.texte("cip13");
     if cis.is_none() {
@@ -291,26 +274,15 @@ pub async fn medicament(State(etat): State<Arc<Etat>>, params: Params) -> Result
     for liste in ["en_sus", "en_sus_smr"] {
         v[liste] = json!(presentations.iter().any(|p| p["ucd"][liste] == json!(true)));
     }
-    Ok(reponse::json(v))
+    Ok(v)
 }
 
 // ------------------------------------------------------------------ Dispositifs
 
-/// Ligne de marque de la LPP : le fabricant suit la dernière virgule, collé (« CERAMIQUE,STRYKER »), ou le début du
-/// libellé est celui d'un code générique.
-///
-/// `GET /api/assistant/dispositif?di=…[&referentiel_id=…]` : un dispositif d'EUDAMED (par l'IUD-ID de n'importe quel
-/// niveau), sa gamme (même IUD-ID de base : les tailles d'un implant…), l'article qui porte déjà chacun, et les codes
-/// LPP dont le fabricant est le sien. `?lpp=…` : un code de la LPP, son fabricant (fin du libellé d'une ligne de
-/// marque) et les articles qui le portent déjà.
-#[utoipa::path(
-    get, path = "/api/assistant/dispositif", tag = "Assistants",
-    params(("di" = Option<String>, Query), ("lpp" = Option<String>, Query), ("referentiel_id" = Option<i64>, Query)),
-    responses((status = 200, body = Value)),
-)]
-pub async fn dispositif(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
+/// Ligne de marque de la LPP.
+pub async fn dispositif(ctx: &Contexte, params: &Params) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::ReferentielsLire).await?;
     let referentiel = params.entier("referentiel_id");
-    let c = etat.pool.get().await?;
     if let Some(lpp) = params.texte("lpp") {
         let t: Option<String> = c
             .query_opt(
@@ -328,9 +300,7 @@ pub async fn dispositif(State(etat): State<Arc<Etat>>, params: Params) -> Result
             )
             .await?
             .map(|r| r.get(0));
-        return t
-            .map(reponse::json)
-            .ok_or_else(|| Erreur::introuvable("Code absent de la LPP importée"));
+        return t.ok_or_else(|| Erreur::introuvable("Code absent de la LPP importée"));
     }
     let Some(di) = params.texte("di") else {
         return Err(Erreur::invalide("di ou lpp attendu"));
@@ -375,8 +345,7 @@ pub async fn dispositif(State(etat): State<Arc<Etat>>, params: Params) -> Result
         )
         .await?
         .map(|r| r.get(0));
-    t.map(reponse::json)
-        .ok_or_else(|| Erreur::introuvable("Dispositif absent d'EUDAMED importé"))
+    t.ok_or_else(|| Erreur::introuvable("Dispositif absent d'EUDAMED importé"))
 }
 
 // ------------------------------------------------------------------ Création
@@ -442,16 +411,13 @@ pub struct CodeBarre {
     valeur: String,
 }
 
-/// `POST /api/assistant/creer` `{"articles": [{"article": {…}, "produits": [{"reference": {…}, "codes_barres":
-/// [{"type", "valeur"}]}], "etablissement_id"?}], "_confirme"?}` : crée les articles, leurs produits et leurs
-/// codes-barres, et, avec `etablissement_id`, les référence dans cet établissement (s'il utilise ce référentiel pour
-/// cette nature). Tout passe ou rien. Une question de la base (« À confirmer : … ») revient telle quelle.
-#[utoipa::path(post, path = "/api/assistant/creer", tag = "Assistants", request_body = Creation, responses((status = 201, body = Value)))]
-pub async fn creer(State(etat): State<Arc<Etat>>, ctx: Contexte, Saisie(Creation { articles, _confirme }): Saisie<Creation>) -> Result<Response, Erreur> {
+/// Crée les articles, leurs produits et leurs codes-barres, et, avec `etablissement_id`, les référence dans cet établissement (s'il
+/// utilise ce référentiel pour cette nature).
+pub async fn creer(ctx: &Contexte, Creation { articles, _confirme }: Creation) -> Result<Value, Erreur> {
+    let mut c = ctx.base(Droit::ArticlesGerer).await?;
     if articles.is_empty() {
         return Err(Erreur::invalide("Aucun article à créer"));
     }
-    let mut c = etat.pool.get().await?;
     let tx = ctx.transaction(&mut c).await?;
     if _confirme {
         tx.execute("select set_config('stocks.confirme', 'oui', true)", &[]).await?;
@@ -534,7 +500,7 @@ pub async fn creer(State(etat): State<Arc<Etat>>, ctx: Contexte, Saisie(Creation
         crees.push(serde_json::from_str::<Value>(&ligne).unwrap_or_default());
     }
     tx.commit().await?;
-    Ok(reponse::cree(json!({ "articles": crees })))
+    Ok(json!({ "articles": crees }))
 }
 
 #[cfg(test)]

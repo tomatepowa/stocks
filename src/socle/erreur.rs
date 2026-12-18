@@ -6,6 +6,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use tokio_postgres::error::SqlState;
 
+use super::Droit;
 use crate::schema;
 
 /// Pourquoi une demande est refusée. Seule la réponse (`statut`) en fait un code HTTP.
@@ -18,6 +19,10 @@ pub enum Motif {
     Conflit,
     /// Fichier en lecture seule.
     NonPermis,
+    /// On ne sait pas qui demande.
+    NonIdentifie,
+    /// On le sait, mais il n'a pas le droit.
+    DroitManquant,
     /// Une source extérieure a échoué.
     SourceExterne,
     /// Base injoignable ou débordée.
@@ -32,6 +37,8 @@ impl Motif {
             Motif::Introuvable => StatusCode::NOT_FOUND,
             Motif::Conflit => StatusCode::CONFLICT,
             Motif::NonPermis => StatusCode::METHOD_NOT_ALLOWED,
+            Motif::NonIdentifie => StatusCode::UNAUTHORIZED,
+            Motif::DroitManquant => StatusCode::FORBIDDEN,
             Motif::SourceExterne => StatusCode::BAD_GATEWAY,
             Motif::Indisponible => StatusCode::SERVICE_UNAVAILABLE,
             Motif::Interne => StatusCode::INTERNAL_SERVER_ERROR,
@@ -67,6 +74,10 @@ impl Erreur {
 
     pub fn non_permis(message: impl Into<String>) -> Self {
         Erreur { motif: Motif::NonPermis, message: message.into() }
+    }
+
+    pub fn droit_manquant(droit: Droit) -> Self {
+        Erreur { motif: Motif::DroitManquant, message: format!("Vous n'avez pas le droit de : {}", droit.libelle()) }
     }
 
     pub fn source_externe(message: impl Into<String>) -> Self {

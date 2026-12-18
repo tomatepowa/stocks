@@ -2,18 +2,12 @@
 //! dans un magasin par défaut ou, ligne par ligne, dans un autre (frigo, économat…). Toutes les lignes passent ensemble ou aucune (une seule transaction) :
 //! un colis n'est jamais à moitié saisi.
 
-use std::sync::Arc;
-
-use axum::extract::State;
-use axum::response::Response;
 use deadpool_postgres::Transaction;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use utoipa::ToSchema;
 
-use crate::formes;
-use crate::socle::{champs, entier, hors_base, reponse, Contexte, Erreur, Nombre, Params, Saisie};
-use crate::Etat;
+use crate::socle::{champs, entier, hors_base, Contexte, Droit, Erreur, Nombre, Params};
 
 /// Un colis : son en-tête vaut pour toutes ses lignes, sauf ce qu'une ligne précise.
 #[derive(Default, Deserialize, Serialize, ToSchema)]
@@ -103,24 +97,13 @@ async fn inserer(tx: &Transaction<'_>, m: Map<String, Value>, n: usize) -> Resul
     }
 }
 
-/// `POST /api/reception` : reçoit un colis, en une fois. `{ magasin_destination_id, fournisseur_id, document, …, lignes: [{ article_id,
-/// quantite | conditionnement_id + nombre, lot, peremption, prix_unitaire | prix_achat, … }] }`.
-/// `regime` : `propre` (achat), `depot` ou `pret` ; absent, celui que donne la convention de dépôt du fournisseur. Prêt :
-/// `intervention_le` (date prévue, obligatoire) et `commentaire` (chirurgien, intervention ; jamais d'identité de patient).
-/// `commande_ligne_id` : ligne de commande que cette ligne du colis sert.
-/// `solder` : lignes de commande dont le reste n'arrivera pas ; elles ne sont plus attendues.
-/// Rend les mouvements créés, dans l'ordre des lignes. En cas d'erreur, rien n'est enregistré et le
-/// message dit quelle ligne est en cause.
-#[utoipa::path(
-    post, path = "/api/reception", tag = "Mouvements", request_body = Reception,
-    responses((status = 201, body = Vec<formes::MouvementCree>)),
-)]
-pub async fn recevoir(State(etat): State<Arc<Etat>>, ctx: Contexte, Saisie(corps): Saisie<Reception>) -> Result<Response, Erreur> {
+/// Reçoit un colis, en une fois.
+pub async fn recevoir(ctx: &Contexte, corps: Reception) -> Result<String, Erreur> {
+    let mut c = ctx.base(Droit::Receptionner).await?;
     if corps.lignes.is_empty() {
         return Err(Erreur::invalide("Le colis ne contient aucune ligne"));
     }
 
-    let mut c = etat.pool.get().await?;
     let tx = ctx.transaction(&mut c).await?;
     // Le colis a son numéro ; ses lignes s'y rattachent.
     let fournisseur = corps.fournisseur_id.ok_or_else(|| Erreur::invalide("Choisissez le fournisseur"))?;
@@ -169,7 +152,7 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, ctx: Contexte, Saisie(corps
         tx.execute("update commande_ligne l set soldee = true where id = any($1) and commande_reste(l) > 0", &[&corps.solder]).await?;
     }
     tx.commit().await?;
-    Ok(reponse::cree(format!("[{}]", crees.join(","))))
+    Ok(format!("[{}]", crees.join(",")))
 }
 
 /// Régime d'un colis dont rien ne dit s'il est acheté ou en dépôt : celui de la convention du fournisseur dans ce magasin.
@@ -200,21 +183,13 @@ async fn regime_propose(tx: &Transaction<'_>, magasin: i64, fournisseur: i64, li
     }
 }
 
-/// `GET /api/conventions?magasin_id=…&fournisseur_id=…` : produits que ce fournisseur laisse en dépôt dans ce magasin (sa
-/// convention, ou celle du magasin qui l'approvisionne), avec la quantité convenue et ce qui est en dépôt. La réception s'en
-/// sert pour proposer le régime du colis.
-#[utoipa::path(
-    get, path = "/api/conventions", tag = "Mouvements", params(("magasin_id" = i64, Query), ("fournisseur_id" = i64, Query)),
-    responses((status = 200, body = Vec<formes::ProduitConvenu>)),
-)]
-pub async fn conventions(
-    State(etat): State<Arc<Etat>>,
-    params: Params,
-) -> Result<Response, Erreur> {
+/// Produits que ce fournisseur laisse en dépôt dans ce magasin (sa convention, ou celle du magasin qui l'approvisionne), avec la
+/// quantité convenue et ce qui est en dépôt.
+pub async fn conventions(ctx: &Contexte, params: &Params) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::StockLire).await?;
     let (Some(magasin), Some(fournisseur)) = (params.entier("magasin_id"), params.entier("fournisseur_id")) else {
         return Err(Erreur::invalide("Magasin et fournisseur attendus"));
     };
-    let c = etat.pool.get().await?;
     let json: String = c
         .query_one(
             "select coalesce(json_agg(json_build_object('article_id', l.article_id, 'reference_id', l.reference_id, 'convention_id', k.id,
@@ -229,7 +204,7 @@ pub async fn conventions(
         )
         .await?
         .get(0);
-    Ok(reponse::json(json))
+    Ok(json)
 }
 
 /// Pose de DMI prêtés.
@@ -273,19 +248,13 @@ pub struct LignePosee {
     indication: Option<String>,
 }
 
-/// `POST /api/pose_pret` `{ fournisseur_id, magasin_id, uf_id, sejour, prescripteur, le: "AAAA-MM-JJ", document, lignes: [{
-/// stock_id } | { article_id, lot, numero_serie, peremption… }] }` : pose de DMI prêtés par un fournisseur, le jour même ou après
-/// (`le` : date de la pose, jamais à venir). `stock_id` : pièce d'un prêt reçu à l'avance ; tout est repris de sa réception. Sinon,
-/// une pièce scannée qui attendait en prêt est reconnue à son lot et à son n° de série ; à défaut elle entre en prêt et sort
-/// aussitôt (réception créée avec la pose). Achat au tarif du fournisseur (ou au `prix_unitaire` indiqué). Tout ou rien ; rend
-/// la réception créée (s'il y en a une), le bon et les sorties.
-#[utoipa::path(post, path = "/api/pose_pret", tag = "Mouvements", request_body = Pose, responses((status = 201, body = formes::PoseFaite)))]
-pub async fn poser_pret(State(etat): State<Arc<Etat>>, ctx: Contexte, Saisie(corps): Saisie<Pose>) -> Result<Response, Erreur> {
+/// Pose de DMI prêtés par un fournisseur, le jour même ou après (`le` : date de la pose, jamais à venir).
+pub async fn poser_pret(ctx: &Contexte, corps: Pose) -> Result<Value, Erreur> {
+    let mut c = ctx.base(Droit::PoserPret).await?;
     let uf = corps.uf_id.ok_or_else(|| Erreur::invalide("Choisissez l'UF où le DMI a été posé"))?;
     if corps.lignes.is_empty() {
         return Err(Erreur::invalide("Indiquez le DMI posé"));
     }
-    let mut c = etat.pool.get().await?;
     let tx = ctx.transaction(&mut c).await?;
     // Date de la pose : aujourd'hui (à l'heure de la saisie) ou un jour passé (à midi), jamais à venir.
     let le: String = tx
@@ -397,7 +366,7 @@ pub async fn poser_pret(State(etat): State<Arc<Etat>>, ctx: Contexte, Saisie(cor
     let (code_rec, code_bon): (Option<String>, String) = (r.get(0), r.get(1));
     tx.commit().await?;
     let rendu = serde_json::json!({ "reception": code_rec, "bon": code_bon, "bon_id": sorties[0]["bon_id"], "sorties": sorties });
-    Ok(reponse::cree(rendu))
+    Ok(rendu)
 }
 
 /// Bon préparé depuis le stock : son en-tête vaut pour toutes ses lignes, sauf ce qu'une ligne précise.
@@ -475,23 +444,33 @@ pub struct LigneBon {
     pret_id: Option<i64>,
     prix_unitaire: Option<Nombre>,
 }
+
+/// Droit qu'exige un mouvement de ce type, ou un bon (« inventaire » : les deux sens) ; aucun : type inconnu.
+pub fn droit_du_mouvement(genre: &str) -> Option<Droit> {
+    Some(match genre {
+        "reception" => Droit::Receptionner,
+        "sortie" | "retour_service" => Droit::Delivrer,
+        "transfert" | "deplacement" => Droit::Transferer,
+        "retour_fournisseur" => Droit::RetournerFournisseur,
+        "destruction" => Droit::Detruire,
+        "inventaire" | "inventaire_plus" | "inventaire_moins" => Droit::Compter,
+        _ => return None,
+    })
+}
+
 const TYPES_BON: &[&str] =
     &["sortie", "retour_service", "transfert", "deplacement", "retour_fournisseur", "destruction", "inventaire"];
 
-/// `POST /api/bon` `{ type, uf_id | magasin_destination_id | fournisseur_id, motif…, lignes: [{ article_id, quantite,
-/// magasin_source_id, lot… }] }` : un bon de plusieurs articles, sous un seul numéro. Tout ou rien.
-/// `bon_id` : bon du jour auquel ajouter ces lignes. Inventaire : chaque ligne dit son sens
-/// (`type` : `inventaire_plus` ou `inventaire_moins`).
-#[utoipa::path(post, path = "/api/bon", tag = "Mouvements", request_body = Bon, responses((status = 201, body = Vec<formes::MouvementCree>)))]
-pub async fn preparer(State(etat): State<Arc<Etat>>, ctx: Contexte, Saisie(corps): Saisie<Bon>) -> Result<Response, Erreur> {
+/// Un bon de plusieurs articles, sous un seul numéro.
+pub async fn preparer(ctx: &Contexte, corps: Bon) -> Result<Value, Erreur> {
     let genre = corps.r#type.as_str();
+    let mut c = ctx.base(droit_du_mouvement(genre).unwrap_or(Droit::StockLire)).await?;
     if !TYPES_BON.contains(&genre) {
         return Err(Erreur::invalide("Type de bon inconnu"));
     }
     if corps.lignes.is_empty() {
         return Err(Erreur::invalide("Le bon ne contient aucune ligne"));
     }
-    let mut c = etat.pool.get().await?;
     let tx = ctx.transaction(&mut c).await?;
     let commun = champs(&corps);
     let mut crees: Vec<Value> = Vec::with_capacity(corps.lignes.len());
@@ -514,25 +493,15 @@ pub async fn preparer(State(etat): State<Arc<Etat>>, ctx: Contexte, Saisie(corps
     let bon: String = tx.query_one("select code from bon where id = $1", &[&crees[0]["bon_id"].as_i64()]).await?.get(0);
     crees[0]["_bon"] = bon.into();
     tx.commit().await?;
-    Ok(reponse::cree(Value::Array(crees)))
+    Ok(Value::Array(crees))
 }
 
-/// `GET /api/reception/lots?article_id=…[&magasin_id=…][&fournisseur_id=…]` : lots déjà connus de l'article, pour ne pas
-/// retaper lot et péremption à chaque colis. Les périmés sont écartés. En tête, ceux encore en stock dans le magasin
-/// d'arrivée, puis ceux déjà livrés par ce fournisseur, puis les derniers reçus.
-#[utoipa::path(
-    get, path = "/api/reception/lots", tag = "Mouvements",
-    params(("article_id" = i64, Query), ("magasin_id" = Option<i64>, Query), ("fournisseur_id" = Option<i64>, Query)),
-    responses((status = 200, body = Vec<formes::LotConnu>)),
-)]
-pub async fn lots_connus(
-    State(etat): State<Arc<Etat>>,
-    params: Params,
-) -> Result<Response, Erreur> {
+/// Lots déjà connus de l'article, pour ne pas retaper lot et péremption à chaque colis.
+pub async fn lots_connus(ctx: &Contexte, params: &Params) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::StockLire).await?;
     let (Some(article), magasin, fournisseur) = (params.entier("article_id"), params.entier("magasin_id"), params.entier("fournisseur_id")) else {
         return Err(Erreur::invalide("Article manquant."));
     };
-    let c = etat.pool.get().await?;
     let json: String = c
         .query_one(
             "with l as (
@@ -556,5 +525,5 @@ pub async fn lots_connus(
         )
         .await?
         .get(0);
-    Ok(reponse::json(json))
+    Ok(json)
 }

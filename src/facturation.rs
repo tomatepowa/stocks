@@ -3,10 +3,7 @@
 //! la différence (retour, indication corrigée), en crédit s'il le faut. Un message par séjour, une ligne FT1 par délivrance.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::Arc;
 
-use axum::extract::State;
-use axum::response::Response;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio_postgres::GenericClient;
@@ -14,9 +11,7 @@ use utoipa::ToSchema;
 
 use crate::fichcomp::{lire_periode, motifs, Delivrance, Periode};
 use crate::hl7::{echapper, envoyer_en_attente};
-use crate::formes;
-use crate::socle::{entier, reponse, Erreur, Saisie};
-use crate::Etat;
+use crate::socle::{entier, Contexte, Droit, Erreur};
 
 /// Une ligne à envoyer : quantité en millièmes, négative pour un crédit ; prix TTC en millionièmes d'euro.
 struct Ligne {
@@ -173,15 +168,11 @@ pub struct PeriodeAEnvoyer {
     au: String,
 }
 
-/// `POST /api/facturation/envoyer` `{"etablissement_id", "du", "au"}` : met les messages en file et les envoie.
-#[utoipa::path(
-    post, path = "/api/facturation/envoyer", tag = "Produits en sus", request_body = PeriodeAEnvoyer,
-    responses((status = 200, body = formes::EnvoiFait)),
-)]
-pub async fn envoyer(State(etat): State<Arc<Etat>>, Saisie(corps): Saisie<PeriodeAEnvoyer>) -> Result<Response, Erreur> {
+/// Met les messages en file et les envoie.
+pub async fn envoyer(ctx: &Contexte, corps: PeriodeAEnvoyer) -> Result<Value, Erreur> {
+    let mut c = ctx.base(Droit::FacturationGerer).await?;
     let etab = corps.etablissement_id.ok_or_else(|| Erreur::invalide("Choisissez un établissement"))?;
     let (du, au) = (corps.du.as_str(), corps.au.as_str());
-    let mut c = etat.pool.get().await?;
     let tx = c.transaction().await?;
     // Deux demandes à la fois ne facturent pas deux fois : la seconde attend, puis ne trouve plus rien à envoyer.
     tx.execute("select pg_advisory_xact_lock(7714, $1::bigint::int)", &[&etab]).await?;
@@ -234,10 +225,10 @@ pub async fn envoyer(State(etat): State<Arc<Etat>>, Saisie(corps): Saisie<Period
     }
     tx.commit().await?;
     drop(c); // l'envoi prend ses propres connexions
-    envoyer_en_attente(&etat).await?;
-    let c = etat.pool.get().await?;
+    envoyer_en_attente(&ctx.relayer("envois à la facturation", &[Droit::EchangesGerer])).await?;
+    let c = ctx.base(Droit::FacturationGerer).await?;
     let attente: i64 = c.query_one("select count(*) from message_hl7 where id = any ($1) and statut <> 'envoye'", &[&messages]).await?.get(0);
-    Ok(reponse::json(json!({"messages": messages.len(), "en_attente": attente})))
+    Ok(json!({"messages": messages.len(), "en_attente": attente}))
 }
 
 #[cfg(test)]

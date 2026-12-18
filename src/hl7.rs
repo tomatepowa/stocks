@@ -8,10 +8,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::body::Bytes;
-use axum::extract::{Path, State};
-use axum::http::header;
-use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -20,9 +16,7 @@ use tokio::sync::Semaphore;
 use tokio_postgres::Transaction;
 use utoipa::ToSchema;
 
-use crate::formes;
-use crate::socle::{entier, reponse, Erreur, Oui, Params, Saisie};
-use crate::Etat;
+use crate::socle::{entier, Contexte, Droit, Erreur, Etat, Params};
 
 const DEBUT: u8 = 0x0b;
 const FIN: &[u8] = &[0x1c, 0x0d];
@@ -352,11 +346,11 @@ fn acquitter(m: Option<&Message>, code: &str, nom: &str, maintenant: &str, detai
 }
 
 /// Reçoit un message : le journalise, l'applique, rend l'acquittement dans le jeu de caractères de l'émetteur.
-pub async fn recevoir(etat: &Etat, octets: &[u8]) -> Result<Vec<u8>, Erreur> {
+pub async fn recevoir(ctx: &Contexte, octets: &[u8]) -> Result<Vec<u8>, Erreur> {
     let texte = decoder(octets);
     let m = Message::lire(&texte);
     let jeu = m.as_ref().map(|m| m.champ("MSH", 18).to_uppercase()).unwrap_or_default();
-    let mut c = etat.pool.get().await?;
+    let mut c = ctx.base(Droit::EchangesRecevoir).await?;
     let maintenant: String = c.query_one("select to_char(now(), 'YYYYMMDDHH24MISS')", &[]).await?.get(0);
     let (type_, identifiant) = m
         .as_ref()
@@ -444,16 +438,6 @@ async fn traiter(tx: &mut Transaction<'_>, id: i64, m: &Message, c: &Connexion) 
     Ok(r.err())
 }
 
-/// `POST /api/hl7` : reçoit le message HL7 du corps ; l'acquittement en réponse. Pour un EAI qui préfère HTTP à MLLP.
-#[utoipa::path(
-    post, path = "/api/hl7", tag = "Dossier patient", request_body(content = String, content_type = "x-application/hl7-v2+er7"),
-    responses((status = 200, body = String, content_type = "x-application/hl7-v2+er7")),
-)]
-pub async fn poster(State(etat): State<Arc<Etat>>, corps: Bytes) -> Result<Response, Erreur> {
-    let ack = recevoir(&etat, &corps).await?;
-    Ok(([(header::CONTENT_TYPE, "application/hl7-v2")], ack).into_response())
-}
-
 /// Écoute MLLP. Les messages d'une liaison sont traités l'un après l'autre.
 pub async fn ecouter(etat: Arc<Etat>, ecoute: TcpListener) {
     let places = Arc::new(Semaphore::new(LIAISONS));
@@ -463,18 +447,18 @@ pub async fn ecouter(etat: Arc<Etat>, ecoute: TcpListener) {
             continue;
         };
         let Ok(place) = places.clone().try_acquire_owned() else { continue };
-        let etat = etat.clone();
+        let ctx = Contexte::technique(&etat, "dossier patient", &[Droit::EchangesRecevoir]);
         tokio::spawn(async move {
-            let _ = liaison(&etat, flux).await;
+            let _ = liaison(&ctx, flux).await;
             drop(place);
         });
     }
 }
 
-async fn liaison(etat: &Etat, mut flux: TcpStream) -> std::io::Result<()> {
+async fn liaison(ctx: &Contexte, mut flux: TcpStream) -> std::io::Result<()> {
     let mut recu: Vec<u8> = Vec::new();
     while let Some(message) = lire_trame(&mut flux, &mut recu).await? {
-        match recevoir(etat, &message).await {
+        match recevoir(ctx, &message).await {
             Ok(ack) => ecrire_trame(&mut flux, &ack).await?,
             // Base injoignable : sans acquittement, l'émetteur renverra le message.
             Err(e) => {
@@ -545,8 +529,8 @@ async fn envoyer(adresse: &str, port: u16, contenu: &str) -> Result<(), Echec> {
 /// Envoie les messages en attente, dans l'ordre ; un destinataire injoignable suspend les suivants jusqu'au prochain tour.
 /// Seul à garder une connexion (son tour) en en demandant une autre (noter) : sans danger, un seul envoi se fait à la fois et
 /// les autres repartent aussitôt. L'appelant, lui, rend la sienne avant.
-pub async fn envoyer_en_attente(etat: &Etat) -> Result<(), Erreur> {
-    let mut c = etat.pool.get().await?;
+pub async fn envoyer_en_attente(ctx: &Contexte) -> Result<(), Erreur> {
+    let mut c = ctx.base(Droit::EchangesGerer).await?;
     let tx = c.transaction().await?;
     // Un seul envoi à la fois, même si plusieurs demandes se croisent.
     if !tx.query_one("select pg_try_advisory_xact_lock(7713, 0)", &[]).await?.get::<_, bool>(0) {
@@ -567,7 +551,7 @@ pub async fn envoyer_en_attente(etat: &Etat) -> Result<(), Erreur> {
         }
         // Noté aussitôt, hors de la transaction qui garde le tour : un arrêt n'efface pas ce qui est parti.
         let r = envoyer(adresse, port as u16, contenu).await;
-        let note = etat.pool.get().await?;
+        let note = ctx.base(Droit::EchangesGerer).await?;
         match r {
             Ok(()) => note.execute("update message_hl7 set statut = 'envoye', detail = null where id = $1", &[&id]).await?,
             Err(Echec::Refus(e)) => note.execute("update message_hl7 set statut = 'erreur', detail = $2 where id = $1", &[&id, &e]).await?,
@@ -582,11 +566,12 @@ pub async fn envoyer_en_attente(etat: &Etat) -> Result<(), Erreur> {
 
 /// Tâche de fond : envois en attente chaque minute, messages trop anciens effacés.
 pub async fn entretenir(etat: Arc<Etat>) {
+    let ctx = Contexte::technique(&etat, "entretien des échanges", &[Droit::EchangesGerer]);
     loop {
-        if let Err(e) = envoyer_en_attente(&etat).await {
+        if let Err(e) = envoyer_en_attente(&ctx).await {
             eprintln!("HL7 : envois : {}", e.message);
         }
-        if let Ok(c) = etat.pool.get().await {
+        if let Ok(c) = ctx.base(Droit::EchangesGerer).await {
             let _ = c
                 .execute(
                     "delete from message_hl7 where statut <> 'a_envoyer' and not (sens = 'sortant' and statut = 'erreur') and le < now() - make_interval(days =>
@@ -601,10 +586,9 @@ pub async fn entretenir(etat: Arc<Etat>) {
 
 // ------------------------------------------------------------------ Écrans
 
-/// `GET /api/echanges` : connexions (dernier message, erreurs, envois en attente), codes d'UF sans correspondance.
-#[utoipa::path(get, path = "/api/echanges", tag = "Dossier patient", responses((status = 200, body = Value)))]
-pub async fn etat_des_echanges(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
-    let c = etat.pool.get().await?;
+/// Connexions (dernier message, erreurs, envois en attente), codes d'UF sans correspondance.
+pub async fn etat_des_echanges(ctx: &Contexte) -> Result<Value, Erreur> {
+    let c = ctx.base(Droit::EchangesGerer).await?;
     let mut t: Value = serde_json::from_str(
         c.query_one(
             "select json_build_object(
@@ -628,18 +612,13 @@ pub async fn etat_des_echanges(State(etat): State<Arc<Etat>>) -> Result<Response
         .get(0),
     )
     .unwrap_or_default();
-    t["port"] = json!(etat.port_hl7);
-    Ok(reponse::json(t))
+    t["port"] = json!(ctx.port_hl7());
+    Ok(t)
 }
 
-/// `GET /api/echanges/messages?[connexion_id][&statut][&avant=id]` : les 100 derniers, sans leur contenu.
-#[utoipa::path(
-    get, path = "/api/echanges/messages", tag = "Dossier patient",
-    params(("connexion_id" = Option<i64>, Query), ("statut" = Option<String>, Query), ("avant" = Option<i64>, Query)),
-    responses((status = 200, body = Vec<Value>)),
-)]
-pub async fn messages(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
-    let c = etat.pool.get().await?;
+/// Les 100 derniers, sans leur contenu.
+pub async fn messages(ctx: &Contexte, params: &Params) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::EchangesGerer).await?;
     let t: String = c
         .query_one(
             "select coalesce(json_agg(m order by m.id desc), '[]')::text from (
@@ -651,22 +630,19 @@ pub async fn messages(State(etat): State<Arc<Etat>>, params: Params) -> Result<R
         )
         .await?
         .get(0);
-    Ok(reponse::json(t))
+    Ok(t)
 }
 
-/// `GET /api/echanges/message/{id}` : contenu d'un message, un segment par ligne.
-#[utoipa::path(
-    get, path = "/api/echanges/message/{id}", tag = "Dossier patient", params(("id" = i64, Path)),
-    responses((status = 200, body = formes::Message)),
-)]
-pub async fn message(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
-    let c = etat.pool.get().await?;
+/// Contenu d'un message, un segment par ligne.
+pub async fn message(ctx: &Contexte, id: i64) -> Result<Value, Erreur> {
+    ctx.exiger(Droit::PatientsLire)?; // le contenu porte des identités
+    let c = ctx.base(Droit::EchangesGerer).await?;
     let l = c
         .query_opt("select contenu from message_hl7 where id = $1", &[&id])
         .await?
         .ok_or_else(|| Erreur::introuvable("Message introuvable, ou effacé depuis"))?;
     let segments: Vec<&str> = l.get::<_, &str>(0).split(['\r', '\n']).filter(|s| !s.is_empty()).collect();
-    Ok(reponse::json(json!({ "segments": segments })))
+    Ok(json!({ "segments": segments }))
 }
 
 #[derive(Default, Deserialize, ToSchema)]
@@ -677,14 +653,9 @@ pub struct Rejeu {
     id: Option<i64>,
 }
 
-/// `POST /api/echanges/rejouer` `{ "id" }` ou `{}` : traite de nouveau un message, ou toutes les erreurs (de la plus
-/// ancienne à la plus récente).
-#[utoipa::path(
-    post, path = "/api/echanges/rejouer", tag = "Dossier patient", request_body = Rejeu,
-    responses((status = 200, body = formes::RejeuFait)),
-)]
-pub async fn rejouer(State(etat): State<Arc<Etat>>, Saisie(Rejeu { id: seul }): Saisie<Rejeu>) -> Result<Response, Erreur> {
-    let mut c = etat.pool.get().await?;
+/// Traite de nouveau un message, ou toutes les erreurs (de la plus ancienne à la plus récente).
+pub async fn rejouer(ctx: &Contexte, Rejeu { id: seul }: Rejeu) -> Result<Value, Erreur> {
+    let mut c = ctx.base(Droit::EchangesGerer).await?;
     let lignes = c
         .query(
             "select m.id, m.contenu, c.id, c.code, coalesce(c.autorite_ipp, '') from message_hl7 m join connexion c on c.id = m.connexion_id
@@ -709,8 +680,8 @@ pub async fn rejouer(State(etat): State<Arc<Etat>>, Saisie(Rejeu { id: seul }): 
     let (mut traites, mut erreurs) = (0, 0);
     if !a_renvoyer.is_empty() {
         drop(c); // l'envoi prend ses propres connexions
-        envoyer_en_attente(&etat).await?;
-        c = etat.pool.get().await?;
+        envoyer_en_attente(ctx).await?;
+        c = ctx.base(Droit::EchangesGerer).await?;
         traites = c.query_one("select count(*) from message_hl7 where id = any ($1) and statut = 'envoye'", &[&a_renvoyer]).await?.get(0);
         erreurs = a_renvoyer.len() as i64 - traites;
     }
@@ -729,19 +700,12 @@ pub async fn rejouer(State(etat): State<Arc<Etat>>, Saisie(Rejeu { id: seul }): 
         }
         tx.commit().await?;
     }
-    Ok(reponse::json(json!({ "traites": traites, "erreurs": erreurs })))
+    Ok(json!({ "traites": traites, "erreurs": erreurs }))
 }
 
-/// `GET /api/sejours?q=…&magasin_id=…|uf_id=…[&ouverts=oui]` : séjours d'un texte (n°, IPP, nom, prénom, date de naissance) que
-/// ce magasin peut servir, les présents d'abord. `relie` : l'établissement reçoit ses séjours du dossier patient ; sinon la
-/// saisie reste libre et il n'y a rien à proposer. `ecart` : pourquoi une sortie d'aujourd'hui serait hors des dates du séjour.
-#[utoipa::path(
-    get, path = "/api/sejours", tag = "Dossier patient",
-    params(("q" = Option<String>, Query), ("magasin_id" = Option<i64>, Query), ("uf_id" = Option<i64>, Query), ("ouverts" = Option<Oui>, Query)),
-    responses((status = 200, body = formes::SejoursProposes)),
-)]
-pub async fn sejours(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
-    let c = etat.pool.get().await?;
+/// Séjours d'un texte (n°, IPP, nom, prénom, date de naissance) que ce magasin peut servir, les présents d'abord.
+pub async fn sejours(ctx: &Contexte, params: &Params) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::PatientsLire).await?;
     let q = params.texte("q").unwrap_or_default();
     let ouverts = params.oui("ouverts");
     let t: String = c
@@ -765,7 +729,7 @@ pub async fn sejours(State(etat): State<Arc<Etat>>, params: Params) -> Result<Re
         )
         .await?
         .get(0);
-    Ok(reponse::json(t))
+    Ok(t)
 }
 
 #[cfg(test)]

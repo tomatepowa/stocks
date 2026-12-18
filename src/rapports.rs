@@ -1,30 +1,15 @@
 //! Rappel de lot et cessions entre établissements, déduits du stock et des mouvements.
 
-use std::sync::Arc;
+use crate::socle::{Contexte, Droit, Erreur, Params};
 
-use axum::extract::{Path, State};
-use axum::response::Response;
-
-use crate::socle::{reponse, Erreur, Params};
-use crate::Etat;
-
-/// `GET /api/rappel?lot=…[&code=GTIN|CIP|UCD][&article_id=…]` : lots concernés (tous les articles qui
-/// portent ce code ou ce GTIN de fabricant), où ils sont encore en stock, et chaque mouvement, dont
-/// les délivrances nominatives à retrouver.
-#[utoipa::path(
-    get, path = "/api/rappel", tag = "Rapports",
-    params(("lot" = String, Query), ("code" = Option<String>, Query), ("article_id" = Option<i64>, Query)),
-    responses((status = 200, body = Value)),
-)]
-pub async fn rappel(
-    State(etat): State<Arc<Etat>>,
-    params: Params,
-) -> Result<Response, Erreur> {
+/// Lots concernés (tous les articles qui portent ce code ou ce GTIN de fabricant), où ils sont encore en stock, et chaque mouvement,
+/// dont les délivrances nominatives à retrouver.
+pub async fn rappel(ctx: &Contexte, params: &Params) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::StockLire).await?;
     let lot = params.texte("lot")
         .ok_or_else(|| Erreur::invalide("Indiquez le n° de lot rappelé"))?;
     let code = params.texte("code");
     let article = params.entier("article_id");
-    let c = etat.pool.get().await?;
     let json: String = c
         .query_one(
             "with lots as (
@@ -84,25 +69,16 @@ pub async fn rappel(
         )
         .await?
         .get(0);
-    Ok(reponse::json(json))
+    Ok(json)
 }
 
-/// `GET /api/cessions?du=AAAA-MM-JJ&au=AAAA-MM-JJ[&etablissement_id=…]` : mouvements qui font changer
-/// la marchandise d'établissement propriétaire (journées de Paris), valorisés au PUMP du cédant, et
-/// la synthèse par couple cédant → cessionnaire (même entité juridique ou non).
-#[utoipa::path(
-    get, path = "/api/cessions", tag = "Rapports",
-    params(("du" = String, Query), ("au" = String, Query), ("etablissement_id" = Option<i64>, Query)),
-    responses((status = 200, body = Value)),
-)]
-pub async fn cessions(
-    State(etat): State<Arc<Etat>>,
-    params: Params,
-) -> Result<Response, Erreur> {
+/// Mouvements qui font changer la marchandise d'établissement propriétaire (journées de Paris), valorisés au PUMP du cédant, et la
+/// synthèse par couple cédant → cessionnaire (même entité juridique ou non).
+pub async fn cessions(ctx: &Contexte, params: &Params) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::ValeurLire).await?;
     let du = params.texte("du").ok_or_else(|| Erreur::invalide("Indiquez la période (du, au)"))?;
     let au = params.texte("au").ok_or_else(|| Erreur::invalide("Indiquez la période (du, au)"))?;
     let etab = params.entier("etablissement_id");
-    let c = etat.pool.get().await?;
     let json: String = c
         .query_one(
             "with lignes as (
@@ -148,15 +124,13 @@ pub async fn cessions(
         )
         .await?
         .get(0);
-    Ok(reponse::json(json))
+    Ok(json)
 }
 
-/// `GET /api/vue_stock` : chaque ligne de stock avec son lieu (PUI, établissement, magasin,
-/// emplacement), son propriétaire, son article et sa valeur au PUMP du propriétaire. La page la
-/// regroupe et la filtre.
-#[utoipa::path(get, path = "/api/vue_stock", tag = "Rapports", responses((status = 200, body = Value)))]
-pub async fn vue_stock(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
-    let c = etat.pool.get().await?;
+/// Chaque ligne de stock avec son lieu (PUI, établissement, magasin, emplacement), son propriétaire, son article et sa valeur au PUMP
+/// du propriétaire.
+pub async fn vue_stock(ctx: &Contexte) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::StockLire).await?;
     let json: String = c
         .query_one(
             "select coalesce(json_agg(json_build_object(
@@ -185,25 +159,14 @@ pub async fn vue_stock(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur
         )
         .await?
         .get(0);
-    Ok(reponse::json(json))
+    Ok(json)
 }
 
-/// `GET /api/magasin/{id}/synthese?au=date&jusqua=date` : le magasin en bref, pour l'en-tête de sa fiche : ce qu'il
-/// contient (articles, valeur au PUMP de chaque propriétaire), lots périmés à la date `au` ou qui périment avant
-/// `jusqua`, articles sous leur stock mini, dernier mouvement, et chaque emplacement avec son type et ses articles.
-#[utoipa::path(
-    get, path = "/api/magasin/{id}/synthese", tag = "Rapports",
-    params(("id" = i64, Path), ("au" = Option<String>, Query), ("jusqua" = Option<String>, Query)),
-    responses((status = 200, body = Value)),
-)]
-pub async fn synthese_magasin(
-    State(etat): State<Arc<Etat>>,
-    Path(id): Path<i64>,
-    params: Params,
-) -> Result<Response, Erreur> {
+/// Le magasin en bref, pour l'en-tête de sa fiche.
+pub async fn synthese_magasin(ctx: &Contexte, id: i64, params: &Params) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::StockLire).await?;
     let au = params.texte("au").unwrap_or_default();
     let jusqua = params.texte("jusqua").unwrap_or_default();
-    let c = etat.pool.get().await?;
     let json: String = c
         .query_one(
             "with p as (select $1::bigint as m, coalesce(nullif($2, '')::date, current_date) as au,
@@ -232,5 +195,5 @@ pub async fn synthese_magasin(
         )
         .await?
         .get(0);
-    Ok(reponse::json(json))
+    Ok(json)
 }

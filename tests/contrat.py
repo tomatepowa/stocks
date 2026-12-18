@@ -10,7 +10,7 @@ import re
 import urllib.parse
 import urllib.request
 
-# Filtres d'une liste : des noms de colonnes, précédés ou non d'un signe, ou des filtres spéciaux ; décrits par `crud::lister`.
+# Filtres d'une liste : des noms de colonnes, précédés ou non d'un signe, ou des filtres spéciaux ; décrits par `src/liste.rs`.
 PARAMETRES_LIBRES = {"/api/e/{entite}"}
 # Lignes regardées dans une longue liste, réparties du début à la fin.
 LIGNES = 40

@@ -17,6 +17,11 @@ pub enum Oui {
 }
 
 impl Params {
+    #[cfg(test)]
+    pub fn essai(valeurs: &[(&str, &str)]) -> Params {
+        Params(valeurs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())
+    }
+
     /// Tel qu'il a été envoyé, même vide.
     pub fn brut(&self, cle: &str) -> Option<&str> {
         self.0.get(cle).map(String::as_str)
@@ -57,8 +62,7 @@ mod tests {
 
     #[test]
     fn lecture() {
-        let p = Params([("id", " 12 "), ("vide", "  "), ("q", " coton "), ("mot", "abc"), ("tous", "oui"), ("sans", "non")]
-            .map(|(k, v)| (k.to_string(), v.to_string())).into());
+        let p = Params::essai(&[("id", " 12 "), ("vide", "  "), ("q", " coton "), ("mot", "abc"), ("tous", "oui"), ("sans", "non")]);
         assert_eq!((p.entier("id"), p.entier("vide"), p.entier("mot"), p.entier("absent")), (Some(12), None, None, None));
         assert_eq!((p.texte("q").as_deref(), p.texte("vide"), p.texte("absent")), (Some("coton"), None, None));
         assert_eq!((p.brut("vide"), p.brut("absent")), (Some("  "), None));

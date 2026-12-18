@@ -2,28 +2,21 @@
 //! chercher dans un catalogue, importer un catalogue.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
-use axum::extract::{Path, State};
-use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use utoipa::ToSchema;
 
 use crate::schema;
-use crate::formes;
-use crate::socle::{entier, reponse, Contexte, Corps, Erreur, Params, Saisie};
-use crate::Etat;
+use crate::socle::{entier, Contexte, Droit, Erreur, Params};
 
 fn champs_externes() -> Vec<&'static str> {
     schema::trouver("article").map(|e| e.champs.iter().filter(|c| c.externe).map(|c| c.col).collect()).unwrap_or_default()
 }
 
-/// `GET /api/article/{id}/sources` : pour chaque source active, le code de l'article chez elle et
-/// sa fiche du catalogue ; la provenance des champs déjà repris.
-#[utoipa::path(get, path = "/api/article/{id}/sources", tag = "Centrales", params(("id" = i64, Path)), responses((status = 200, body = Value)))]
-pub async fn sources(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
-    let c = etat.pool.get().await?;
+/// Pour chaque source active, le code de l'article chez elle et sa fiche du catalogue.
+pub async fn sources(ctx: &Contexte, id: i64) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::ReferentielsLire).await?;
     let texte: String = c
         .query_one(
             "select json_build_object(
@@ -45,7 +38,7 @@ pub async fn sources(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Resu
         )
         .await?
         .get(0);
-    Ok(reponse::json(texte))
+    Ok(texte)
 }
 
 #[derive(Default, Deserialize, ToSchema)]
@@ -55,18 +48,9 @@ pub struct Reprise {
     choix: BTreeMap<String, i64>,
 }
 
-/// `POST /api/article/{id}/reprendre` `{"choix": {"champ": source_id, …}}` : copie dans l'article
-/// la valeur de chaque champ chez la source choisie, et note la provenance.
-#[utoipa::path(
-    post, path = "/api/article/{id}/reprendre", tag = "Centrales", params(("id" = i64, Path)), request_body = Reprise,
-    responses((status = 200, body = formes::Fiche)),
-)]
-pub async fn reprendre(
-    State(etat): State<Arc<Etat>>,
-    ctx: Contexte,
-    Path(id): Path<i64>,
-    Saisie(Reprise { choix }): Saisie<Reprise>,
-) -> Result<Response, Erreur> {
+/// Copie dans l'article la valeur de chaque champ chez la source choisie, et note la provenance.
+pub async fn reprendre(ctx: &Contexte, id: i64, Reprise { choix }: Reprise) -> Result<String, Erreur> {
+    let mut c = ctx.base(Droit::ArticlesGerer).await?;
     let externes = champs_externes();
     if choix.is_empty() {
         return Err(Erreur::invalide("Aucun champ choisi"));
@@ -79,7 +63,6 @@ pub async fn reprendre(
         par_source.entry(source).or_default().push(champ);
     }
 
-    let mut c = etat.pool.get().await?;
     let tx = ctx.transaction(&mut c).await?;
 
     // Valeurs à reprendre, et provenance (source, code externe) de chacune.
@@ -130,25 +113,17 @@ pub async fn reprendre(
         .await?;
     }
     tx.commit().await?;
-    Ok(reponse::json(article))
+    Ok(article)
 }
 
-/// `GET /api/catalogue?source_id=…&q=…` : 20 fiches du catalogue d'une source dont le code, la
-/// désignation ou un code produit (UCD, CIP, GTIN, LPP) correspond.
-#[utoipa::path(
-    get, path = "/api/catalogue", tag = "Centrales", params(("source_id" = i64, Query), ("q" = Option<String>, Query)),
-    responses((status = 200, body = Vec<Value>)),
-)]
-pub async fn rechercher(
-    State(etat): State<Arc<Etat>>,
-    params: Params,
-) -> Result<Response, Erreur> {
+/// 20 fiches du catalogue d'une source dont le code, la désignation ou un code produit (UCD, CIP, GTIN, LPP) correspond.
+pub async fn rechercher(ctx: &Contexte, params: &Params) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::ReferentielsLire).await?;
     let source: i64 = params.entier("source_id").ok_or_else(|| Erreur::invalide("source_id attendu"))?;
     let q = params.texte("q").unwrap_or_default();
     if q.is_empty() {
-        return Ok(reponse::json("[]"));
+        return Ok("[]".into());
     }
-    let c = etat.pool.get().await?;
     let texte: String = c
         .query_one(
             "select coalesce(json_agg(x), '[]')::text from (
@@ -163,7 +138,7 @@ pub async fn rechercher(
         )
         .await?
         .get(0);
-    Ok(reponse::json(texte))
+    Ok(texte)
 }
 
 #[derive(Default, Deserialize, ToSchema)]
@@ -187,13 +162,9 @@ pub struct ProduitCatalogue {
     brut: Value,
 }
 
-/// `POST /api/catalogue/import` `{"source_id", "fichier", "lignes": [{code_externe, designation, donnees, brut}]}` :
-/// ajoute ou remplace les fiches du catalogue de la source (par code article de la source).
-#[utoipa::path(
-    post, path = "/api/catalogue/import", tag = "Centrales", request_body = Catalogue,
-    responses((status = 200, body = formes::Lignes)),
-)]
-pub async fn importer(State(etat): State<Arc<Etat>>, ctx: Contexte, Corps(Catalogue { source_id, fichier, lignes }): Corps<Catalogue>) -> Result<Response, Erreur> {
+/// Ajoute ou remplace les fiches du catalogue de la source (par code article de la source).
+pub async fn importer(ctx: &Contexte, Catalogue { source_id, fichier, lignes }: Catalogue) -> Result<Value, Erreur> {
+    let mut c = ctx.base(Droit::ReferentielsGerer).await?;
     let source = source_id.ok_or_else(|| Erreur::invalide("source_id attendu"))?;
     let externes = champs_externes();
     // Seuls les champs d'article reprenables sont gardés dans `donnees`.
@@ -214,7 +185,6 @@ pub async fn importer(State(etat): State<Arc<Etat>>, ctx: Contexte, Corps(Catalo
     if propres.is_empty() {
         return Err(Erreur::invalide("Aucune ligne avec un code article de la source"));
     }
-    let mut c = etat.pool.get().await?;
     let tx = ctx.transaction(&mut c).await?;
     let lot = serde_json::to_string(&propres).unwrap_or_default();
     let n = tx
@@ -233,13 +203,12 @@ pub async fn importer(State(etat): State<Arc<Etat>>, ctx: Contexte, Corps(Catalo
     )
     .await?;
     tx.commit().await?;
-    Ok(reponse::json(json!({ "lignes": n })))
+    Ok(json!({ "lignes": n }))
 }
 
-/// `GET /api/catalogue/imports` : derniers imports, avec la taille de chaque catalogue.
-#[utoipa::path(get, path = "/api/catalogue/imports", tag = "Centrales", responses((status = 200, body = Vec<Value>)))]
-pub async fn imports(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
-    let c = etat.pool.get().await?;
+/// Derniers imports, avec la taille de chaque catalogue.
+pub async fn imports(ctx: &Contexte) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::ReferentielsLire).await?;
     let texte: String = c
         .query_one(
             "select coalesce(json_agg(x order by x.le desc), '[]')::text from (
@@ -251,5 +220,5 @@ pub async fn imports(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> 
         )
         .await?
         .get(0);
-    Ok(reponse::json(texte))
+    Ok(texte)
 }

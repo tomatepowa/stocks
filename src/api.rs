@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use axum::extract::DefaultBodyLimit;
-use axum::routing::get;
+use axum::routing::{any, get};
 use axum::{Json, Router};
 use serde_json::{json, Map, Value};
 use utoipa::OpenApi;
@@ -16,10 +16,10 @@ use utoipa_axum::routes;
 use utoipa_swagger_ui::{Config, SwaggerUi};
 
 use crate::schema::{self, composant, Champ, Entite, Genre, Mode};
-use crate::socle::{Oui, Refus};
-use crate::{
+use crate::socle::{Etat, Oui, Refus};
+use crate::routes::{
     assistant, collecte, commandes, crud, en_ligne, evolution, facturation, fhir, fichcomp, hl7, indications, officiel, rapports, reception,
-    referentiels, registre, tarifs, Etat,
+    referentiels, registre, route_inconnue, tarifs,
 };
 
 #[derive(OpenApi)]
@@ -124,6 +124,10 @@ pub fn routes() -> Router<Arc<Etat>> {
     let description = Arc::new(completer(brute));
     routes
         .route("/api/openapi.json", get(move || { let d = description.clone(); async move { Json(Value::clone(&d)) } }))
+        .route("/fhir", any(fhir::servir))
+        .route("/fhir/", any(fhir::servir))
+        .route("/fhir/{*chemin}", any(fhir::servir))
+        .route("/api/{*reste}", any(route_inconnue))
         .merge(SwaggerUi::new("/documentation").config(Config::from("/api/openapi.json")))
 }
 
@@ -169,7 +173,7 @@ fn completer(brute: utoipa::openapi::OpenApi) -> Value {
         let nom = composant("Fiche", e.nom);
         fichiers.insert(e.nom.into(), reference(&nom));
         composants.insert(nom, fiche(e));
-        if schema::mode(e.nom) != Mode::Lecture {
+        if e.mode() != Mode::Lecture {
             let nom = composant("Saisie", e.nom);
             saisies.insert(e.nom.into(), reference(&nom));
             composants.insert(nom, saisie(e));

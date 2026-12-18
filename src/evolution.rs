@@ -1,14 +1,9 @@
 //! Évolution du stock dans le temps, remontée depuis le stock actuel en défaisant les mouvements.
 
-use std::sync::Arc;
-
-use axum::extract::State;
-use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::socle::{entier, reponse, Erreur, Oui, Params, Saisie};
-use crate::Etat;
+use crate::socle::{entier, Contexte, Droit, Erreur, Params};
 
 /// Dix ans au plus.
 fn duree(v: Option<i64>) -> i32 {
@@ -49,13 +44,10 @@ impl Evolution {
     }
 }
 
-/// `POST /api/evolution` `{ jours, series: [{ article_id, magasin_id | lieu_id | etablissement_id }] }` : pour chaque
-/// série, le stock actuel, les entrées et sorties de chaque journée de la période, et les seuils du magasin ou du
-/// lieu. Un transfert entre deux magasins de la série ne compte pas.
-#[utoipa::path(post, path = "/api/evolution", tag = "Rapports", request_body = Evolution, responses((status = 200, body = Value)))]
-pub async fn quantites(State(etat): State<Arc<Etat>>, Saisie(corps): Saisie<Evolution>) -> Result<Response, Erreur> {
+/// Pour chaque série, le stock actuel, les entrées et sorties de chaque journée de la période, et les seuils du magasin ou du lieu.
+pub async fn quantites(ctx: &Contexte, corps: Evolution) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::StockLire).await?;
     let (jours, series) = (duree(corps.jours), corps.series()?);
-    let c = etat.pool.get().await?;
     let json: String = c
         .query_one(
             "with s as materialized (
@@ -87,16 +79,14 @@ pub async fn quantites(State(etat): State<Arc<Etat>>, Saisie(corps): Saisie<Evol
         )
         .await?
         .get(0);
-    Ok(reponse::json(json))
+    Ok(json)
 }
 
-/// `POST /api/evolution/pump` `{ jours, series: [{ article_id, etablissement_id }] }` : pour chaque série, le PUMP actuel
-/// de l'établissement propriétaire, celui d'avant la période, et le dernier PUMP de chaque journée où il a changé
-/// (réception, cession reçue ; noté sur le mouvement par `noter_pump`).
-#[utoipa::path(post, path = "/api/evolution/pump", tag = "Rapports", request_body = Evolution, responses((status = 200, body = Value)))]
-pub async fn pump(State(etat): State<Arc<Etat>>, Saisie(corps): Saisie<Evolution>) -> Result<Response, Erreur> {
+/// Pour chaque série, le PUMP actuel de l'établissement propriétaire, celui d'avant la période, et le dernier PUMP de chaque journée
+/// où il a changé (réception, cession reçue ; noté sur le mouvement par `noter_pump`).
+pub async fn pump(ctx: &Contexte, corps: Evolution) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::ValeurLire).await?;
     let (jours, series) = (duree(corps.jours), corps.series()?);
-    let c = etat.pool.get().await?;
     let json: String = c
         .query_one(
             "with s as materialized (
@@ -118,27 +108,16 @@ pub async fn pump(State(etat): State<Arc<Etat>>, Saisie(corps): Saisie<Evolution
         )
         .await?
         .get(0);
-    Ok(reponse::json(json))
+    Ok(json)
 }
 
-/// `GET /api/evolution/valeur?jours=…[&nature=…][&proprietaire_id=…][&stup=oui]` : valeur du stock de chaque magasin et
-/// ses variations, par tranches de `pas` jours comptées depuis aujourd'hui (0 : la plus récente). Chaque date est
-/// valorisée au PUMP qu'avait alors le propriétaire (`pump_apres` des mouvements), à défaut d'historique au PUMP actuel :
-/// la valeur varie avec les entrées et sorties, et avec le PUMP.
-#[utoipa::path(
-    get, path = "/api/evolution/valeur", tag = "Rapports",
-    params(("jours" = Option<i64>, Query), ("nature" = Option<String>, Query), ("proprietaire_id" = Option<i64>, Query), ("stup" = Option<Oui>, Query)),
-    responses((status = 200, body = Value)),
-)]
-pub async fn valeur(
-    State(etat): State<Arc<Etat>>,
-    params: Params,
-) -> Result<Response, Erreur> {
+/// Valeur du stock de chaque magasin et ses variations, par tranches de `pas` jours comptées depuis aujourd'hui (0 : la plus récente).
+pub async fn valeur(ctx: &Contexte, params: &Params) -> Result<String, Erreur> {
+    let c = ctx.base(Droit::ValeurLire).await?;
     let jours = duree(params.entier("jours"));
     let pas = (jours + 119) / 120;
     let proprietaire: Option<i64> = params.entier("proprietaire_id");
     let stup = params.oui("stup");
-    let c = etat.pool.get().await?;
     let json: String = c
         .query_one(
             "with prix as materialized (
@@ -230,5 +209,5 @@ pub async fn valeur(
         )
         .await?
         .get(0);
-    Ok(reponse::json(json))
+    Ok(json)
 }

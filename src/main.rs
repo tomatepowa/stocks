@@ -17,27 +17,29 @@ mod formes;
 mod gs1;
 mod hl7;
 mod indications;
+mod liste;
 mod officiel;
 mod rapports;
 mod reception;
 mod referentiels;
 mod registre;
+mod routes;
 mod schema;
 mod socle;
 mod tarifs;
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use axum::routing::any;
 use clap::Parser;
 use deadpool_postgres::{Manager, Pool};
 use tokio_postgres::NoTls;
 use axum::http::{header, HeaderValue};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeader;
+
+use socle::{Droits, Etat};
 
 #[derive(Parser)]
 #[command(about = "Serveur de gestion des stocks pharmacie et économat")]
@@ -73,14 +75,6 @@ struct Cli {
     /// Écrit la description OpenAPI de l'API et s'arrête, sans base (copie des écrans : `front/openapi.json`).
     #[arg(long)]
     openapi: bool,
-}
-
-pub struct Etat {
-    pub pool: Pool,
-    /// Client HTTP des sources en ligne.
-    pub http: reqwest::Client,
-    /// Port d'écoute HL7, s'il y en a un.
-    pub port_hl7: Option<u16>,
 }
 
 /// Migrations, dans l'ordre ; une migration appliquée ne se modifie plus, on en ajoute une nouvelle.
@@ -163,7 +157,7 @@ async fn main() -> Result<()> {
     let pool = Pool::builder(Manager::new(config, NoTls)).max_size(16).build()?;
     migrer(&pool).await?;
 
-    let etat = Arc::new(Etat { pool, http: en_ligne::client(), port_hl7: cli.port_hl7 });
+    let etat = Etat::nouveau(pool, en_ligne::client(), cli.port_hl7, Droits::Tous);
     if let Some(port) = cli.port_hl7 {
         let adresse = format!("{}:{port}", cli.hote);
         let ecoute = tokio::net::TcpListener::bind(&adresse).await.with_context(|| format!("écoute HL7 sur {adresse}"))?;
@@ -172,10 +166,6 @@ async fn main() -> Result<()> {
     }
     tokio::spawn(hl7::entretenir(etat.clone()));
     let app = api::routes()
-        .route("/fhir", any(fhir::servir))
-        .route("/fhir/", any(fhir::servir))
-        .route("/fhir/{*chemin}", any(fhir::servir))
-        .route("/api/{*reste}", any(crud::route_inconnue))
         .with_state(etat)
         .nest_service("/ecrans", sans_cache(ServeDir::new(&cli.ecrans)))
         // Une adresse lisible (/articles/MED000005) ouvre la page, qui affiche la fiche demandée.

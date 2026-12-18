@@ -1,29 +1,17 @@
 //! API FHIR R4 en lecture : patients, séjours et dispensations de médicaments d'un établissement relié (`Patient`,
 //! `Encounter`, `MedicationDispense`). Un jeton par connexion, montré une fois : il n'ouvre que les séjours reçus par cette
 //! connexion ou de son établissement. Rien ne s'écrit par ici. Un critère inconnu est refusé, jamais ignoré : une faute de
-//! frappe ne doit pas rendre tous les patients.
+//! frappe ne doit pas rendre tous les patients. Les adresses, les pages et les en-têtes sont dans `routes/fhir.rs`.
 
-use std::sync::Arc;
-
-use axum::body::Bytes;
-use axum::extract::{Path, RawQuery, State};
-use axum::http::{header, HeaderMap, Method, StatusCode, Uri};
-use axum::response::{IntoResponse, Response};
-use axum::Json;
 use serde_json::{json, Value};
 use tokio_postgres::types::ToSql;
 
-use crate::formes;
-use crate::socle::{reponse, Erreur};
-use crate::Etat;
-
-const PAGE: i64 = 50;
-const PAGE_MAX: i64 = 200;
+use crate::socle::{Contexte, Droit, Erreur, Motif};
 
 /// Ressource exposée : sa requête (colonnes `id` et `ressource`, $1 : la connexion du jeton) et ses critères de recherche,
 /// chacun avec sa sorte. Les requêtes filtrent sur des colonnes nommées d'après eux.
-struct Ressource {
-    nom: &'static str,
+pub struct Ressource {
+    pub nom: &'static str,
     criteres: &'static [(&'static str, Critere)],
     sql: &'static str,
 }
@@ -134,24 +122,22 @@ select m.id, q.patient_id, q.sejour_id, m.le, 'completed' as etat,
     },
 ];
 
-/// Refus, rendu en `OperationOutcome`.
-struct Refus(StatusCode, &'static str, String);
+/// Refus : son motif, son code dans la norme, et ce qu'on en dit.
+pub struct Refus {
+    pub motif: Motif,
+    pub code: &'static str,
+    pub message: String,
+}
 
-impl IntoResponse for Refus {
-    fn into_response(self) -> Response {
-        let corps = json!({"resourceType": "OperationOutcome", "issue": [{"severity": "error", "code": self.1, "diagnostics": self.2}]});
-        let mut r = repondre(self.0, corps.to_string());
-        if self.0 == StatusCode::UNAUTHORIZED {
-            r.headers_mut().insert(header::WWW_AUTHENTICATE, header::HeaderValue::from_static("Bearer"));
-        }
-        r
+impl Refus {
+    pub fn nouveau(motif: Motif, code: &'static str, message: impl Into<String>) -> Self {
+        Refus { motif, code, message: message.into() }
     }
 }
 
 impl From<Erreur> for Refus {
     fn from(e: Erreur) -> Self {
-        let statut = e.motif.statut();
-        Refus(statut, if statut.is_client_error() { "invalid" } else { "exception" }, e.message)
+        Refus { motif: e.motif, code: if e.motif.statut().is_client_error() { "invalid" } else { "exception" }, message: e.message }
     }
 }
 
@@ -161,46 +147,8 @@ impl From<tokio_postgres::Error> for Refus {
     }
 }
 
-impl From<deadpool_postgres::PoolError> for Refus {
-    fn from(e: deadpool_postgres::PoolError) -> Self {
-        Erreur::from(e).into()
-    }
-}
-
-fn invalide(m: impl Into<String>) -> Refus {
-    Refus(StatusCode::BAD_REQUEST, "invalid", m.into())
-}
-
-fn repondre(statut: StatusCode, corps: String) -> Response {
-    (statut, [(header::CONTENT_TYPE, "application/fhir+json; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], corps).into_response()
-}
-
-/// Paramètres d'une adresse ou d'un formulaire (`a=1&b=x%20y`).
-fn parametres(texte: &str) -> Result<Vec<(String, String)>, Refus> {
-    let decoder = |t: &str| -> Result<String, Refus> {
-        let (o, mut r, mut i) = (t.as_bytes(), Vec::new(), 0);
-        while i < o.len() {
-            match o[i] {
-                b'%' => {
-                    let code = t.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok()).ok_or_else(|| invalide("Adresse mal codée"))?;
-                    r.push(code);
-                    i += 2;
-                }
-                b'+' => r.push(b' '),
-                c => r.push(c),
-            }
-            i += 1;
-        }
-        String::from_utf8(r).map_err(|_| invalide("Adresse mal codée : UTF-8 attendu"))
-    };
-    texte.split('&').filter(|p| !p.is_empty()).map(|p| {
-        let (k, v) = p.split_once('=').unwrap_or((p, ""));
-        Ok((decoder(k)?, decoder(v)?))
-    }).collect()
-}
-
-fn coder(t: &str) -> String {
-    t.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+pub fn invalide(m: impl Into<String>) -> Refus {
+    Refus::nouveau(Motif::Invalide, "invalid", m)
 }
 
 /// Date d'un critère : préfixe éventuel (ge, le, gt, lt, eq), puis un jour ou un instant avec son fuseau.
@@ -234,7 +182,7 @@ fn conditions(r: &Ressource, demandes: &[(String, String)]) -> Result<(Vec<Strin
     for (nom, v) in demandes {
         let Some((_, critere)) = r.criteres.iter().find(|(n, _)| n == nom) else {
             let connus: Vec<&str> = r.criteres.iter().map(|(n, _)| *n).chain(["_count"]).collect();
-            return Err(Refus(StatusCode::BAD_REQUEST, "not-supported", format!("Critère « {nom} » non pris en charge pour {} ; possibles : {}", r.nom, connus.join(", "))));
+            return Err(Refus::nouveau(Motif::Invalide, "not-supported", format!("Critère « {nom} » non pris en charge pour {} ; possibles : {}", r.nom, connus.join(", "))));
         };
         if v.is_empty() {
             return Err(invalide(format!("Critère « {nom} » vide")));
@@ -275,19 +223,14 @@ fn conditions(r: &Ressource, demandes: &[(String, String)]) -> Result<(Vec<Strin
 }
 
 /// Connexion active à laquelle appartient le jeton présenté.
-async fn connexion_du_jeton(c: &deadpool_postgres::Object, entetes: &HeaderMap) -> Result<i64, Refus> {
-    let refus = || Refus(StatusCode::UNAUTHORIZED, "login", "Jeton absent, inconnu, ou connexion inactive".into());
-    let jeton = entetes
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.split_once(' '))
-        .filter(|(genre, _)| genre.eq_ignore_ascii_case("bearer"))
-        .map(|(_, j)| j.trim().as_bytes())
-        .ok_or_else(refus)?;
+pub async fn connexion_du_jeton(ctx: &Contexte, jeton: Option<&str>) -> Result<i64, Refus> {
+    let refus = || Refus::nouveau(Motif::NonIdentifie, "login", "Jeton absent, inconnu, ou connexion inactive");
+    let jeton = jeton.ok_or_else(refus)?;
+    let c = ctx.base(Droit::FhirLire).await?;
     let l = c
         .query_opt(
             "select c.id from connexion_jeton j join connexion c on c.id = j.connexion_id and c.actif where j.empreinte = encode(sha256($1), 'hex')",
-            &[&jeton],
+            &[&jeton.as_bytes()],
         )
         .await?
         .ok_or_else(refus)?;
@@ -295,7 +238,7 @@ async fn connexion_du_jeton(c: &deadpool_postgres::Object, entetes: &HeaderMap) 
 }
 
 /// Ce que l'API sait faire (public : aucune donnée).
-fn capacites(base: &str) -> Value {
+pub fn capacites(base: &str) -> Value {
     let ressources: Vec<Value> = RESSOURCES
         .iter()
         .map(|r| {
@@ -309,48 +252,32 @@ fn capacites(base: &str) -> Value {
            "rest": [{"mode": "server", "security": {"description": "Authorization: Bearer, un jeton par connexion"}, "resource": ressources}]})
 }
 
-async fn repondre_a(etat: &Etat, methode: &Method, chemin: &str, requete: &str, entetes: &HeaderMap, corps: &[u8]) -> Result<Response, Refus> {
-    let lire = |h: &str| entetes.get(h).and_then(|v| v.to_str().ok());
-    let base = format!("{}://{}/fhir", if lire("x-forwarded-proto") == Some("https") { "https" } else { "http" }, lire("host").unwrap_or("localhost"));
-    let parties: Vec<&str> = chemin.trim_matches('/').split('/').collect();
-    if methode == Method::GET && parties == ["metadata"] {
-        return Ok(repondre(StatusCode::OK, capacites(&base).to_string()));
-    }
-    let c = etat.pool.get().await?;
-    let connexion = connexion_du_jeton(&c, entetes).await?;
-    let trouver = |nom: &str| {
-        RESSOURCES.iter().find(|r| r.nom == nom).ok_or_else(|| Refus(StatusCode::NOT_FOUND, "not-supported", format!("Ressource « {nom} » non exposée")))
-    };
-    let (r, mut demandes) = match (methode, parties.as_slice()) {
-        (&Method::GET, [type_]) => (trouver(type_)?, parametres(requete)?),
-        // Recherche par formulaire : les critères (un nom, un IPP) ne passent pas dans l'adresse.
-        (&Method::POST, [type_, "_search"]) => {
-            let mut p = parametres(requete)?;
-            p.extend(parametres(std::str::from_utf8(corps).map_err(|_| invalide("Formulaire illisible"))?)?);
-            (trouver(type_)?, p)
-        }
-        (&Method::GET, [type_, id]) => {
-            let r = trouver(type_)?;
-            let l = c.query_opt(&format!("select jsonb_strip_nulls(ressource)::text from ({}) x where id::text = $2", r.sql), &[&connexion, id]).await?;
-            let l = l.ok_or_else(|| Refus(StatusCode::NOT_FOUND, "not-found", format!("{type_}/{id} introuvable")))?;
-            return Ok(repondre(StatusCode::OK, l.get(0)));
-        }
-        (&Method::GET | &Method::POST, _) => return Err(Refus(StatusCode::NOT_FOUND, "not-found", "Adresse inconnue".into())),
-        _ => return Err(Refus(StatusCode::METHOD_NOT_ALLOWED, "not-supported", "API en lecture seule".into())),
-    };
+pub fn ressource(nom: &str) -> Result<&'static Ressource, Refus> {
+    RESSOURCES.iter().find(|r| r.nom == nom).ok_or_else(|| Refus::nouveau(Motif::Introuvable, "not-supported", format!("Ressource « {nom} » non exposée")))
+}
 
-    // Pages : de la plus petite à la plus grande clé ; la suivante reprend après la dernière rendue.
-    let (mut nombre, mut apres) = (PAGE, 0_i64);
-    demandes.retain(|(k, v)| k != "_format" || !v.contains("json"));
-    for (k, v) in &demandes {
-        match k.as_str() {
-            "_count" => nombre = v.parse::<i64>().ok().filter(|n| *n >= 0).ok_or_else(|| invalide("_count : un nombre"))?.min(PAGE_MAX),
-            "_apres" => apres = v.parse().map_err(|_| invalide("_apres : un nombre"))?,
-            _ => {}
-        }
-    }
-    demandes.retain(|(k, _)| k != "_count" && k != "_apres");
-    let (ou, valeurs) = conditions(r, &demandes)?;
+/// Une ressource, par son identifiant.
+pub async fn lire(ctx: &Contexte, connexion: i64, r: &Ressource, id: &str) -> Result<String, Refus> {
+    let c = ctx.base(Droit::FhirLire).await?;
+    c.query_opt(&format!("select jsonb_strip_nulls(ressource)::text from ({}) x where id::text = $2", r.sql), &[&connexion, &id])
+        .await?
+        .map(|l| l.get(0))
+        .ok_or_else(|| Refus::nouveau(Motif::Introuvable, "not-found", format!("{}/{id} introuvable", r.nom)))
+}
+
+/// Résultat d'une recherche : de la plus petite à la plus grande clé.
+pub struct Page {
+    /// Toutes pages confondues.
+    pub total: i64,
+    pub lignes: Vec<(i64, Value)>,
+    /// Il en reste après la dernière rendue.
+    pub suite: bool,
+}
+
+/// Ressources qui répondent aux critères : `nombre` au plus, après la clé `apres`.
+pub async fn chercher(ctx: &Contexte, connexion: i64, r: &Ressource, criteres: &[(String, String)], nombre: i64, apres: i64) -> Result<Page, Refus> {
+    let c = ctx.base(Droit::FhirLire).await?;
+    let (ou, valeurs) = conditions(r, criteres)?;
     let filtre = if ou.is_empty() { "true".to_string() } else { ou.iter().map(|x| format!("({x})")).collect::<Vec<_>>().join(" and ") };
     let mut p: Vec<&(dyn ToSql + Sync)> = vec![&connexion];
     p.extend(valeurs.iter().map(|v| v as &(dyn ToSql + Sync)));
@@ -363,41 +290,13 @@ async fn repondre_a(etat: &Etat, methode: &Method, chemin: &str, requete: &str, 
         .await?;
     let suite = lignes.len() as i64 > nombre;
     lignes.truncate(nombre as usize);
-    let adresse = |plus: &[(&str, String)]| {
-        let q: Vec<String> = demandes.iter().map(|(k, v)| (k.as_str(), v.clone())).chain(plus.iter().cloned()).map(|(k, v)| format!("{}={}", coder(k), coder(&v))).collect();
-        format!("{base}/{}{}{}", r.nom, if q.is_empty() { "" } else { "?" }, q.join("&"))
-    };
-    let mut liens = vec![json!({"relation": "self", "url": adresse(&[("_count", nombre.to_string())])})];
-    if let (true, Some(l)) = (suite, lignes.last()) {
-        liens.push(json!({"relation": "next", "url": adresse(&[("_count", nombre.to_string()), ("_apres", l.get::<_, i64>(0).to_string())])}));
-    }
-    let entrees: Vec<Value> = lignes
-        .iter()
-        .map(|l| {
-            let ressource: Value = serde_json::from_str(l.get(1)).unwrap_or_default();
-            json!({"fullUrl": format!("{base}/{}/{}", r.nom, l.get::<_, i64>(0)), "resource": ressource, "search": {"mode": "match"}})
-        })
-        .collect();
-    let mut b = json!({"resourceType": "Bundle", "type": "searchset", "total": total, "link": liens});
-    if !entrees.is_empty() {
-        b["entry"] = entrees.into(); // un tableau vide n'est pas permis
-    }
-    Ok(repondre(StatusCode::OK, b.to_string()))
+    let lignes = lignes.iter().map(|l| (l.get(0), serde_json::from_str(l.get(1)).unwrap_or_default())).collect();
+    Ok(Page { total, lignes, suite })
 }
 
-/// Toutes les adresses sous `/fhir`.
-pub async fn servir(State(etat): State<Arc<Etat>>, methode: Method, uri: Uri, RawQuery(requete): RawQuery, entetes: HeaderMap, corps: Bytes) -> Response {
-    let chemin = uri.path().strip_prefix("/fhir").unwrap_or_default();
-    repondre_a(&etat, &methode, chemin, requete.as_deref().unwrap_or_default(), &entetes, &corps).await.unwrap_or_else(|r| r.into_response())
-}
-
-/// `POST /api/connexion/{id}/jeton` : nouveau jeton de la connexion, rendu cette seule fois ; l'ancien ne vaut plus rien.
-#[utoipa::path(
-    post, path = "/api/connexion/{id}/jeton", tag = "Dossier patient", params(("id" = i64, Path)),
-    responses((status = 201, body = formes::Jeton)),
-)]
-pub async fn creer_jeton(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
-    let c = etat.pool.get().await?;
+/// Nouveau jeton de la connexion, rendu cette seule fois.
+pub async fn creer_jeton(ctx: &Contexte, id: i64) -> Result<Value, Erreur> {
+    let c = ctx.base(Droit::EchangesGerer).await?;
     // Deux tirages du générateur cryptographique de la base : 244 bits.
     let jeton: String = c.query_one("select replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')", &[]).await?.get(0);
     c.execute(
@@ -406,17 +305,13 @@ pub async fn creer_jeton(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> 
         &[&id, &jeton.as_bytes()],
     )
     .await?;
-    Ok(reponse::cree(json!({ "jeton": jeton })))
+    Ok(json!({ "jeton": jeton }))
 }
 
-/// `DELETE /api/connexion/{id}/jeton` : l'API FHIR ne répond plus à cette connexion.
-#[utoipa::path(
-    delete, path = "/api/connexion/{id}/jeton", tag = "Dossier patient", params(("id" = i64, Path)),
-    responses((status = 200, body = formes::Retires)),
-)]
-pub async fn retirer_jeton(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Json<Value>, Erreur> {
-    let n = etat.pool.get().await?.execute("delete from connexion_jeton where connexion_id = $1", &[&id]).await?;
-    Ok(Json(json!({ "retires": n })))
+/// L'API FHIR ne répond plus à cette connexion.
+pub async fn retirer_jeton(ctx: &Contexte, id: i64) -> Result<Value, Erreur> {
+    let n = ctx.base(Droit::EchangesGerer).await?.execute("delete from connexion_jeton where connexion_id = $1", &[&id]).await?;
+    Ok(json!({ "retires": n }))
 }
 
 #[cfg(test)]
@@ -424,7 +319,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dates_et_adresses() {
+    fn dates() {
         let d = |v: &str| critere_date(v).ok().map(|(p, d, j)| (p.to_string(), d.to_string(), j));
         assert_eq!(d("ge2026-12-01"), Some(("ge".into(), "2026-12-01".into(), true)));
         assert_eq!(d("2026-12-01T08:00:00+01:00"), Some(("eq".into(), "2026-12-01T08:00:00+01:00".into(), false)));
@@ -432,8 +327,5 @@ mod tests {
         for faux in ["2026", "ge", "2026-12-01T08:00:00", "é", "2026-12-01' or 1=1"] {
             assert_eq!(d(faux), None, "{faux}");
         }
-        assert_eq!(parametres("a=x%20y&b=%C3%A9+z").ok(), Some(vec![("a".into(), "x y".into()), ("b".into(), "é z".into())]));
-        assert!(parametres("a=%é").is_err() && parametres("a=%FF").is_err());
-        assert_eq!(coder("urn:x|é"), "urn%3Ax%7C%C3%A9");
     }
 }

@@ -44,7 +44,8 @@ Une sauvegarde faite avant la migration 013 se restaure sans la table EUDAMED (`
 
 - `migrations/` : schéma PostgreSQL. `001_schema.sql` contient le schéma complet ; les évolutions s'ajoutent en `002_…`, `003_…`. Une migration appliquée ne se modifie plus : on en ajoute une nouvelle.
 - `src/schema.rs` : description des fichiers de base. Elle fixe les tables et colonnes que l'API expose et sert à dessiner les pages.
-- `src/crud.rs` : API générique (`/api/e/{fichier}`) et historique (`/api/journal/{fichier}/{id}`).
+- `src/routes/` : routes ; `src/*.rs` : opérations, chacune avec le droit qu'elle exige.
+- `src/crud.rs`, `src/liste.rs` : API générique (`/api/e/{fichier}`), ses listes, et historique (`/api/journal/{fichier}/{id}`).
 - `web/` : pages (thème clair uniquement).
 - `front/` : futurs écrans en Vue et TypeScript, et parcours dans le navigateur ([front/README.md](front/README.md)).
 - `docs/architecture_cible.md` : couches, plan de refonte et raisons des choix, pour qui rejoint le projet.
