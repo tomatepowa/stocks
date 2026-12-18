@@ -932,6 +932,8 @@ body[data-circuit="depot"] :is(#page, #navigation, dialog), .voie-depot, .circui
 body:is([data-circuit="achats"], [data-circuit="depot"]) #page { border-top: 4px solid var(--accent); }
 body:is([data-circuit="achats"], [data-circuit="depot"]) #page::before { display: block; width: fit-content; margin: calc(-1 * var(--haut-page)) 0 6px; padding: 1px 12px 3px;
   border-radius: 0 0 8px 8px; background: var(--accent); color: #fff; font-size: 11.5px; font-weight: 600; letter-spacing: .02em; }
+/* L'en-tête d'une fiche remonte d'ordinaire dans la marge de la page : ici, il laisse sa place à l'onglet du circuit. */
+body:is([data-circuit="achats"], [data-circuit="depot"]) #page > .tete { margin-top: 0; }
 body[data-circuit="achats"] #page::before { content: "Circuit achats"; }
 body[data-circuit="depot"] #page::before { content: "Circuit dépôt et prêt"; }
 @media print { body[data-circuit] #page { border-top: 0; } body[data-circuit] #page::before { display: none; } }

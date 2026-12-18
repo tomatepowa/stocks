@@ -50,6 +50,22 @@ test("la barre du haut tient sur le plus petit écran, quel que soit le métier"
   }
 });
 
+for (const height of [577, 945]) {
+  test(`l'onglet du circuit se lit en entier au-dessus d'une fiche (hauteur ${height})`, async ({ page, request }) => {
+    const [commande] = (await (await request.get("/api/e/commande?limit=1")).json()) as { code: string }[];
+    await page.setViewportSize({ width: 1366, height });
+    await page.goto(`/commandes/${commande!.code}`);
+    await expect(page.locator("#page > .tete")).toBeVisible();
+    const marge = await page.evaluate(() => {
+      const cadre = document.querySelector("#page")!, onglet = getComputedStyle(cadre, "::before"), px = parseFloat;
+      const bas = cadre.getBoundingClientRect().top + px(getComputedStyle(cadre).borderTopWidth) + px(onglet.height)
+        + (onglet.boxSizing === "border-box" ? 0 : px(onglet.paddingTop) + px(onglet.paddingBottom));
+      return document.querySelector("#page > .tete")!.getBoundingClientRect().top - bas;
+    });
+    expect(marge, "place entre l'onglet et l'en-tête (px)").toBeGreaterThanOrEqual(0);
+  });
+}
+
 test("la page technique des écrans Vue lit l'API", async ({ page }) => {
   await page.goto("/ecrans/");
   await expect(page.getByRole("status")).toContainText("Serveur connecté");
