@@ -52,6 +52,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
+      COMPOSE_FILE: docker-compose.yml:tests/annuaires/compose.yml # avec un annuaire LDAP et un fournisseur OIDC d'essai
       TZ: Europe/Paris # comme la base : « aujourd'hui » est le même jour pour les tests et pour le serveur
     steps:
       - uses: actions/checkout@v4

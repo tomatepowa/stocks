@@ -213,13 +213,24 @@ async fn id_du_code(c: &deadpool_postgres::Object, e: &Entite, code: &str) -> Re
     }
 }
 
+/// Colonnes tues à qui n'a qu'un périmètre. Un patient peut avoir des séjours dans plusieurs établissements : la date du dernier message
+/// reçu pour lui dirait qu'il est passé ailleurs.
+pub(crate) fn colonnes_tues(ctx: &Contexte, e: &Entite) -> &'static [&'static str] {
+    if e.table == "patient" && !ctx.peut_partout(e.lecture) { &["maj_le", "traits_le"] } else { &[] }
+}
+
+/// Le JSON d'une ligne, sans ces colonnes.
+pub(crate) fn json_sans(ligne: &str, tues: &[&str]) -> String {
+    if tues.is_empty() { format!("row_to_json({ligne})") } else { format!("(to_jsonb({ligne}) - '{{{}}}'::text[])", tues.join(",")) }
+}
+
 /// Une fiche, par son identifiant ou son code, avec son étiquette.
 pub async fn lire(ctx: &Contexte, nom: &str, cle: &str) -> Result<String, Erreur> {
     let e = entite(nom)?;
-    fiche(&ctx.base(e.lecture).await?, e, cle).await
+    fiche(&ctx.base(e.lecture).await?, e, cle, colonnes_tues(ctx, e)).await
 }
 
-async fn fiche(c: &Object, e: &Entite, cle: &str) -> Result<String, Erreur> {
+async fn fiche(c: &Object, e: &Entite, cle: &str, tues: &[&str]) -> Result<String, Erreur> {
     // Ce qui désigne la fiche dans l'adresse de sa page ; rien si une autre fiche y répondrait aussi.
     let adresse = match e.adresse() {
         a if a.is_empty() || e.champ("code").is_some() => if a.is_empty() { "null".into() } else { a },
@@ -229,7 +240,8 @@ async fn fiche(c: &Object, e: &Entite, cle: &str) -> Result<String, Erreur> {
         }
     };
     let sql = format!(
-        "select row_to_json(x)::text from (select t.*, {etiq} as _etiquette, {adresse} as _adresse {derives} from {table} t where t.id = $1) x",
+        "select {ligne}::text from (select t.*, {etiq} as _etiquette, {adresse} as _adresse {derives} from {table} t where t.id = $1) x",
+        ligne = json_sans("x", tues),
         etiq = e.etiquette,
         table = e.table,
         derives = colonnes_derivees(e),
@@ -260,7 +272,7 @@ pub async fn conditionnement_texte(ctx: &Contexte, corps: ConditionnementTexte) 
         .query_one("select conditionnement_texte($1, coalesce($2, reference_retenue($3)))", &[&corps.texte, &corps.reference_id, &corps.article_id])
         .await?
         .get(0);
-    fiche(&c, entite("conditionnement")?, &id.to_string()).await
+    fiche(&c, entite("conditionnement")?, &id.to_string(), &[]).await
 }
 
 /// Garde les clés connues de l'entité ; une chaîne vide devient nulle.
@@ -372,8 +384,9 @@ pub async fn supprimer(ctx: &Contexte, nom: &str, id: i64) -> Result<(), Erreur>
 /// Historique d'une fiche, du plus récent au plus ancien : il montre ce que montre la fiche, il faut donc aussi pouvoir la lire.
 pub async fn journal(ctx: &Contexte, nom: &str, id: i64) -> Result<String, Erreur> {
     let e = entite(nom)?;
-    ctx.exiger(e.lecture)?;
-    let c = ctx.base(Droit::JournalLire).await?;
+    let c = ctx.base_pour(&[Droit::JournalLire, e.lecture]).await?;
+    // Le journal n'a pas de périmètre : c'est la fiche qui en a un.
+    c.query_opt(&format!("select 1 from {} where id = $1", e.table), &[&id]).await?.ok_or_else(introuvable)?;
     let texte: String = c
         .query_one(
             "select coalesce(json_agg(j order by j.id desc), '[]')::text from (

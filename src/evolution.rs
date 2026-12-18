@@ -54,7 +54,7 @@ pub async fn quantites(ctx: &Contexte, corps: Evolution) -> Result<String, Erreu
                 select x.n, (x.v->>'article_id')::bigint as article,
                        coalesce(x.v->>'magasin_id', x.v->>'lieu_id') is not null as cible,
                        array(select m.id from magasin m
-                              where (x.v->>'magasin_id' is null or m.id = (x.v->>'magasin_id')::bigint)
+                              where dans_perimetre(m.id) and (x.v->>'magasin_id' is null or m.id = (x.v->>'magasin_id')::bigint)
                                 and (x.v->>'etablissement_id' is null or m.etablissement_id = (x.v->>'etablissement_id')::bigint)
                                 and (x.v->>'lieu_id' is null
                                      or m.id in (select magasins_commandes_ensemble((x.v->>'lieu_id')::bigint)))) as mags
@@ -96,11 +96,11 @@ pub async fn pump(ctx: &Contexte, corps: Evolution) -> Result<String, Erreur> {
             select json_build_object('au', current_date, 'series', coalesce(json_agg(json_build_object(
                 'actuel', (select pump from valorisation where article_id = s.article and etablissement_id = s.etab),
                 'unite', (select unite_stock from article where id = s.article),
-                'avant', (select pump_apres from mouvement where article_id = s.article and proprietaire_pump = s.etab
-                             and pump_apres is not null and le < current_date - $2::int order by le desc, id desc limit 1),
+                'avant', (select pump_apres from pump_historique where article_id = s.article and proprietaire_pump = s.etab
+                             and le < current_date - $2::int order by le desc, id desc limit 1),
                 'jours', (select coalesce(json_agg(json_build_array(j.jour, j.pump) order by j.jour), '[]') from (
-                    select distinct on (le::date) le::date as jour, pump_apres as pump from mouvement
-                     where article_id = s.article and proprietaire_pump = s.etab and pump_apres is not null
+                    select distinct on (le::date) le::date as jour, pump_apres as pump from pump_historique
+                     where article_id = s.article and proprietaire_pump = s.etab
                        and le >= current_date - $2::int
                      order by le::date, le desc, id desc) j)) order by s.n), '[]'))::text
               from s",
@@ -139,6 +139,7 @@ pub async fn valeur(ctx: &Contexte, params: &Params) -> Result<String, Erreur> {
                         select article_id, magasin_source_id, proprietaire_id, tranche, -q from flux
                          where magasin_source_id is not null) x
                   join prix p on p.article_id = x.article_id and p.etablissement_id = x.prop
+                 where dans_perimetre(x.magasin_id)
                  group by 1, 2, 3, 4
             ),
             -- PUMP de chaque article et propriétaire à la fin des tranches où il a changé.
@@ -146,16 +147,16 @@ pub async fn valeur(ctx: &Contexte, params: &Params) -> Result<String, Erreur> {
                 select distinct on (article_id, prop, tranche) article_id, prop, tranche, pump
                   from (select m.article_id, m.proprietaire_pump as prop, (current_date - m.le::date) / $2::int as tranche,
                                m.pump_apres as pump, m.le, m.id
-                          from mouvement m join prix p on p.article_id = m.article_id and p.etablissement_id = m.proprietaire_pump
-                         where m.pump_apres is not null and m.le >= current_date - $1::int) c
+                          from pump_historique m join prix p on p.article_id = m.article_id and p.etablissement_id = m.proprietaire_pump
+                         where m.le >= current_date - $1::int) c
                  order by article_id, prop, tranche, le desc, id desc
             ),
             -- PUMP d'avant la période ; à défaut d'historique, le PUMP actuel.
             avant as materialized (
                 select p.article_id, p.etablissement_id as prop, coalesce(
-                    (select m.pump_apres from mouvement m
+                    (select m.pump_apres from pump_historique m
                       where m.article_id = p.article_id and m.proprietaire_pump = p.etablissement_id
-                        and m.pump_apres is not null and m.le < current_date - $1::int order by m.le desc, m.id desc limit 1),
+                        and m.le < current_date - $1::int order by m.le desc, m.id desc limit 1),
                     p.pump) as pump
                   from prix p
             ),

@@ -4,6 +4,11 @@
 /** « 18/12/2026 14:05 ». */
 const dateHeureFr = (v) => new Date(v).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
 
+const ORIGINES = { local: "Mot de passe tenu ici", oidc: "Annuaire, par sa page de connexion (OIDC)", ldap: "Annuaire, même mot de passe que le poste (LDAP)" };
+
+/** « Préparateur · PUI001 – PUI Clinique des Pins » ; rien de plus si le profil est donné partout. */
+const attributionTexte = (a, profil) => `${esc(profil.get(a.profil_id)?.libelle)}${a.perimetre === "partout" ? "" : ` <span class="cp-lieu">· ${a.lieu ? avecCodes(a.lieu) : "lieu effacé"}</span>`}`;
+
 const GENRES_PROGRAMME = { collecteur: "Collecteur des référentiels", dossier_patient: "Dossier patient, par HTTP" };
 
 async function pageComptes() {
@@ -13,7 +18,7 @@ async function pageComptes() {
     gereComptes ? api("/api/comptes") : vide(), gereComptes ? api("/api/programmes") : vide(), gereComptes ? api("/api/comptes/historique") : vide()]);
   const profil = new Map(profils.map((p) => [p.id, p]));
   const libelles = new Map(domaines.flatMap((x) => x.droits.map((y) => [y.droit, y.libelle])));
-  const etatCompte = (c) => (c.utilisable ? (c.mot_de_passe_provisoire ? `<span class="badge petit attention">mot de passe provisoire</span>` : "Actif")
+  const etatCompte = (c) => (c.utilisable ? (c.mot_de_passe_provisoire ? `<span class="badge petit attention">mot de passe provisoire</span>` : c.origine === "local" ? "Actif" : `Actif <span class="badge petit">annuaire</span>`)
     : `<span class="badge petit gris">${c.actif ? "date de fin passée" : "désactivé"}</span>`);
 
   $("#page").innerHTML = `
@@ -21,7 +26,7 @@ async function pageComptes() {
     ${gereComptes ? `<section class="panneau-admin cp-bloc"><div class="cp-tete"><h3>Comptes</h3><button type="button" class="principal" id="cp-compte">Nouveau compte</button></div>
       <div class="tableau"><table class="cp-comptes"><thead><tr><th>Identifiant</th><th>Nom</th><th>Prénom</th><th>Profils</th><th>Fin</th><th>État</th><th data-fixe></th></tr></thead>
       <tbody>${comptes.map((c) => `<tr class="${c.utilisable ? "" : "inactif"}"><td>${codeHtml(c.identifiant)}</td><td>${esc(c.nom)}</td><td>${esc(c.prenom || "")}</td>
-        <td>${c.profils.map((p) => esc(profil.get(p)?.libelle)).join(", ") || `<span class="badge petit alerte">aucun : ne peut rien faire</span>`}</td>
+        <td>${c.attributions.map((a) => attributionTexte(a, profil)).join("<br>") || `<span class="badge petit alerte">aucun : ne peut rien faire</span>`}</td>
         <td data-v="${c.fin_le || ""}">${c.fin_le ? dateFr(c.fin_le) : ""}</td><td>${etatCompte(c)}</td>
         <td><button type="button" class="petit" data-compte="${c.id}">Modifier</button></td></tr>`).join("")}</tbody></table></div></section>` : ""}
     <section class="panneau-admin cp-bloc"><div class="cp-tete"><h3>Profils</h3>${gereProfils ? `<button type="button" id="cp-profil">Nouveau profil</button>` : ""}</div>
@@ -40,8 +45,8 @@ async function pageComptes() {
 
   for (const t of $$("#page table")) activerTableau(t);
   const cliquer = (sel, faire) => { for (const b of $$(sel)) b.addEventListener("click", () => faire(b)); };
-  cliquer("#cp-compte", () => saisirCompte(null, profils));
-  cliquer("[data-compte]", (b) => saisirCompte(comptes.find((c) => c.id === Number(b.dataset.compte)), profils));
+  cliquer("#cp-compte", () => saisirCompte(null, profils, domaines));
+  cliquer("[data-compte]", (b) => saisirCompte(comptes.find((c) => c.id === Number(b.dataset.compte)), profils, domaines));
   cliquer("#cp-profil", () => saisirProfil(null, domaines));
   cliquer("[data-profil]", (b) => saisirProfil(profil.get(Number(b.dataset.profil)), domaines, !gereProfils));
   cliquer("#cp-programme", saisirProgramme);
@@ -60,10 +65,10 @@ const objetHistorique = (h) => (h.fichier === "profil_droit" ? `Profil ${h.profi
 
 function changementHistorique(h, libelles) {
   const d = h.apres || h.avant || {}, retire = h.operation === "suppression";
-  if (h.fichier === "compte_profil") return `${retire ? "profil retiré" : "profil donné"} : ${h.profil}`;
+  if (h.fichier === "compte_profil") return `${retire ? "profil retiré" : "profil donné"} : ${h.profil}${d.perimetre === "partout" ? "" : ` (${PERIMETRES[d.perimetre] || d.perimetre} n° ${d.perimetre_id})`}`;
   if (h.fichier === "profil_droit") return `${retire ? "droit retiré" : "droit ajouté"} : ${libelles.get(d.droit) || d.droit}`;
   if (h.operation !== "modification") return h.operation;
-  const noms = { nom: "nom", prenom: "prénom", actif: "actif", fin_le: "date de fin", libelle: "libellé", description: "description" };
+  const noms = { nom: "nom", prenom: "prénom", actif: "actif", fin_le: "date de fin", origine: "mot de passe tenu par", reference_externe: "personne de l'annuaire", libelle: "libellé", description: "description" };
   const dire = (v) => (v === true ? "oui" : v === false ? "non" : v || "vide");
   return Object.keys(noms).filter((k) => (h.avant || {})[k] !== (h.apres || {})[k]).map((k) => `${noms[k]} : ${dire(h.avant[k])} → ${dire(h.apres[k])}`).join(", ");
 }
@@ -103,7 +108,27 @@ function fenetreCompte(titre, champs, oui, envoyer, { sansRetour = false, large 
   });
 }
 
-async function saisirCompte(c, profils) {
+const PERIMETRES = { entite_juridique: "Entités juridiques", etablissement: "Établissements", pui: "PUI", magasin: "Magasins" };
+
+/** Choix du lieu d'un profil : partout, ou l'un des lieux, par genre. */
+async function choixPerimetres() {
+  const groupes = await Promise.all(Object.entries(PERIMETRES).map(async ([genre, titre]) => [genre, titre, await api(`/api/e/${genre}?actif=true`)]));
+  return (a) => {
+    const voulu = `${a.perimetre}/${a.perimetre_id || ""}`, option = (v, t) => `<option value="${esc(v)}" ${v === voulu ? "selected" : ""}>${esc(t)}</option>`;
+    const connu = a.perimetre === "partout" || groupes.some(([g, , l]) => g === a.perimetre && l.some((x) => x.id === a.perimetre_id));
+    return `${option("partout/", "Partout dans le groupe")}${connu ? "" : option(voulu, a.lieu || "Lieu effacé")}${groupes.map(([genre, titre, l]) =>
+      `<optgroup label="${titre}">${l.map((x) => option(`${genre}/${x.id}`, x._etiquette)).join("")}</optgroup>`).join("")}`;
+  };
+}
+
+async function saisirCompte(c, profils, domaines) {
+  const [perimetres, { d: moyens }] = await Promise.all([choixPerimetres(), appelSession("GET", "/api/session")]);
+  const groupe = new Map(domaines.flatMap((x) => x.droits.filter((y) => y.du_groupe).map((y) => [y.droit, y.libelle])));
+  const origines = Object.keys(ORIGINES).filter((o) => o === "local" || (moyens && moyens[o]) || (c && c.origine === o));
+  const ligne = (a) => `<div class="cp-attribution"><select name="profil" aria-label="Profil">${a.profil_id ? "" : `<option value="">Choisir un profil…</option>`}${profils.map((p) =>
+    `<option value="${p.id}" ${p.id === a.profil_id ? "selected" : ""}>${esc(p.libelle)}</option>`).join("")}</select>
+    <select name="perimetre" aria-label="Où">${perimetres(a)}</select><button type="button" class="discret petit cp-retirer" title="Retirer ce profil">✕</button>
+    <p class="aide-champ cp-limite" hidden></p></div>`;
   const soi = !!c && c.id === compteAffiche();
   const champ = (nom, lib, type, v, plus = "") => `<label class="champ"><span>${lib}</span><input type="${type}" name="${nom}" value="${esc(v || "")}" ${plus}></label>`;
   let cree = null;
@@ -112,23 +137,45 @@ async function saisirCompte(c, profils) {
       ${champ("nom", "Nom", "text", c && c.nom, "required")}${champ("prenom", "Prénom", "text", c && c.prenom)}
       ${champ("fin_le", "Dernier jour (remplaçant, stagiaire)", "date", c && c.fin_le)}</div>
     ${c ? `<label class="interrupteur"><input type="checkbox" name="actif" ${c.actif ? "checked" : ""}><span>Peut se connecter</span></label>` : ""}
-    <fieldset class="cp-droits" ${soi ? "disabled" : ""}><legend>Profils, partout dans le groupe</legend>
-      ${profils.map((p) => `<label class="interrupteur"><input type="checkbox" name="profil" value="${p.id}" ${c && c.profils.includes(p.id) ? "checked" : ""}><span>${esc(p.libelle)}</span></label>`).join("")}
+    ${origines.length > 1 ? `<label class="champ"><span>Connexion</span><select name="origine" ${soi ? "disabled" : ""}>${origines.map((o) => `<option value="${o}" ${o === (c ? c.origine : "local") ? "selected" : ""}>${ORIGINES[o]}</option>`).join("")}</select></label>` : ""}
+    <fieldset class="cp-droits" ${soi ? "disabled" : ""}><legend>Profils, et où ils valent</legend>
+      <div class="cp-attributions">${(c ? c.attributions : [{ perimetre: "partout" }]).map(ligne).join("")}</div>
+      <button type="button" class="discret petit cp-ajouter">+ Ajouter un profil</button>
       ${soi ? `<p class="aide-champ">Personne ne change ses propres profils : demandez à une autre personne qui gère les comptes.</p>` : ""}</fieldset>
-    ${c ? "" : `<p class="aide-champ">L'identifiant ne change plus ensuite : il signe tout ce que fait la personne. Un mot de passe provisoire sera affiché une fois.</p>`}`,
+    ${c ? "" : `<p class="aide-champ">L'identifiant ne change plus ensuite : il signe tout ce que fait la personne. ${origines.length > 1 ? "Pour l'annuaire, c'est l'identifiant qu'elle y a. " : ""}Un compte local reçoit un mot de passe provisoire, affiché une fois.</p>`}`,
   c ? "Enregistrer" : "Créer le compte", async (form) => {
     const f = form.elements, corps = { nom: f.nom.value, prenom: f.prenom.value, fin_le: f.fin_le.value };
-    if (!soi) corps.profils = $$("[name=profil]:checked", form).map((x) => ({ profil_id: Number(x.value) }));
+    if (!soi) {
+      corps.profils = $$(".cp-attribution", form).filter((l) => $("[name=profil]", l).value).map((l) => {
+        const [perimetre, lieu] = $("[name=perimetre]", l).value.split("/");
+        return { profil_id: Number($("[name=profil]", l).value), perimetre, perimetre_id: lieu ? Number(lieu) : null };
+      });
+      if (f.origine) corps.origine = f.origine.value;
+    }
     if (c) await api(`/api/comptes/${c.id}`, { method: "PUT", body: JSON.stringify({ ...corps, actif: f.actif.checked }) });
     else cree = { nom: f.identifiant.value, ...(await api("/api/comptes", { method: "POST", body: JSON.stringify({ ...corps, identifiant: f.identifiant.value }) })) };
   }, { autres: c && !soi && c.origine === "local" ? `<button type="button" class="discret cp-mdp">Mot de passe oublié…</button>` : "" });
+  const zone = $(".cp-attributions", etat.fenetreCompte);
+  /** Dit ce qu'un profil donné sur un lieu n'ouvre pas : ce qui est commun à tout le groupe. */
+  const prevenir = () => {
+    for (const l of $$(".cp-attribution", zone)) {
+      const p = profils.find((x) => x.id === Number($("[name=profil]", l).value)), m = $(".cp-limite", l);
+      const perdus = !p || $("[name=perimetre]", l).value === "partout/" ? [] : p.tous_droits ? [...groupe.values()] : p.droits.filter((x) => groupe.has(x)).map((x) => groupe.get(x));
+      m.hidden = !perdus.length;
+      m.textContent = perdus.length ? `Sans effet sur un seul lieu, car commun à tout le groupe : ${perdus.join(", ")}.` : "";
+    }
+  };
+  zone.addEventListener("change", prevenir);
+  zone.addEventListener("click", (ev) => { const b = ev.target.closest(".cp-retirer"); if (b) b.closest(".cp-attribution").remove(); });
+  $(".cp-ajouter", etat.fenetreCompte).addEventListener("click", () => { zone.insertAdjacentHTML("beforeend", ligne({ perimetre: "partout" })); $("select", zone.lastElementChild).focus(); });
+  prevenir();
   $(".cp-mdp", etat.fenetreCompte)?.addEventListener("click", async () => {
     etat.fenetreCompte.close();
     if (!(await demander(`Nouveau mot de passe pour ${nomDe(c)} ?\nL'ancien ne vaut plus rien, et ses sessions ouvertes se ferment.`, "Donner un mot de passe provisoire"))) return;
     await agirCompte(async () => montrerUneFois("Mot de passe provisoire", c.identifiant, (await api(`/api/comptes/${c.id}/mot_de_passe`, { method: "POST" })).mot_de_passe));
   });
   if (!(await attente)) return;
-  if (cree) await montrerUneFois("Mot de passe provisoire", cree.nom, cree.mot_de_passe);
+  if (cree && cree.mot_de_passe) await montrerUneFois("Mot de passe provisoire", cree.nom, cree.mot_de_passe);
   pageComptes();
 }
 
@@ -141,7 +188,7 @@ async function saisirProfil(p, domaines, lecture = false) {
     <div class="cp-domaines">${domaines.map((x) => `<fieldset class="cp-droits" ${fige ? "disabled" : ""}><legend>${esc(x.domaine)}</legend>
       ${x.droits.map((y) => `<label class="interrupteur"><input type="checkbox" name="droit" value="${y.droit}" ${a(y.droit) ? "checked" : ""}><span>${esc(y.libelle.charAt(0).toUpperCase() + y.libelle.slice(1))}</span></label>`).join("")}
       ${fige || x.droits.length < 2 ? "" : `<button type="button" class="discret petit cp-tous">Tout cocher</button>`}</fieldset>`).join("")}</div>
-    ${fige ? "" : `<p class="aide-champ">Un droit n'en comprend pas un autre : pour gérer les articles, il faut aussi pouvoir les consulter. Sans « Ouvrir le logiciel », rien ne s'affiche.</p>`}`,
+    ${fige ? "" : `<p class="aide-champ">Un droit n'en comprend pas un autre : pour gérer les articles, il faut aussi pouvoir les consulter. Sans « Ouvrir le logiciel », rien ne s'affiche. Ce qui change les articles, les fournisseurs, les réglages, les référentiels, les échanges ou les comptes vaut pour tout le groupe : seulement dans un profil donné partout.</p>`}`,
   fige ? "" : "Enregistrer", async (form) => {
     const corps = { libelle: form.elements.libelle.value, description: form.elements.description.value, droits: $$("[name=droit]:checked", form).map((x) => x.value) };
     await api(p ? `/api/profils/${p.id}` : "/api/profils", { method: p ? "PUT" : "POST", body: JSON.stringify(corps) });

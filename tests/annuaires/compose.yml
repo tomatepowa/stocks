@@ -1,0 +1,36 @@
+# Annuaires d'essai, à côté de la pile : un OpenLDAP et un faux fournisseur OIDC. Rien de tout cela ne va chez un client.
+#   COMPOSE_PATH_SEPARATOR=: COMPOSE_FILE=docker-compose.yml:tests/annuaires/compose.yml docker compose up -d --build --wait
+services:
+  serveur:
+    environment:
+      STOCKS_ANNUAIRE_EN_CLAIR: "oui"
+      STOCKS_ADRESSE: http://127.0.0.1:${PORT_SERVEUR:-8090}
+      STOCKS_OIDC_EMETTEUR: http://oidc:9000
+      STOCKS_OIDC_CLIENT: stocks
+      STOCKS_OIDC_SECRET: secret d'essai
+      STOCKS_OIDC_LIBELLE: le compte d'essai
+      STOCKS_LDAP_ADRESSE: ldap://ldap
+      STOCKS_LDAP_BASE: ou=personnes,dc=clinique,dc=test
+      STOCKS_LDAP_COMPTE: cn=admin,dc=clinique,dc=test
+      STOCKS_LDAP_MOT_DE_PASSE: annuaire
+
+  oidc:
+    image: python:3.13-slim-trixie
+    command: python -u /oidc.py
+    init: true
+    environment:
+      PORT_OIDC: ${PORT_OIDC:-9000}
+    ports:
+      - "127.0.0.1:${PORT_OIDC:-9000}:9000"
+    volumes:
+      - ./tests/annuaires/oidc.py:/oidc.py:ro
+
+  ldap:
+    image: osixia/openldap:1.5.0
+    command: --copy-service
+    environment:
+      LDAP_ORGANISATION: Clinique d'essai
+      LDAP_DOMAIN: clinique.test
+      LDAP_ADMIN_PASSWORD: annuaire
+    volumes:
+      - ./tests/annuaires/personnes.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/personnes.ldif:ro

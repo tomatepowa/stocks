@@ -224,8 +224,8 @@ select coalesce(json_agg(json_build_object(
   left join ref_ucd u on u.ucd7 = x.ucd7 left join ref_lpp q on q.code = x.lpp
   -- Réception du lot délivré ; sans elle, la dernière du même propriétaire.
   left join lateral (
-      select q.prix_unitaire, q.fournisseur_id from mouvement q
-       where p.prix = 'achat' and q.type = 'reception' and q.article_id = x.article_id and q.le <= x.le
+      select q.prix_unitaire, q.fournisseur_id from entree_recue q
+       where p.prix = 'achat' and q.article_id = x.article_id and q.le <= x.le
          and (q.lot = x.lot or q.proprietaire_destination_id = x.proprietaire_id)
        order by (q.lot is not null and x.lot is not null and q.lot = x.lot) desc, (q.proprietaire_destination_id is not distinct from x.proprietaire_id) desc,
                 (q.reference_id is not distinct from x.reference_id) desc, q.le desc, q.id desc limit 1) k on true

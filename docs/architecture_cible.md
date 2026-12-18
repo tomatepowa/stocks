@@ -1,8 +1,8 @@
 # Architecture cible et plan de refonte
 
 Pour les développeurs qui rejoignent le projet : où va le code, dans quel ordre, et pourquoi. Décidé en décembre 2026.
-**Où on en est** : étapes 0 à 2 faites, et l'étape 3 en version réduite : on se connecte, et un profil est une liste de droits. Restent de l'étape 3
-la répartition des droits entre profils, le périmètre, OIDC et LDAP (voir plus bas) ; la suite est l'étape 4.
+**Où on en est** : étapes 0 à 3 faites : on se connecte, par un compte d'ici ou par l'annuaire de l'établissement, avec des profils qui valent partout
+ou sur un lieu. La suite est l'étape 4.
 Les profils et leurs droits sont dans [profils_et_droits.md](profils_et_droits.md).
 
 ## Les couches
@@ -108,8 +108,8 @@ Les principes :
 
 - **Comptes** (`compte`) : identifiant définitif, date de fin facultative ; un compte se désactive, il ne s'efface pas. Le mot de passe (Argon2id)
   est dans une table à part (`compte_secret`), que ni l'API ni le journal ne lisent. Provisoire, il ne sert qu'à en choisir un autre.
-- **Profils** (`profil`, `profil_droit`) : une liste de droits, cochés dans Réglages › Comptes et profils. Un seul est livré, « Tous les droits »
-  (`tous_droits`) : il comprend aussi tout droit ajouté plus tard au code. Un compte peut en cumuler plusieurs.
+- **Profils** (`profil`, `profil_droit`) : une liste de droits, cochés dans Réglages › Comptes et profils. Seize sont livrés, à ajuster
+  ([profils_et_droits.md](profils_et_droits.md)), et « Tous les droits » (`tous_droits`), qui comprend aussi tout droit ajouté plus tard au code. Un compte peut en cumuler plusieurs.
 - **Sessions en base** : le cookie porte un jeton aléatoire, la base n'en garde que l'empreinte. Tout est relu à chaque demande : compte désactivé,
   profil ou mot de passe changé valent aussitôt. Expiration après inactivité et durée maximale : réglages `session_inactivite_min`, `session_duree_h`.
 - **Demandes venues d'ailleurs** : une écriture demandée par un autre site est refusée (`proteger`). L'écran dit pour quel compte il a été dessiné
@@ -121,16 +121,35 @@ Les principes :
 - **À l'écran** (`web/session.js`, `front/src/api/session.ts`) : `peut("ArticlesGerer")`, le nom du droit étant celui du Rust. Session expirée : on se
   reconnecte par-dessus la saisie, fenêtres comprises, et la demande repart.
 
+- **Périmètre** (`compte_profil.perimetre`) : partout, une entité juridique, un établissement, une PUI ou un magasin. Il tient dans la base
+  (migration 025, *Row-Level Security*) : une connexion limitée prend le rôle `stocks_limite`, et chaque table montre et laisse écrire ce que ses
+  politiques permettent, quel que soit l'écran ou la requête. « Partout » ne filtre rien et ne coûte rien. Deux profils sur deux lieux : on agit là où
+  un profil le permet. On écrit seulement chez soi, mais un transfert vers un autre site part normalement.
+  - **Droits du groupe** (articles, fournisseurs, réglages, référentiels, échanges, comptes) : ils ne valent que dans un profil donné partout.
+  - **Patients** : un patient se voit dès qu'un de ses séjours est dans le périmètre, avec ces séjours-là seulement ; rien ne dit qu'il en a eu ailleurs.
+  - **Registre** : refusé si une partie de ses mouvements est hors du périmètre, plutôt qu'incomplet.
+- **Stupéfiants** : les manier, les détruire et passer outre une règle ont chacun leur droit, vérifié sur le mouvement lui-même.
+- **Annuaire** (`src/annuaire.rs`) : OIDC (code, PKCE, signature du jeton vérifiée) ou LDAP (recherche, puis essai du mot de passe). Il dit qui est la
+  personne ; son compte se crée ici d'avance, avec ses profils, et se relie à elle à la première connexion (`reference_externe`). Ni mot de passe
+  gardé ici, ni groupes de l'annuaire traduits en profils. Réglages dans le [README](../README.md).
+
+### Quand on ajoute quelque chose en base
+
+Le cas PER04 échoue si c'est oublié :
+
+- une **table** qui nomme un lieu (magasin, établissement, PUI, UF, séjour, mouvement…) a ses politiques ;
+- une **vue** est `security_invoker` : elle se lit avec le périmètre de qui la lit ;
+- une **fonction de trigger** est `security definer` : une règle voit toute la base.
+
 ### Ce qui reste
 
-- **La répartition des droits entre profils** : un réglage, à décider d'après [profils_et_droits.md](profils_et_droits.md).
-- **Le périmètre** (quelle PUI, quels magasins) : sa place est faite dans `compte_profil`, mais seul « partout » est accepté ; le reste est refusé, pour
-  ne pas laisser croire qu'il s'applique.
-- **OIDC et LDAP** : `compte.origine` et `compte.reference_externe` sont prêts ; un compte venu de l'annuaire n'aura pas de mot de passe ici.
 - **Les anciens écrans** ne masquent pas les boutons sans droit (sauf Comptes et profils) : ils affichent le refus. Chaque page le fera à sa conversion.
 - **Les données sensibles d'une fiche** : un droit ouvre une fiche entière, pas une colonne. Qui lit le stock en lit aussi la valeur, qui lit les
   mouvements en lit le séjour et le prix.
-- **Stupéfiants et passer outre** : pas encore de droits à part.
+- **UF et services** : pas de périmètre par UF ; un cadre de service reçoit le magasin de son armoire.
+- **Seuils** (montant d'une commande, écart d'inventaire), destruction à deux, horaires de garde, trace des consultations d'un patient : à faire.
+- **OIDC** : essayé contre un faux fournisseur, LDAP contre OpenLDAP ; à essayer chez le client avec le sien (Entra ID, Keycloak, Active Directory).
+  Une autorité de certification interne doit être ajoutée à l'image du serveur.
 
 ## Exploitation, avant le premier client
 

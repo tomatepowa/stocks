@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use tokio::sync::Semaphore;
 use utoipa::ToSchema;
 
+use crate::annuaire::{Depart, Oidc};
 use crate::socle::{Contexte, Droit, Erreur, Etat, Motif};
 
 const LONGUEUR_MIN: usize = 12;
@@ -136,31 +137,102 @@ pub async fn connecter(etat: &Arc<Etat>, Identifiants { identifiant, mot_de_pass
     compter_essai(&c, &identifiant).await?;
     let compte = c
         .query_opt(
-            "select c.id, s.empreinte from compte c join compte_secret s on s.compte_id = c.id
-              where c.identifiant = $1 and c.origine = 'local' and compte_utilisable(c)",
+            "select c.id, c.origine, s.empreinte from compte c left join compte_secret s on s.compte_id = c.id
+              where c.identifiant = $1 and compte_utilisable(c)",
             &[&identifiant],
         )
         .await?
-        .map(|l| (l.get::<_, i64>(0), l.get::<_, String>(1)));
-    drop(c); // pas de connexion occupée pendant un hachage
+        .map(|l| (l.get::<_, i64>(0), l.get::<_, String>(1), l.get::<_, Option<String>>(2)));
+    drop(c); // pas de connexion occupée pendant un hachage, ni en attendant l'annuaire
+    if let (Some((compte, origine, _)), Some(ldap)) = (&compte, &etat.annuaires().ldap) {
+        if origine == "ldap" {
+            let personne = ldap.reconnaitre(&identifiant, &mot_de_passe).await?.ok_or_else(incorrect)?;
+            return ouvrir_session(&ctx, *compte, Preuve::Annuaire { origine, reference: &personne.reference }, &identifiant).await?.ok_or_else(incorrect);
+        }
+    }
+    let compte = compte.filter(|(_, origine, _)| origine == "local").and_then(|(id, _, empreinte)| Some((id, empreinte?)));
     let bon = correspond(mot_de_passe, compte.as_ref().map(|(_, e)| e.clone())).await?;
     let Some((compte, attendue)) = compte.filter(|_| bon) else { return Err(incorrect()) };
+    ouvrir_session(&ctx, compte, Preuve::MotDePasse(&attendue), &identifiant).await?.ok_or_else(incorrect)
+}
 
+/// Ce qui vient de prouver l'identité, revérifié dans la transaction qui ouvre la session.
+enum Preuve<'a> {
+    /// Empreinte du mot de passe accepté.
+    MotDePasse(&'a str),
+    Annuaire { origine: &'a str, reference: &'a str },
+}
+
+/// Ouvre la session et rend son jeton ; rien si le compte a changé entre-temps, ou s'il est à une autre personne de l'annuaire.
+async fn ouvrir_session(ctx: &Contexte, compte: i64, preuve: Preuve<'_>, identifiant: &str) -> Result<Option<String>, Erreur> {
     let mut c = ctx.base_de_connexion().await?;
     let tx = ctx.transaction(&mut c).await?;
-    // Désactivé, ou mot de passe changé, pendant la vérification : refusé.
-    tx.query_opt(
-        "select 1 from compte c join compte_secret s on s.compte_id = c.id where c.id = $1 and s.empreinte = $2 and compte_utilisable(c) for share",
-        &[&compte, &attendue],
-    )
-    .await?
-    .ok_or_else(incorrect)?;
+    let bon = match preuve {
+        Preuve::MotDePasse(empreinte) => {
+            tx.query_opt(
+                "select 1 from compte c join compte_secret s on s.compte_id = c.id
+                  where c.id = $1 and c.origine = 'local' and s.empreinte = $2 and compte_utilisable(c) for share",
+                &[&compte, &empreinte],
+            )
+            .await?
+        }
+        Preuve::Annuaire { origine, reference } => {
+            let l = tx
+                .query_opt(
+                    "select reference_externe from compte c where id = $1 and origine = $2 and coalesce(reference_externe, $3) = $3 and compte_utilisable(c) for update",
+                    &[&compte, &origine, &reference],
+                )
+                .await?;
+            if l.as_ref().is_some_and(|l| l.get::<_, Option<String>>(0).is_none()) {
+                tx.execute("update compte set reference_externe = $2 where id = $1", &[&compte, &reference]).await?;
+            }
+            l
+        }
+    };
+    if bon.is_none() {
+        return Ok(None);
+    }
     tx.execute("delete from essai_connexion where identifiant = encode(sha256($1), 'hex')", &[&identifiant.as_bytes()]).await?;
     tx.execute("delete from session where ouverte_le < now() - interval '1 day'", &[]).await?;
     let jeton = jeton();
     tx.execute("insert into session (compte_id, empreinte) values ($1, encode(sha256($2), 'hex'))", &[&compte, &jeton.as_bytes()]).await?;
     tx.commit().await?;
-    Ok(jeton)
+    Ok(Some(jeton))
+}
+
+/// Ce que propose la page de connexion : le bouton de l'annuaire, s'il y en a un.
+pub fn moyens(etat: &Arc<Etat>) -> Value {
+    json!({ "oidc": etat.annuaires().oidc.as_ref().map(|o| &o.libelle), "ldap": etat.annuaires().ldap.is_some() })
+}
+
+fn oidc(etat: &Arc<Etat>) -> Result<&Oidc, Erreur> {
+    etat.annuaires().oidc.as_ref().ok_or_else(|| Erreur::introuvable("La connexion par l'annuaire n'est pas réglée sur ce serveur"))
+}
+
+/// Départ vers le fournisseur OIDC : ce que le navigateur garde, et l'adresse où l'envoyer.
+pub async fn partir_oidc(etat: &Arc<Etat>) -> Result<(Depart, String), Erreur> {
+    let depart = Depart { etat: jeton(), nonce: jeton(), verificateur: jeton() };
+    let adresse = oidc(etat)?.partir(Contexte::technique(etat, "connexion", &[]).http(), &depart).await?;
+    Ok((depart, adresse))
+}
+
+/// Retour du fournisseur : ouvre la session du compte relié à cette personne, ou, la première fois, de celui qui porte son identifiant.
+pub async fn revenir_oidc(etat: &Arc<Etat>, depart: &Depart, code: &str) -> Result<String, Erreur> {
+    let ctx = Contexte::technique(etat, "connexion", &[]);
+    let personne = oidc(etat)?.revenir(ctx.http(), depart, code).await?;
+    let compte: Option<i64> = ctx
+        .base_de_connexion()
+        .await?
+        .query_opt(
+            "select id from compte where origine = 'oidc' and (reference_externe = $1 or reference_externe is null and identifiant = $2)
+              order by reference_externe is null limit 1",
+            &[&personne.reference, &personne.identifiant],
+        )
+        .await?
+        .map(|l| l.get(0));
+    let inconnu = || refuse(Motif::NonIdentifie, "Aucun compte actif ne vous correspond dans ce logiciel : demandez à une personne qui gère les comptes");
+    let preuve = Preuve::Annuaire { origine: "oidc", reference: &personne.reference };
+    ouvrir_session(&ctx, compte.ok_or_else(inconnu)?, preuve, &personne.identifiant).await?.ok_or_else(inconnu)
 }
 
 /// Compte l'essai avant de le vérifier : en lancer cent à la fois ne fait pas passer à travers. À partir du cinquième, attente de
@@ -209,15 +281,15 @@ pub async fn qui_suis_je(ctx: &Contexte) -> Result<Value, Erreur> {
     let c = ctx.base_de_connexion().await?;
     let l = c
         .query_one(
-            "select identifiant, nom, prenom, (select valeur::int from parametre where cle = 'session_inactivite_min') from compte where id = $1",
+            "select identifiant, nom, prenom, (select valeur::int from parametre where cle = 'session_inactivite_min'), origine from compte where id = $1",
             &[&id],
         )
         .await?;
     let provisoire = ctx.personne().is_some_and(|p| p.provisoire);
     Ok(json!({
         "id": id, "identifiant": l.get::<_, String>(0), "nom": l.get::<_, String>(1), "prenom": l.get::<_, Option<String>>(2),
-        "mot_de_passe_provisoire": provisoire, "inactivite_min": l.get::<_, i32>(3),
-        "droits": if provisoire { Vec::new() } else { ctx.droits() },
+        "origine": l.get::<_, String>(4), "mot_de_passe_provisoire": provisoire, "inactivite_min": l.get::<_, i32>(3),
+        "droits": if provisoire { Vec::new() } else { ctx.droits() }, "magasins": ctx.mes_magasins(),
     }))
 }
 
@@ -272,7 +344,10 @@ pub async fn lister(ctx: &Contexte) -> Result<String, Erreur> {
         "select coalesce(json_agg(x order by not x.utilisable, x.nom, x.prenom, x.id), '[]')::text from (
             select c.id, c.identifiant, c.nom, c.prenom, c.actif, c.fin_le, c.origine, compte_utilisable(c) utilisable,
                    coalesce(s.provisoire, false) mot_de_passe_provisoire,
-                   array(select cp.profil_id from compte_profil cp where cp.compte_id = c.id order by cp.profil_id) profils
+                   array(select distinct cp.profil_id from compte_profil cp where cp.compte_id = c.id order by cp.profil_id) profils,
+                   coalesce((select json_agg(json_build_object('profil_id', cp.profil_id, 'perimetre', cp.perimetre, 'perimetre_id', cp.perimetre_id,
+                                                               'lieu', libelle_perimetre(cp.perimetre, cp.perimetre_id)) order by cp.profil_id, cp.id)
+                               from compte_profil cp where cp.compte_id = c.id), '[]') attributions
               from compte c left join compte_secret s on s.compte_id = c.id) x",
         &[],
     )
@@ -285,9 +360,16 @@ pub async fn lister(ctx: &Contexte) -> Result<String, Erreur> {
 #[serde(default)]
 pub struct Attribution {
     profil_id: i64,
-    /// `partout` (par défaut). Les autres (une PUI, un établissement…) sont refusés tant que le serveur ne les applique pas.
+    /// `partout` (par défaut), `entite_juridique`, `etablissement`, `pui` ou `magasin`.
     perimetre: Option<String>,
+    /// Le lieu, sauf pour `partout`.
     perimetre_id: Option<i64>,
+}
+
+impl Attribution {
+    fn cle(&self) -> (i64, &str, Option<i64>) {
+        (self.profil_id, self.perimetre.as_deref().unwrap_or("partout"), self.perimetre_id)
+    }
 }
 
 #[derive(Default, Deserialize, ToSchema)]
@@ -299,31 +381,56 @@ pub struct NouveauCompte {
     /// Dernier jour où la personne peut se connecter.
     fin_le: Option<String>,
     profils: Vec<Attribution>,
+    /// Qui vérifie son mot de passe : `local` (par défaut), `oidc` ou `ldap`. L'annuaire la reconnaît à son identifiant la première fois.
+    origine: Option<String>,
 }
 
-/// Compte et mot de passe provisoire, montré cette seule fois.
+/// Refuse un annuaire que ce serveur ne connaît pas : le compte ne pourrait pas entrer.
+fn verifier_origine(ctx: &Contexte, origine: &str) -> Result<(), Erreur> {
+    let regle = match origine {
+        "local" => true,
+        "oidc" => ctx.annuaires().oidc.is_some(),
+        "ldap" => ctx.annuaires().ldap.is_some(),
+        _ => return Err(Erreur::invalide("Origine d'un compte : local, oidc ou ldap")),
+    };
+    if regle { Ok(()) } else { Err(Erreur::invalide("Cet annuaire n'est pas réglé sur ce serveur")) }
+}
+
+/// Compte et, s'il est local, mot de passe provisoire, montré cette seule fois.
 pub async fn creer(ctx: &Contexte, corps: NouveauCompte) -> Result<Value, Erreur> {
     ctx.exiger(Droit::ComptesGerer)?;
-    let mot_de_passe = mot_de_passe_provisoire();
-    let nouvelle = hacher(mot_de_passe.clone()).await?;
+    let origine = corps.origine.as_deref().unwrap_or("local");
+    verifier_origine(ctx, origine)?;
+    let mot_de_passe = (origine == "local").then(mot_de_passe_provisoire);
+    let nouvelle = match &mot_de_passe {
+        Some(m) => Some(hacher(m.clone()).await?),
+        None => None,
+    };
     let mut c = ctx.base(Droit::ComptesGerer).await?;
     let tx = ctx.transaction(&mut c).await?;
     let id: i64 = tx
         .query_one(
-            "insert into compte (identifiant, nom, prenom, fin_le) values (lower($1), $2, $3, $4::text::date) returning id",
-            &[&corps.identifiant, &corps.nom, &corps.prenom, &corps.fin_le],
+            "insert into compte (identifiant, nom, prenom, fin_le, origine) values (lower($1), $2, $3, $4::text::date, $5) returning id",
+            &[&corps.identifiant, &corps.nom, &corps.prenom, &corps.fin_le, &origine],
         )
         .await?
         .get(0);
-    poser_secret(&tx, id, &corps.identifiant.to_lowercase(), &nouvelle, true).await?;
+    if let Some(nouvelle) = nouvelle {
+        poser_secret(&tx, id, &corps.identifiant.to_lowercase(), &nouvelle, true).await?;
+    }
     attribuer(&tx, id, &corps.profils).await?;
     tx.commit().await?;
     Ok(json!({ "id": id, "mot_de_passe": mot_de_passe }))
 }
 
 async fn attribuer(tx: &Transaction<'_>, compte: i64, profils: &[Attribution]) -> Result<(), Erreur> {
-    let voulus: Vec<i64> = profils.iter().map(|p| p.profil_id).collect();
-    tx.execute("delete from compte_profil where compte_id = $1 and profil_id <> all($2)", &[&compte, &voulus]).await?;
+    let voulus = serde_json::to_string(&profils.iter().map(|p| { let (p, g, i) = p.cle(); json!({"p": p, "g": g, "i": i}) }).collect::<Vec<_>>()).unwrap_or_default();
+    tx.execute(
+        "delete from compte_profil where compte_id = $1 and not exists (select 1 from json_to_recordset($2::text::json) v(p bigint, g text, i bigint)
+            where v.p = profil_id and v.g = perimetre and v.i is not distinct from perimetre_id)",
+        &[&compte, &voulus],
+    )
+    .await?;
     for p in profils {
         tx.execute(
             "insert into compte_profil (compte_id, profil_id, perimetre, perimetre_id) values ($1, $2, $3, $4) on conflict do nothing",
@@ -345,18 +452,23 @@ pub struct Compte {
     fin_le: Option<String>,
     /// Ceux qu'elle garde ou reçoit ; les autres lui sont retirés. Absent : inchangés.
     profils: Option<Vec<Attribution>>,
+    /// Qui vérifie son mot de passe ; absent : inchangé. Passé à un annuaire, son mot de passe d'ici est effacé ; repassé en `local`, il lui
+    /// en faut un provisoire.
+    origine: Option<String>,
 }
 
 pub async fn modifier(ctx: &Contexte, id: i64, corps: Compte) -> Result<(), Erreur> {
+    ctx.exiger(Droit::ComptesGerer)?;
+    if let Some(origine) = &corps.origine {
+        verifier_origine(ctx, origine)?;
+    }
     let mut c = ctx.base(Droit::ComptesGerer).await?;
     let tx = ctx.transaction(&mut c).await?;
-    let avant: Vec<i64> = tx
-        .query_opt("select array(select profil_id from compte_profil where compte_id = c.id order by 1) from compte c where id = $1 for update", &[&id])
-        .await?
-        .ok_or_else(|| Erreur::introuvable("Compte inconnu"))?
-        .get(0);
+    tx.query_opt("select 1 from compte where id = $1 for update", &[&id]).await?.ok_or_else(|| Erreur::introuvable("Compte inconnu"))?;
+    let lignes = tx.query("select profil_id, perimetre, perimetre_id from compte_profil where compte_id = $1 order by 1, 2, 3", &[&id]).await?;
+    let avant: Vec<(i64, &str, Option<i64>)> = lignes.iter().map(|l| (l.get(0), l.get(1), l.get(2))).collect();
     if let Some(profils) = &corps.profils {
-        let mut voulus: Vec<i64> = profils.iter().map(|p| p.profil_id).collect();
+        let mut voulus: Vec<_> = profils.iter().map(Attribution::cle).collect();
         voulus.sort_unstable();
         voulus.dedup();
         if voulus != avant && ctx.personne().is_some_and(|p| p.compte_id == id) {
@@ -365,8 +477,8 @@ pub async fn modifier(ctx: &Contexte, id: i64, corps: Compte) -> Result<(), Erre
         attribuer(&tx, id, profils).await?;
     }
     tx.execute(
-        "update compte set nom = $2, prenom = $3, actif = coalesce($4, actif), fin_le = $5::text::date where id = $1",
-        &[&id, &corps.nom, &corps.prenom, &corps.actif, &corps.fin_le],
+        "update compte set nom = $2, prenom = $3, actif = coalesce($4, actif), fin_le = $5::text::date, origine = coalesce($6, origine) where id = $1",
+        &[&id, &corps.nom, &corps.prenom, &corps.actif, &corps.fin_le, &corps.origine],
     )
     .await?;
     tx.commit().await?;
@@ -443,7 +555,7 @@ pub async fn profils(ctx: &Contexte) -> Result<String, Erreur> {
 /// Les droits du serveur, par domaine, sous leur libellé.
 pub fn droits(ctx: &Contexte) -> Result<Value, Erreur> {
     ctx.exiger(droit_de_lire_les_profils(ctx))?;
-    let decrire = |d: &Droit| json!({ "droit": d, "libelle": d.libelle() });
+    let decrire = |d: &Droit| json!({ "droit": d, "libelle": d.libelle(), "du_groupe": d.du_groupe() });
     Ok(Droit::PAR_DOMAINE.iter().map(|(nom, l)| json!({ "domaine": nom, "droits": l.iter().map(decrire).collect::<Vec<_>>() })).collect())
 }
 
@@ -479,7 +591,7 @@ pub async fn modifier_profil(ctx: &Contexte, id: i64, corps: Profil) -> Result<(
         let l = tx
             .query_one(
                 "select exists (select 1 from compte_profil where compte_id = $1 and profil_id = $2)
-                        and not exists (select 1 from compte_profil cp join profil p on p.id = cp.profil_id where cp.compte_id = $1 and p.tous_droits)",
+                        and not exists (select 1 from compte_profil cp join profil p on p.id = cp.profil_id where cp.compte_id = $1 and cp.perimetre = 'partout' and p.tous_droits)",
                 &[&p.compte_id, &id],
             )
             .await?;
@@ -587,7 +699,7 @@ pub async fn compte_de_secours(etat: &Arc<Etat>, identifiant: &str, choisi: Opti
     let tx = ctx.transaction(&mut c).await?;
     let id: i64 = tx
         .query_one(
-            "insert into compte (identifiant, nom) values ($1, $1) on conflict (identifiant) do update set actif = true, fin_le = null returning id",
+            "insert into compte (identifiant, nom) values ($1, $1) on conflict (identifiant) do update set actif = true, fin_le = null, origine = 'local' returning id",
             &[&identifiant],
         )
         .await?
@@ -654,6 +766,6 @@ mod tests {
     /// La base nomme un droit : celui du dernier administrateur.
     #[test]
     fn droit_nomme_en_base() {
-        assert!(include_str!("../migrations/024_comptes.sql").contains(&format!("d.droit = '{}'", Droit::ComptesGerer.nom())));
+        assert!(include_str!("../migrations/025_perimetre.sql").contains(&format!("d.droit = '{}'", Droit::ComptesGerer.nom())));
     }
 }

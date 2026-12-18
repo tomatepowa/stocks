@@ -1938,7 +1938,10 @@ form.connexion input[readonly] { background: var(--fond-doux); }
 form.connexion :is(.raison, .message), .cp-fenetre :is(.raison, .message) { margin: 0; font-size: 13px; }
 :is(form.connexion, .cp-fenetre, .cp-bloc) .aide-champ { margin: 0; font-size: 12.5px; color: var(--fg-doux); }
 .cp-bloc .aide-champ { margin-bottom: 8px; }
-form.connexion button.principal { justify-content: center; }
+form.connexion :is(button.principal, .cx-entrer, .cx-annuaire) { justify-content: center; }
+.cx-annuaire { height: 38px; }
+.cx-ou { display: flex; align-items: center; gap: 10px; margin: 2px 0; font-size: 12.5px; color: var(--fg-doux); }
+.cx-ou::before, .cx-ou::after { content: ""; flex: 1; border-top: 1px solid var(--trait); }
 #page > form.connexion { width: min(400px, 100%); margin: 12vh auto 0; padding: 24px; background: var(--fond); border: 1px solid var(--trait); border-radius: 12px; box-shadow: var(--ombre); }
 dialog.session { width: min(440px, calc(100% - 32px)); padding: 22px 24px; border: 0; border-radius: 12px; background: var(--fond); color: var(--fg); box-shadow: var(--ombre); }
 /* Personne n'est plus connecté : ce qui est dessous (stock, patients) ne doit pas se lire. */
@@ -1975,6 +1978,11 @@ dialog.cp-fenetre.large { width: min(1180px, calc(100% - 32px)); max-width: none
 .cp-droits .interrupteur { align-items: flex-start; }
 .cp-droits .interrupteur input { flex: none; margin: 1px 0 0; }
 .cp-droits .cp-tous { justify-self: start; }
+.cp-lieu { color: var(--fg-doux); }
+.cp-attributions { display: grid; gap: 8px; }
+.cp-attribution { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 6px; align-items: center; }
+.cp-attribution .aide-champ { grid-column: 1 / -1; }
+.cp-ajouter { justify-self: start; }
 .cp-domaines { columns: 270px; column-gap: 12px; }
 .cp-domaines .cp-droits { break-inside: avoid; margin-bottom: 10px; }
 .cp-secret { margin: 0; padding: 14px; border-radius: var(--rayon); background: var(--accent-fond); font: 600 18px/1.4 var(--mono); text-align: center; overflow-wrap: anywhere; user-select: all; }

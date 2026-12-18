@@ -45,7 +45,7 @@ mod tests {
     }
 
     /// Ce qui sert à se connecter, et à savoir qui l'on est : ni droit, ni (pour la première) session.
-    const CONNEXION: &[(&str, &str)] = &[("POST", "/api/session"), ("DELETE", "/api/session"), ("GET", "/api/moi"), ("PUT", "/api/moi/mot_de_passe")];
+    const CONNEXION: &[(&str, &str)] = &[("GET", "/api/session"), ("GET", "/api/session/oidc"), ("GET", "/api/session/oidc/retour"), ("POST", "/api/session"), ("DELETE", "/api/session"), ("GET", "/api/moi"), ("PUT", "/api/moi/mot_de_passe")];
 
     /// Ce qu'il répond.
     async fn demander(serveur: &Router, methode: &str, adresse: &str, corps: &str) -> StatusCode {
@@ -112,7 +112,7 @@ mod tests {
     async fn sans_session_tout_est_refuse() {
         let serveur = api::routes().with_state(etat_d_essai(None));
         for (methode, adresse, theme, _) in routes() {
-            if theme == "Connexion" && adresse == "/api/session" {
+            if theme == "Connexion" && adresse.starts_with("/api/session") {
                 continue;
             }
             assert_eq!(demander(&serveur, &methode, &adresse, "{}").await, StatusCode::UNAUTHORIZED, "{methode} {adresse} : session non exigée");

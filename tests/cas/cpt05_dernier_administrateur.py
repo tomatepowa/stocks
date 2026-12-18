@@ -35,10 +35,13 @@ def verifier(S, R):
     statut, r = p(f"/profils/{R['profil']}", {"libelle": "CPT05 comptes", "droits": ["ComptesGerer", "ProfilsGerer", "Detruire"]}, "PUT")
     assert statut == 403 and "Ce profil est le vôtre" in r
     refuse(refus, f"/comptes/{moi}", {"nom": "essai", "actif": True, "profils": []}, "PUT")
-    # Périmètre : seul « partout » existe, le reste est refusé plutôt que sans effet.
-    for perimetre in ({"perimetre": "pui", "perimetre_id": S["pui"]["PIN"]["id"]} if "pui" in S else {"perimetre": "pui", "perimetre_id": 1}, {"perimetre_id": 1}):
+    # Un périmètre incomplet, inconnu ou sans lieu est refusé.
+    for perimetre in ({"perimetre": "pui"}, {"perimetre": "pui", "perimetre_id": 999999}, {"perimetre_id": 1}, {"perimetre": "étage", "perimetre_id": 1}):
         statut, r = modifier_compte(c, profils=[{"profil_id": R["profil"], **perimetre}, {"profil_id": tous, **perimetre}])
-        assert statut == 400 and "partout" in r, r
+        assert statut == 400 and "Périmètre" in r, r
+    # Gérer les comptes ne vaut que partout : donné sur une PUI, il ne compte pas pour un dernier administrateur.
+    r = psql(seul + f"update compte_profil set perimetre = 'pui', perimetre_id = {S['pui']['PIN']['id']} where compte_id = {c['id']}; set constraints all immediate; rollback")
+    assert r.returncode and "Plus personne ne pourrait gérer les comptes" in r.stderr.decode("utf-8")
     assert fiche(c["id"]) == c, "rien n'a changé"
     r = psql(f"delete from compte where id = {c['id']}")
     assert r.returncode, "un compte ne s'efface pas"

@@ -1,8 +1,11 @@
-# Profils et droits : proposition
+# Profils et droits
 
-**Brouillon à valider** : la mécanique est en place (comptes, profils, droits à cocher dans Réglages › Comptes et profils), mais un seul profil est livré, « Tous les droits ».
-Ceux-ci sont des modèles à décider, puis à livrer à l'installation, modifiables par chaque client. Une personne
-peut en cumuler plusieurs ; chacun aura son périmètre (pour l'instant : partout).
+Ces profils sont **livrés** (migration 025), comme point de départ : chaque client les modifie dans Réglages › Comptes et profils. « Tous les droits » s'y
+ajoute. Une personne peut en cumuler plusieurs, chacun partout ou sur un lieu. La répartition suit les tableaux ci-dessous ; les points de la fin restent
+à valider avec des pharmaciens.
+
+Donné sur un seul lieu, un profil n'ouvre pas ce qui est commun à tout le groupe : articles, fournisseurs, réglages, référentiels, échanges, comptes. Un
+pharmacien gérant limité à sa PUI en règle les magasins, les seuils et le livret, mais ne crée pas d'article ; pour cela, lui donner un profil partout.
 
 ## Pharmacie
 
@@ -51,7 +54,7 @@ Le serveur les exige (`src/socle/droit.rs`) ; un profil est une liste de ces dro
 |---|---|
 | Accueil | ouvrir le logiciel |
 | Articles, structure, réglages | consulter les articles ; gérer les articles ; gérer le livret, les seuils et les dotations ; gérer les établissements, les services et les magasins ; régler une PUI ; changer les réglages ; consulter l'historique des fiches |
-| Stock | consulter le stock et les mouvements ; consulter la valeur du stock ; consulter le registre des stupéfiants ; réceptionner ; délivrer ; transférer ; renvoyer à un fournisseur ; détruire ; enregistrer un inventaire ; poser un produit en prêt ; gérer les conventions de dépôt |
+| Stock | consulter le stock et les mouvements ; consulter la valeur du stock ; consulter le registre des stupéfiants ; réceptionner ; délivrer ; transférer ; renvoyer à un fournisseur ; détruire ; enregistrer un inventaire ; poser un produit en prêt ; gérer les conventions de dépôt ; recevoir, délivrer ou déplacer des stupéfiants ; détruire des stupéfiants ; passer outre une règle des stupéfiants |
 | Achats | consulter les prix d'achat ; changer les tarifs ; gérer les fournisseurs ; consulter les commandes ; préparer une commande ; valider une commande |
 | Patients et facturation | consulter les patients et leurs séjours ; consulter les produits en sus ; compléter et envoyer à la facturation |
 | Référentiels officiels et catalogues | consulter les référentiels ; mettre à jour les référentiels ; envoyer les nouvelles versions des référentiels |
@@ -61,8 +64,8 @@ Le serveur les exige (`src/socle/droit.rs`) ; un profil est une liste de ces dro
 Envoyer les nouvelles versions des référentiels et envoyer des messages du dossier patient sont le travail de programmes : le collecteur et le
 logiciel relié par HTTP les reçoivent avec leur jeton, sans profil.
 
-Les droits sensibles ci-dessous n'ont pas encore tous le leur : passer outre, détruire des stupéfiants, les seuils et les montants viendront avec les
-profils. Voir les patients, détruire, régler une PUI et valider une commande ont déjà le leur.
+Les trois droits des stupéfiants s'ajoutent à celui du geste (réceptionner, délivrer, détruire) : un magasinier reçoit un colis, sauf si un stupéfiant s'y
+trouve. Les seuils et les montants, ci-dessous, n'ont pas encore le leur. Un magasinier ne voit pas les commandes, donc pas les livraisons attendues.
 
 ## Droits sensibles, attribués un par un
 
@@ -77,7 +80,7 @@ seuil, une commande au-delà d'un montant ; confirmer un tarif inhabituel ; voir
 - **Petite structure** où une personne commande, reçoit et change les prix : cumul permis, signalé dans un état de contrôle.
 - **Urgence** : accès exceptionnel avec motif, tracé et relu, sans jamais contourner le registre.
 - **Consultation d'un patient** : tracée, comme une modification.
-- **Annuaire en panne** : un compte de secours local.
+- **Annuaire en panne** : garder un compte local ; `--compte-secours` en crée un.
 
 ## À valider
 

@@ -635,7 +635,8 @@ pub async fn messages(ctx: &Contexte, params: &Params) -> Result<String, Erreur>
 
 /// Contenu d'un message, un segment par ligne.
 pub async fn message(ctx: &Contexte, id: i64) -> Result<Value, Erreur> {
-    ctx.exiger(Droit::PatientsLire)?; // le contenu porte des identités
+    // Le contenu porte des identités, de n'importe quel établissement.
+    ctx.exiger_comme(Droit::PatientsLire, Droit::EchangesGerer)?;
     let c = ctx.base(Droit::EchangesGerer).await?;
     let l = c
         .query_opt("select contenu from message_hl7 where id = $1", &[&id])

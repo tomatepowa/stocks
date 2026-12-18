@@ -145,7 +145,7 @@ pub async fn vue_stock(ctx: &Contexte) -> Result<String, Erreur> {
                     'unite', a.unite_stock, 'pump', case when s.regime = 'propre' then v.pump end,
                     'regime', s.regime, 'deposant_id', s.deposant_id,
                     'deposant', (select f.code || ' – ' || f.raison_sociale from fournisseur f where f.id = s.deposant_id))
-                    order by p.code nulls last, e.code, m.code, em.code nulls first, a.code, s.peremption nulls last), '[]')::text
+                    order by p.code nulls last, e.code, m.code, em.code nulls first, a.code, s.peremption nulls last, s.id), '[]')::text
                from stock s
                join magasin m on m.id = s.magasin_id
                join etablissement e on e.id = m.etablissement_id

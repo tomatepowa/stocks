@@ -201,7 +201,7 @@ Médicaments et DMI : en place (page « FICHCOMP et lignes de facture », cas SU
 - Médicaments seulement ; les sorties sans séjour ni IPP connu n'y sont pas.
 - Le guide français du médicament (Interop'Santé) est encore un projet, sa partie dispensation aussi : les réponses ne déclarent pas suivre ses profils. À aligner quand il sera publié.
 
-**Avant de recevoir de vrais patients** : répartition des droits entre profils et périmètre (la connexion par compte est faite), trace des consultations (écran et API), liaison MLLP sur un réseau protégé (elle n'est pas chiffrée), API derrière un serveur HTTPS, essai avec les logiciels réels du client.
+**Avant de recevoir de vrais patients** : répartition des droits validée avec des pharmaciens (profils et périmètre sont faits), trace des consultations (écran et API), liaison MLLP sur un réseau protégé (elle n'est pas chiffrée), API derrière un serveur HTTPS, essai avec les logiciels réels du client.
 
 **Non commencés** : prescriptions et dispensations avec le logiciel de prescription (PN13), administrations, documents CDA.
 
@@ -221,9 +221,9 @@ Hors de ce lot : rétrocession (facture à l'Assurance maladie ; RSF-ACE H en pu
 
 ## 11. Utilisateurs, droits, audit
 
-- Connexion par LDAP (annuaire de l'établissement), ou par comptes locaux.
+- Connexion par l'annuaire de l'établissement (LDAP ou OIDC), ou par comptes locaux. **Fait**, cas CPT11 et CPT12.
 - **Rôles** : pharmacien, préparateur, économe, magasinier, cadre de service, direction (lecture seule).
-- Les droits se donnent par établissement, par magasin et par service.
+- Les droits se donnent par entité juridique, établissement, PUI ou magasin (**fait**, cas PER01 à PER04), et par service (à faire).
 - La signature du pharmacien est requise sur les actes réglementés : stupéfiants, validation des listes, remises en stock HAD.
 - Un journal d'audit non modifiable enregistre tous les mouvements et toutes les modifications du référentiel.
 

@@ -14,6 +14,6 @@ pub mod session;
 pub use contexte::etat_d_essai;
 pub use contexte::{Contexte, EnPersonne, Etat};
 pub use corps::{champs, entier, hors_base, Corps, Nombre, Saisie};
-pub use droit::{Droit, Droits};
+pub use droit::{Acces, Droit, Droits};
 pub use erreur::{Erreur, Motif, Refus};
 pub use params::{Oui, Params};

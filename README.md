@@ -40,6 +40,7 @@ Sauvegarder, serveur en marche :
 Restaurer (la base actuelle est effacée et remplacée) :
 
     docker compose stop serveur
+    docker compose exec db psql -U stocks -d postgres -c "create role stocks_limite nologin"    # sur un serveur neuf seulement
     docker compose cp stocks.dump db:/tmp/stocks.dump
     docker compose exec db pg_restore -U stocks -d postgres --clean --if-exists --create /tmp/stocks.dump
     docker compose start serveur
@@ -79,7 +80,8 @@ Une sauvegarde faite avant la migration 013 se restaure sans la table EUDAMED (`
 
 Réglages › **Comptes et profils**. Chacun a son compte : le journal, les mouvements, les réceptions et les bons portent son nom.
 
-- **Profils** : un profil est une liste de droits à cocher. Un seul est livré, « Tous les droits ».
+- **Profils** : un profil est une liste de droits à cocher. Seize sont livrés, à ajuster ([lesquels](docs/profils_et_droits.md)), en plus de « Tous les droits ».
+- **Périmètre** : un profil se donne partout, ou sur une entité juridique, un établissement, une PUI ou un magasin : le reste ne se voit pas et ne s'écrit pas.
 - **Mot de passe** : 12 caractères au moins, sans majuscule ni chiffre imposés. Oublié : une personne qui gère les comptes en donne un provisoire.
 - **Session** : fermée après 30 minutes sans activité, et au bout de 12 heures (Paramètres généraux › Connexion). On se reconnecte sans perdre sa saisie.
 - **Plus personne ne peut entrer** : `docker compose exec serveur stocks --compte-secours IDENTIFIANT` crée le compte ou le rétablit, avec tous les
@@ -88,6 +90,29 @@ Réglages › **Comptes et profils**. Chacun a son compte : le journal, les mouv
   `docker compose exec serveur stocks --jeton collecteur` (ou `dossier_patient`). Un nouveau jeton remplace l'ancien.
 - **HTTPS** : derrière un serveur HTTPS, mettre `STOCKS_HTTPS=true` dans `.env` : le cookie de session ne part plus qu'en HTTPS. Ce serveur doit
   transmettre l'en-tête `Host` d'origine.
+
+### Se connecter avec l'annuaire de l'établissement
+
+Réglages dans `.env`, puis `docker compose up -d`. Le compte se crée d'abord ici, avec l'identifiant que la personne a dans l'annuaire, en choisissant
+« Annuaire » ; il se relie à elle à sa première connexion. Garder au moins un compte local, pour le jour où l'annuaire ne répond pas.
+
+| Variable | OIDC (Keycloak, Entra ID…) |
+|---|---|
+| `STOCKS_ADRESSE` | Adresse du logiciel vue des postes, en `https://`. Adresse de retour à déclarer chez le fournisseur : `<cette adresse>/api/session/oidc/retour` |
+| `STOCKS_OIDC_EMETTEUR` | Adresse de l'émetteur, en `https://` |
+| `STOCKS_OIDC_CLIENT`, `STOCKS_OIDC_SECRET` | Identité du logiciel chez le fournisseur ; le secret peut être vide pour un client public |
+| `STOCKS_OIDC_LIBELLE` | Texte du bouton : « Se connecter avec … » |
+| `STOCKS_OIDC_IDENTIFIANT` | Information égale à l'identifiant du compte à la première connexion ; `preferred_username` par défaut |
+| `STOCKS_OIDC_SESSION_COMMUNE` | `oui` : ne redemande pas de s'identifier si une session est déjà ouverte chez le fournisseur ; à éviter sur des postes partagés |
+
+| Variable | LDAP (Active Directory, OpenLDAP) |
+|---|---|
+| `STOCKS_LDAP_ADRESSE` | `ldaps://…`, ou `ldap://…`, alors chiffré par StartTLS |
+| `STOCKS_LDAP_BASE` | Où chercher les personnes : `ou=personnes,dc=clinique,dc=fr` |
+| `STOCKS_LDAP_COMPTE`, `STOCKS_LDAP_MOT_DE_PASSE` | Compte de lecture de l'annuaire ; vides : recherche anonyme |
+| `STOCKS_LDAP_FILTRE` | `{}` est l'identifiant tapé ; par défaut celui d'Active Directory ou d'OpenLDAP |
+
+Un réglage incomplet ou non chiffré empêche le serveur de démarrer ; le journal dit lequel.
 
 ## Référentiels officiels
 

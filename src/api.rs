@@ -41,7 +41,9 @@ fn volumineux() -> DefaultBodyLimit {
 
 fn declarer() -> OpenApiRouter<Arc<Etat>> {
     OpenApiRouter::with_openapi(Api::openapi())
-        .routes(routes!(comptes::connecter, comptes::deconnecter))
+        .routes(routes!(comptes::moyens, comptes::connecter, comptes::deconnecter))
+        .routes(routes!(comptes::partir_oidc))
+        .routes(routes!(comptes::revenir_oidc))
         .routes(routes!(comptes::qui_suis_je))
         .routes(routes!(comptes::changer_mot_de_passe))
         .routes(routes!(comptes::lister, comptes::creer))

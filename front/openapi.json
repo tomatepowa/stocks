@@ -50,11 +50,40 @@
         "description": "Profil donné à un compte.",
         "properties": {
           "perimetre": {
-            "description": "`partout` (par défaut). Les autres (une PUI, un établissement…) sont refusés tant que le serveur ne les applique pas.",
+            "description": "`partout` (par défaut), `entite_juridique`, `etablissement`, `pui` ou `magasin`.",
             "type": [
               "string",
               "null"
             ]
+          },
+          "perimetre_id": {
+            "description": "Le lieu, sauf pour `partout`.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "profil_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "AttributionListe": {
+        "description": "Profil donné à un compte, et où.",
+        "properties": {
+          "lieu": {
+            "description": "Son libellé ; nul si le lieu n'existe plus.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "perimetre": {
+            "description": "`partout`, `entite_juridique`, `etablissement`, `pui` ou `magasin`.",
+            "type": "string"
           },
           "perimetre_id": {
             "format": "int64",
@@ -68,6 +97,12 @@
             "type": "integer"
           }
         },
+        "required": [
+          "profil_id",
+          "perimetre",
+          "perimetre_id",
+          "lieu"
+        ],
         "type": "object"
       },
       "Avancement": {
@@ -413,6 +448,13 @@
           "nom": {
             "type": "string"
           },
+          "origine": {
+            "description": "Qui vérifie son mot de passe ; absent : inchangé. Passé à un annuaire, son mot de passe d'ici est effacé ; repassé en `local`, il lui\nen faut un provisoire.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "prenom": {
             "type": [
               "string",
@@ -437,6 +479,12 @@
           "actif": {
             "type": "boolean"
           },
+          "attributions": {
+            "items": {
+              "$ref": "#/components/schemas/AttributionListe"
+            },
+            "type": "array"
+          },
           "fin_le": {
             "type": [
               "string",
@@ -457,7 +505,7 @@
             "type": "string"
           },
           "origine": {
-            "description": "`local` : mot de passe tenu ici.",
+            "description": "`local` : mot de passe tenu ici ; `oidc`, `ldap` : par l'annuaire.",
             "type": "string"
           },
           "prenom": {
@@ -488,7 +536,8 @@
           "origine",
           "utilisable",
           "mot_de_passe_provisoire",
-          "profils"
+          "profils",
+          "attributions"
         ],
         "type": "object"
       },
@@ -702,6 +751,9 @@
           "Compter",
           "PoserPret",
           "ConventionsGerer",
+          "StupefiantsManier",
+          "StupefiantsDetruire",
+          "PasserOutre",
           "PrixLire",
           "TarifsGerer",
           "FournisseursGerer",
@@ -727,13 +779,18 @@
           "droit": {
             "$ref": "#/components/schemas/Droit"
           },
+          "du_groupe": {
+            "description": "Change ce qui est commun à tout le groupe : ne vaut que dans un profil donné partout.",
+            "type": "boolean"
+          },
           "libelle": {
             "type": "string"
           }
         },
         "required": [
           "droit",
-          "libelle"
+          "libelle",
+          "du_groupe"
         ],
         "type": "object"
       },
@@ -8261,11 +8318,26 @@
             "format": "int64",
             "type": "integer"
           },
+          "magasins": {
+            "description": "Magasins dont on voit le stock ; nul : tous.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "mot_de_passe_provisoire": {
             "description": "À changer avant toute autre chose.",
             "type": "boolean"
           },
           "nom": {
+            "type": "string"
+          },
+          "origine": {
+            "description": "`local`, ou l'annuaire qui tient son mot de passe (`oidc`, `ldap`).",
             "type": "string"
           },
           "prenom": {
@@ -8280,9 +8352,11 @@
           "identifiant",
           "nom",
           "prenom",
+          "origine",
           "mot_de_passe_provisoire",
           "inactivite_min",
-          "droits"
+          "droits",
+          "magasins"
         ],
         "type": "object"
       },
@@ -8309,7 +8383,11 @@
             "type": "integer"
           },
           "mot_de_passe": {
-            "type": "string"
+            "description": "Nul : le compte est tenu par l'annuaire.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -8426,6 +8504,27 @@
         ],
         "type": "object"
       },
+      "Moyens": {
+        "description": "Moyens de se connecter.",
+        "properties": {
+          "ldap": {
+            "description": "L'identifiant et le mot de passe peuvent être ceux de l'annuaire (LDAP).",
+            "type": "boolean"
+          },
+          "oidc": {
+            "description": "Texte du bouton de l'annuaire (OIDC) ; nul : pas de bouton.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "oidc",
+          "ldap"
+        ],
+        "type": "object"
+      },
       "Nombre": {
         "type": "number"
       },
@@ -8443,6 +8542,13 @@
           },
           "nom": {
             "type": "string"
+          },
+          "origine": {
+            "description": "Qui vérifie son mot de passe : `local` (par défaut), `oidc` ou `ldap`. L'annuaire la reconnaît à son identifiant la première fois.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "prenom": {
             "type": [
@@ -17074,6 +17180,35 @@
           "Connexion"
         ]
       },
+      "get": {
+        "description": "Les moyens de se connecter, pour la page de connexion ; sans session.",
+        "operationId": "get_session",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Moyens"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refus"
+                }
+              }
+            },
+            "description": "Refus"
+          }
+        },
+        "summary": "Les moyens de se connecter, pour la page de connexion",
+        "tags": [
+          "Connexion"
+        ]
+      },
       "post": {
         "description": "Se connecter. La session est un cookie que les pages ne peuvent pas lire. À partir du\ncinquième essai raté, il faut attendre (429).",
         "operationId": "post_session",
@@ -17109,6 +17244,88 @@
           }
         },
         "summary": "Se connecter",
+        "tags": [
+          "Connexion"
+        ]
+      }
+    },
+    "/api/session/oidc": {
+      "get": {
+        "description": "Envoie la personne s'identifier à l'annuaire de l'établissement. `fenetre` : pour se reconnecter\ndans une fenêtre à part, sans perdre sa saisie.",
+        "operationId": "get_session_oidc",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "fenetre",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {},
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refus"
+                }
+              }
+            },
+            "description": "Refus"
+          }
+        },
+        "summary": "Envoie la personne s'identifier à l'annuaire de l'établissement",
+        "tags": [
+          "Connexion"
+        ]
+      }
+    },
+    "/api/session/oidc/retour": {
+      "get": {
+        "description": "La personne revient de l'annuaire ; ouvre sa session, puis la page d'accueil. Un refus\nrevient à la page de connexion, qui l'explique (`?refus=`).",
+        "operationId": "get_session_oidc_retour",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {},
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refus"
+                }
+              }
+            },
+            "description": "Refus"
+          }
+        },
+        "summary": "La personne revient de l'annuaire",
         "tags": [
           "Connexion"
         ]

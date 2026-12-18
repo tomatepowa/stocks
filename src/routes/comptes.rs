@@ -2,11 +2,12 @@ use std::sync::Arc;
 
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap};
-use axum::response::Response;
+use axum::response::{IntoResponse, Redirect, Response};
 
+use crate::annuaire::Depart;
 use crate::comptes::{self, Compte, EtatProgramme, Identifiants, MotDePasse, NouveauCompte, NouveauProgramme, Profil};
 use crate::formes;
-use crate::socle::{reponse, session, Contexte, Corps, EnPersonne, Erreur, Etat, Saisie};
+use crate::socle::{reponse, session, Contexte, Corps, EnPersonne, Erreur, Etat, Motif, Params, Saisie};
 
 /// `POST /api/session` `{identifiant, mot_de_passe}` : se connecter. La session est un cookie que les pages ne peuvent pas lire. À partir du
 /// cinquième essai raté, il faut attendre (429).
@@ -23,6 +24,55 @@ pub async fn connecter(State(etat): State<Arc<Etat>>, entetes: HeaderMap, Corps(
     let mut r = reponse::fait();
     r.headers_mut().insert(header::SET_COOKIE, session::cookie(&entetes, Some(&jeton), etat.https()));
     Ok(r)
+}
+
+/// `GET /api/session` : les moyens de se connecter, pour la page de connexion ; sans session.
+#[utoipa::path(get, path = "/api/session", tag = "Connexion", responses((status = 200, body = formes::Moyens)))]
+pub async fn moyens(State(etat): State<Arc<Etat>>) -> Response {
+    reponse::json(comptes::moyens(&etat))
+}
+
+/// `GET /api/session/oidc[?fenetre=oui]` : envoie la personne s'identifier à l'annuaire de l'établissement. `fenetre` : pour se reconnecter
+/// dans une fenêtre à part, sans perdre sa saisie.
+#[utoipa::path(get, path = "/api/session/oidc", tag = "Connexion", params(("fenetre" = Option<String>, Query)), responses((status = 303)))]
+pub async fn partir_oidc(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
+    let (depart, adresse) = comptes::partir_oidc(&etat).await?;
+    let garde = format!("{}.{}", depart.ecrire(), if params.oui("fenetre") { "fenetre" } else { "page" });
+    let mut r = Redirect::to(&adresse).into_response();
+    r.headers_mut().insert(header::SET_COOKIE, session::cookie_de_depart(Some(&garde), etat.https()));
+    Ok(r)
+}
+
+/// `GET /api/session/oidc/retour?code=…&state=…` : la personne revient de l'annuaire ; ouvre sa session, puis la page d'accueil. Un refus
+/// revient à la page de connexion, qui l'explique (`?refus=`).
+#[utoipa::path(
+    get, path = "/api/session/oidc/retour", tag = "Connexion",
+    params(("code" = Option<String>, Query), ("state" = Option<String>, Query), ("error" = Option<String>, Query)),
+    responses((status = 303)),
+)]
+pub async fn revenir_oidc(State(etat): State<Arc<Etat>>, entetes: HeaderMap, params: Params) -> Response {
+    let garde = session::depart(&entetes).unwrap_or_default();
+    let fenetre = garde.ends_with(".fenetre");
+    // Le navigateur qui revient est celui qui est parti : sinon, quelqu'un pourrait y ouvrir sa propre session à l'insu de la personne.
+    let depart = Depart::lire(&garde).filter(|d| params.brut("state") == Some(d.etat.as_str()));
+    let resultat = match (depart, params.brut("code")) {
+        (Some(d), Some(code)) => comptes::revenir_oidc(&etat, &d, code).await.map_err(|e| if e.motif == Motif::NonIdentifie { "inconnu" } else { "annuaire" }),
+        _ => Err("abandon"),
+    };
+    let suite = match (&resultat, fenetre) {
+        (Ok(_), true) => "/connecte.html".to_string(),
+        (Ok(_), false) => "/".to_string(),
+        (Err(refus), _) => format!("/?refus={refus}"),
+    };
+    if let (Ok(_), Some(ancien)) = (&resultat, session::jeton_de_session(&entetes)) {
+        let _ = comptes::deconnecter(&etat, &ancien).await;
+    }
+    let mut r = Redirect::to(&suite).into_response();
+    r.headers_mut().append(header::SET_COOKIE, session::cookie_de_depart(None, etat.https()));
+    if let Ok(jeton) = resultat {
+        r.headers_mut().append(header::SET_COOKIE, session::cookie(&entetes, Some(&jeton), etat.https()));
+    }
+    r
 }
 
 /// `DELETE /api/session` : se déconnecter. Sans session, rien à faire.

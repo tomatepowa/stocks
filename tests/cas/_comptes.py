@@ -9,7 +9,7 @@ from api import BASE, ok
 # Mot de passe des comptes des cas (base d'essai seulement).
 MOT_DE_PASSE = "une boite de gants bleus"
 
-# Profils d'essai : le logiciel n'en livre qu'un, « Tous les droits » ; la répartition se décidera par réglage.
+# Profils d'essai, à côté de ceux que livre le logiciel (`livre`).
 LECTURE_SEULE = ["Ouvrir", "ArticlesLire", "JournalLire", "StockLire", "ValeurLire", "RegistreLire", "PrixLire", "CommandesLire", "PatientsLire",
                  "FacturationLire", "ReferentielsLire"]
 AUCUN_PRIX = ["Ouvrir", "ArticlesLire", "ArticlesGerer", "StockLire", "Receptionner", "Delivrer", "Transferer", "Compter", "ReferentielsLire"]
@@ -50,10 +50,16 @@ def profil(libelle, droits):
     return deja["id"]
 
 
+def livre(libelle, perimetre=None, lieu=None):
+    """Profil livré avec le logiciel, donné partout ou sur un lieu (« pui », fiche de la PUI)."""
+    p = next(p["id"] for p in ok("/profils") if p["libelle"] == libelle)
+    return {"profil_id": p, "perimetre": perimetre, "perimetre_id": lieu["id"]} if perimetre else {"profil_id": p}
+
+
 def compte(identifiant, nom, prenom, *profils):
     """Compte dont le mot de passe est déjà choisi (`MOT_DE_PASSE`) ; rend sa fiche."""
     deja = next((c for c in ok("/comptes") if c["identifiant"] == identifiant), None)
-    attribues = [{"profil_id": p} for p in profils]
+    attribues = [p if isinstance(p, dict) else {"profil_id": p} for p in profils]
     if deja:
         ok(f"/comptes/{deja['id']}", {"nom": nom, "prenom": prenom, "actif": True, "profils": attribues}, "PUT")
         c = ok(f"/comptes/{deja['id']}/mot_de_passe", {})

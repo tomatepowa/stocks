@@ -19,6 +19,9 @@ python -X utf8 -m pytest tests           # vérifie chaque cas (pip install pyte
 `base.py` crée le compte d'essai (`api.py` : identifiant et mot de passe, sans valeur ailleurs que dans cette base) ; tous les appels des tests portent sa
 session. Autre compte : `STOCKS_COMPTE` et `STOCKS_MOT_DE_PASSE`. Un cas sur les droits prend ses propres comptes (`cas/_comptes.py`).
 
+Les cas CPT11 et CPT12 (OIDC, LDAP) sont sautés sans annuaire. Avec ceux de `annuaires/` (OpenLDAP et un faux fournisseur OIDC, comme sur GitHub) :
+`COMPOSE_PATH_SEPARATOR=:` et `COMPOSE_FILE=docker-compose.yml:tests/annuaires/compose.yml`, puis `docker compose up -d --build` (port du fournisseur : `PORT_OIDC`).
+
 `python -I` ne voit pas les modules installés pour l'utilisateur : pytest se lance donc sans `-I`.
 
 ## Contenu
@@ -31,6 +34,7 @@ session. Autre compte : `STOCKS_COMPTE` et `STOCKS_MOT_DE_PASSE`. Un cas sur les
 | `socle.py` | Le groupe d'essai : PUI propres et PUI centrale, établissements, structure, référentiels partagés ou propres, articles, fournisseurs, prix, seuils |
 | `cas/` | Un fichier par cas d'usage (`cmd01_….py`) : `construire` le crée, `verifier` le contrôle |
 | `contrat.py` | Compare chaque appel accepté à la description de l'API (`/api/openapi.json`) : forme de la réponse, paramètres et champs connus. Un écart fait échouer l'appel ; `test_contrat.py` vérifie qu'il les voit |
+| `annuaires/` | Annuaires d'essai, ajoutés à la pile par un second fichier compose |
 | `test_cas.py` | Lance la vérification de chaque cas |
 | `test_ecrans.py` | Chaque écran lit la base sans erreur |
 | `front.py` | Exécute dans Node des fonctions de `web/` (alertes, lots proposés, lots attendus) contre l'API, sans navigateur |

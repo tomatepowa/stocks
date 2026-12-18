@@ -67,7 +67,7 @@ référentiels officiels dans [README.md](README.md).
 - **PostgreSQL** : les règles métier vivent en base, dans des triggers PL/pgSQL (voir plus bas). Le Rust
   reste mince.
 - **Cap** : couches, droits et passage progressif à Vue 3 et TypeScript, dans l'ordre de `docs/architecture_cible.md` ; profils proposés dans
-  `docs/profils_et_droits.md`. Chaque opération exige son droit côté serveur ; comptes, profils et sessions sont faits (un seul profil livré, « Tous les droits ») ; restent la répartition des droits, le périmètre, OIDC et LDAP. Pas de gros écran nouveau dans l'ancien style.
+  `docs/profils_et_droits.md`. Chaque opération exige son droit côté serveur ; comptes, profils, périmètre, OIDC et LDAP sont faits (étape 3). Pas de gros écran nouveau dans l'ancien style.
 - **Front** (`web/`) : JavaScript sans framework, page unique, adresses lisibles (`/articles/MED000005`, voir `adresses.js`) ; dans le code, liens internes par hash (`#fichier`, `#fichier/id ou code`,
   `#fichier/nouveau?col=val`, pages outils `#registre`, `#plan`, `#vue_stock`, `#parametres`, `#codes`,
   `#receptionner`…). Ordre de chargement dans `index.html` : modules, puis `app.js`.
@@ -93,6 +93,7 @@ référentiels officiels dans [README.md](README.md).
 | `src/fichcomp.rs` | FICHCOMP des médicaments et des DMI (formats tenus dans `fichcomp_format`) et lignes pour la facture du séjour ; n° de facture d'un séjour (`facture_sejour`) |
 | `src/hl7.rs` | Échanges HL7 v2.5 (IHE PAM France) : écoute MLLP et HTTP, acquittements, journal et rejeu, envois en attente ; séjours proposés à la saisie (règles des identités et des mouvements en base, `010_patients.sql`) |
 | `src/comptes.rs` | Connexion, comptes, profils, programmes et leurs jetons, compte de secours (`024_comptes.sql`) |
+| `src/annuaire.rs` | Annuaires du client : OIDC et LDAP, réglés par des variables d'environnement (README) |
 | `src/rapports.rs` | Rappel de lot, cessions, vue du stock |
 | `src/officiel.rs` | Référentiels officiels (ATC, LPP, UCD, CIP, génériques, composition, EUDAMED ; import par paquets, mis à jour par différence), recherche, équivalents BDPM, vue unifiée des codes, sociétés |
 | `src/collecte.rs` | Mises à jour des référentiels : travail du collecteur, versions en attente (`_attente_ref_…`), effets sur nos produits (`comparaison`), appliquer ou écarter |
@@ -124,7 +125,7 @@ référentiels officiels dans [README.md](README.md).
 | `web/sejours.js` | Choix du séjour d'une sortie ou d'un retour, identité affichée, délivrances sur la fiche d'un séjour |
 | `web/echanges.js` | Échanges avec le dossier patient (`#echanges`) : connexions, UF à faire correspondre, messages, rejeu ; jeton FHIR sur la fiche d'une connexion |
 | `web/session.js` | Qui est connecté : `peut("ArticlesGerer")`, `requete` (seul à appeler `fetch` avec `appelSession`), connexion, reconnexion par-dessus la saisie, verrouillage, changement d'utilisateur |
-| `web/comptes.js` | Comptes et profils (`#comptes`) : comptes, droits à cocher, jetons des programmes |
+| `web/comptes.js` | Comptes et profils (`#comptes`) : comptes, profils et leur périmètre, droits à cocher, jetons des programmes |
 | `web/dupliquer.js` | Dupliquer : toute fiche (`#fichier/nouveau?copie=ID`, fiches liées au choix), commande (`#achats?copie=`), réception (`#receptionner?copie=`), bon (`#preparer?type=…&copie=`, `&ligne=ID`) |
 | `front/src/`, `front/parcours/` | Écrans Vue (pour l'instant une page technique, `/ecrans/`) et leurs appels à l'API (`api/client.ts`, `api/session.ts` pour `peut` ; types tirés du Rust, `api/types.ts`, jamais écrits à la main) ; parcours Playwright |
 | `outils/groupe_test.py` | Groupe de cliniques de test (un seul), chargé par l'API, puis un an d'historique |
@@ -133,6 +134,7 @@ référentiels officiels dans [README.md](README.md).
 | `outils/patients_test.py` | Patients et séjours fictifs envoyés en HL7, une connexion par établissement : un séjour par sortie nominative de l'historique, présents du jour, entrées prévues, cas particuliers (lancé par `groupe_test.py`, ou seul) |
 | `outils/historique_test.sql` | Un an d'achats (commandes, réceptions) et de consommations (sorties vers les UF), lancé par `groupe_test.py` |
 | `tests/base.py`, `socle.py`, `cas/` | Base d'essai : socle du groupe et un fichier par cas d'usage (construire, vérifier) |
+| `tests/annuaires/` | OpenLDAP et faux fournisseur OIDC des essais (second fichier compose) |
 | `tests/referentiels/` | Extrait réel des référentiels officiels, refait par `outils/extrait_referentiels.py` |
 | `outils/import_officiel.py` | Lecture et import des fichiers officiels téléchargés |
 | `outils/collecteur.py` | Collecteur : télécharge les fichiers officiels et envoie les nouvelles versions (conteneur `collecteur`, `docker compose --profile collecte up -d`) |
@@ -298,7 +300,12 @@ sans rien de HTTP. Puis la route, dans `src/routes/` : `#[utoipa::path(…)]` de
 
 - **Comptes** (`compte`, `profil`, `session`, `programme`) : un bouton ou une opération dépend d'un **droit**, jamais d'un profil. Un droit nouveau s'ajoute dans
   `droit.rs` ; « Tous les droits » le comprend d'office. Mot de passe, jeton et empreintes ne sortent jamais par l'API ni au journal (cas CPT08). Un compte se désactive, il ne
-  s'efface pas ; il en reste toujours un qui gère les comptes. Périmètre : seul « partout » est accepté tant qu'il n'est pas appliqué.
+  s'efface pas ; il en reste toujours un qui gère les comptes.
+- **Périmètre** (`compte_profil.perimetre` : partout, entité juridique, établissement, PUI, magasin) : appliqué par la base (Row-Level Security, rôle `stocks_limite`
+  posé par `ctx.base(droit)`), jamais par un filtre dans une requête. Table nouvelle qui nomme un lieu : ses politiques ; vue : `security_invoker` ; fonction de
+  trigger : `security definer` (cas PER04). Un droit du groupe (`du_groupe`, `droit.rs`) ne vaut que donné partout. Un patient se voit par ses séjours du périmètre,
+  sans rien dire des autres. Stupéfiants : manier, détruire, passer outre ont chacun leur droit, vérifié en base (`droits_stupefiant`).
+- **Annuaire** (`origine` du compte : local, oidc, ldap) : réglé par variables d'environnement ; il dit qui est la personne, jamais ses droits. Compte créé ici d'avance.
 
 ## Données officielles et de test
 
@@ -343,6 +350,6 @@ sans rien de HTTP. Puis la route, dans `src/routes/` : `#[utoipa::path(…)]` de
 ## Hors périmètre pour l'instant
 
 Prescription, validation pharmaceutique, FMD, préparations magistrales, factures fournisseurs,
-périmètre des droits et répartition entre profils (indispensables avant de recevoir de vrais patients). Prévus plus tard : OIDC et LDAP, exports Sage X3 / Sage 100,
+trace des consultations d'un patient (indispensable avant de recevoir de vrais patients). Prévus plus tard : exports Sage X3 / Sage 100,
 FICHCOMP des DMI (type 02), interfaces avec les centrales (Helpévia, CACIP, Exhausmed : pas de contact pour l'instant,
 on prévoit API ou fichiers à plat).

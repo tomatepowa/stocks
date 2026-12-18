@@ -61,7 +61,7 @@ const champsConnexion = (identifiant) => `
 
 /** Branche un formulaire de connexion : `suite` est appelée une fois la session ouverte. */
 function activerConnexion(form, suite) {
-  const message = $(".message", form), bouton = $("button.principal", form);
+  const message = $(".message", form), bouton = $("button.principal, button.cx-entrer", form);
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     if (bouton.disabled) return;
@@ -77,14 +77,27 @@ function activerConnexion(form, suite) {
   });
 }
 
+/** Pourquoi le retour de l'annuaire n'a pas ouvert de session (`?refus=`, `routes/comptes.rs`). */
+const REFUS_ANNUAIRE = {
+  inconnu: "L'annuaire vous a reconnu, mais aucun compte actif ne vous correspond ici : demandez à une personne qui gère les comptes",
+  annuaire: "L'annuaire de l'établissement ne répond pas, ou refuse : réessayez, ou utilisez un compte local",
+  abandon: "Connexion interrompue ou trop longue : recommencez",
+};
+
 /** Page de connexion ; se termine quand une session est ouverte. */
-function pageConnexion() {
+async function pageConnexion() {
   moi = null;
+  const { d: moyens } = await appelSession("GET", "/api/session");
+  const refus = new URLSearchParams(location.search).get("refus");
+  if (refus) history.replaceState(null, "", "/");
   document.body.classList.add("hors-session");
   $("#page").innerHTML = `<form class="connexion"><h1><span class="marque-logo">S</span> Stocks pharmacie et économat</h1>
-    ${champsConnexion("")}<button class="principal">Se connecter</button>
+    ${moyens && moyens.oidc ? `<a class="bouton principal cx-annuaire" href="/api/session/oidc">Se connecter avec ${esc(moyens.oidc)}</a><p class="cx-ou"><span>ou avec un compte local</span></p>` : ""}
+    ${champsConnexion("")}<button class="${moyens && moyens.oidc ? "" : "principal "}cx-entrer">Se connecter</button>
+    ${moyens && moyens.ldap ? `<p class="aide-champ">L'identifiant et le mot de passe sont ceux de votre poste, si votre compte est relié à l'annuaire.</p>` : ""}
     <p class="aide-champ">Mot de passe oublié : une personne qui gère les comptes vous en donne un provisoire.</p></form>`;
   const form = $("#page form.connexion");
+  if (refus) { const m = $(".message", form); m.textContent = REFUS_ANNUAIRE[refus] || REFUS_ANNUAIRE.abandon; m.hidden = false; }
   form.elements.identifiant.focus();
   return new Promise((rendre) => activerConnexion(form, () => { noterActivite(true); rendre(); }));
 }
@@ -103,16 +116,17 @@ function seReconnecter(raison) {
 
 function ouvrirReconnexion(raison) {
   if (!moi) return new Promise(() => repartir());  // page d'accueil pas encore ouverte
-  const d = document.createElement("dialog");
+  const d = document.createElement("dialog"), annuaire = moi.origine === "oidc";
   d.className = "session";
   d.innerHTML = `<form class="connexion"><h2>${esc(nomDe(moi))}</h2><p class="raison">${esc(raison)}.${toutesLesSaisies() ? " Votre saisie est conservée." : ""}</p>
-    ${champsConnexion(moi.identifiant)}
+    ${annuaire ? `<p class="message" role="status" hidden></p>` : champsConnexion(moi.identifiant)}
     <div class="actions"><button type="button" class="discret autre">Changer d'utilisateur${toutesLesSaisies() ? " (abandonne la saisie)" : ""}</button>
       <button class="principal">Se reconnecter</button></div></form>`;
   document.body.append(d);
   d.addEventListener("cancel", (ev) => ev.preventDefault());
   d.addEventListener("keydown", (ev) => { if (ev.key === "Escape") ev.preventDefault(); ev.stopPropagation(); });
   $(".autre", d).addEventListener("click", async () => { await fermerMaSession(); repartir(); });
+  let attente = 0;
   return new Promise((rendre) => {
     // Reconnectée : ici, ou dans un autre onglet (`retenter`).
     const verifier = async () => {
@@ -127,7 +141,19 @@ function ouvrirReconnexion(raison) {
       rendre();
     };
     window.addEventListener("stocks:compte", verifier);
-    activerConnexion($("form", d), verifier);
+    if (annuaire) {
+      // L'annuaire s'ouvre dans une fenêtre à part : la page, et sa saisie, restent dessous.
+      $("form", d).addEventListener("submit", (ev) => {
+        ev.preventDefault();
+        const f = window.open("/api/session/oidc?fenetre=oui", "stocks-annuaire", "width=520,height=680");
+        const message = $(".message", d), dire = (texte) => { message.textContent = texte; message.hidden = !texte; };
+        if (!f) return dire("Le navigateur a bloqué la fenêtre de connexion : autorisez-la pour ce site");
+        dire("Identifiez-vous dans la fenêtre qui vient de s'ouvrir.");
+        // On ne se fie pas à la fermeture de cette fenêtre : un annuaire peut en couper le lien avec la page.
+        clearInterval(attente);
+        attente = setInterval(() => (d.isConnected ? verifier() : clearInterval(attente)), 2000);
+      });
+    } else activerConnexion($("form", d), verifier);
     d.showModal();
   });
 }
@@ -222,9 +248,9 @@ function dessinerMoi() {
   const zone = $("#moi");
   zone.hidden = false;
   zone.innerHTML = `<details class="plus-actions"><summary title="${esc(nomDe(moi))} (${esc(moi.identifiant)})"><span class="moi-nom">${esc(nomDe(moi))}</span> ▾</summary>
-      <div class="menu-actions"><button type="button" class="moi-mdp">Changer mon mot de passe</button><button type="button" class="moi-quitter">Se déconnecter</button></div></details>
+      <div class="menu-actions">${moi.origine === "local" ? `<button type="button" class="moi-mdp">Changer mon mot de passe</button>` : ""}<button type="button" class="moi-quitter">Se déconnecter</button></div></details>
     <button type="button" class="petit moi-changer" title="Laisser la place à quelqu'un d'autre : ce qui est affiché n'est pas gardé">⇄<span> Changer d'utilisateur</span></button>`;
-  $(".moi-mdp", zone).addEventListener("click", () => { $("details", zone).open = false; changerMotDePasse(); });
+  $(".moi-mdp", zone)?.addEventListener("click", () => { $("details", zone).open = false; changerMotDePasse(); });
   for (const b of $$(".moi-quitter, .moi-changer", zone)) b.addEventListener("click", changerUtilisateur);
 }
 

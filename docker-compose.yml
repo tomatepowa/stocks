@@ -24,6 +24,19 @@ services:
     environment:
       # « true » dès que les pages sont servies en HTTPS (serveur placé devant) : le cookie de session ne part plus en clair.
       STOCKS_HTTPS: ${STOCKS_HTTPS:-false}
+      # Annuaire de l'établissement (OIDC ou LDAP), voir README ; vide : comptes tenus ici seulement.
+      STOCKS_ADRESSE: ${STOCKS_ADRESSE:-}
+      STOCKS_OIDC_EMETTEUR: ${STOCKS_OIDC_EMETTEUR:-}
+      STOCKS_OIDC_CLIENT: ${STOCKS_OIDC_CLIENT:-}
+      STOCKS_OIDC_SECRET: ${STOCKS_OIDC_SECRET:-}
+      STOCKS_OIDC_LIBELLE: ${STOCKS_OIDC_LIBELLE:-}
+      STOCKS_OIDC_IDENTIFIANT: ${STOCKS_OIDC_IDENTIFIANT:-}
+      STOCKS_OIDC_SESSION_COMMUNE: ${STOCKS_OIDC_SESSION_COMMUNE:-}
+      STOCKS_LDAP_ADRESSE: ${STOCKS_LDAP_ADRESSE:-}
+      STOCKS_LDAP_BASE: ${STOCKS_LDAP_BASE:-}
+      STOCKS_LDAP_FILTRE: ${STOCKS_LDAP_FILTRE:-}
+      STOCKS_LDAP_COMPTE: ${STOCKS_LDAP_COMPTE:-}
+      STOCKS_LDAP_MOT_DE_PASSE: ${STOCKS_LDAP_MOT_DE_PASSE:-}
     ports:
       - "127.0.0.1:${PORT_SERVEUR:-8090}:8090"
       # Messages HL7 du dossier patient (MLLP, en clair) : à n'ouvrir qu'à l'EAI ou au dossier patient, sur un réseau protégé.

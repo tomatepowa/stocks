@@ -198,10 +198,8 @@ pub struct LigneCommandee {
 
 /// Une commande par fournisseur (stupéfiants à part si c'est le réglage).
 pub async fn creer(ctx: &Contexte, corps: Commandes) -> Result<String, Erreur> {
-    if corps.valider {
-        ctx.exiger(Droit::CommandesValider)?;
-    }
-    let mut c = ctx.base(Droit::CommandesPreparer).await?;
+    let droits: &[Droit] = if corps.valider { &[Droit::CommandesPreparer, Droit::CommandesValider] } else { &[Droit::CommandesPreparer] };
+    let mut c = ctx.base_pour(droits).await?;
     if corps.lignes.is_empty() {
         return Err(Erreur::invalide("Aucun article à commander"));
     }

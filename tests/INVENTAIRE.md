@@ -295,6 +295,8 @@ Profils d'essai « Lecture seule » et « Aucun prix » : dans les tests seuleme
 - ✅ CPT08 Ni mot de passe, ni jeton, ni leur empreinte, dans les réponses de l'API ou au journal.
 - ✅ CPT09 Essais ratés ralentis : 30 secondes après le cinquième, puis le double, 15 minutes au plus ; un identifiant inconnu aussi.
 - ✅ CPT10 Plus personne ne peut entrer : la commande du serveur rétablit un compte, avec tous les droits et un mot de passe provisoire.
+- ✅ CPT11 Connexion par l'annuaire (OIDC) : compte créé ici d'avance, relié à la personne et non à son nom ; un inconnu, un compte local et un retour forgé sont refusés.
+- ✅ CPT12 Connexion par LDAP : même identifiant et même mot de passe que l'annuaire ; mot de passe vide, inconnu et filtre forgé refusés ; retour au compte local.
 - ✅ Chaque route et chaque fichier refuse sans droit (403) et sans session (401) : `cargo test`, `src/routes/mod.rs`.
 - ✅ À l'écran (`front/parcours/session.spec.ts`) : connexion, session expirée pendant une saisie et dans une fenêtre, changement d'utilisateur, poste verrouillé, refus faute de droit.
 
@@ -322,3 +324,12 @@ Testées directement en SQL, puisque l'API les protège déjà.
 - ✅ Chaque écran et chaque liste lisent la base sans erreur (`test_ecrans.py`).
 - ☐ Page « Cas d'essai » : chaque cas, ce qu'il faut voir, et des liens vers ses fiches (`web/cas_essai.json`).
 - ☐ Plus tard : essais d'écran dans un vrai navigateur à 1366×577.
+
+## Périmètre : PER
+
+À qui un profil est donné sur un lieu, le reste ne se montre pas et ne s'écrit pas (migration 025).
+
+- ✅ PER01 Profil donné sur une PUI : stock, mouvements, commandes et réceptions des autres absents ; y écrire est refusé ; un transfert vers eux reste possible.
+- ✅ PER02 Facturation d'un seul établissement : ses patients, ses délivrances (même faites par la PUI centrale), au même prix ; rien des autres.
+- ✅ PER03 Stupéfiants : les manier, les détruire et passer outre une règle ont chacun leur droit, quel que soit l'écran.
+- ✅ PER04 Limité à toutes les entités juridiques, on voit exactement ce que voit « partout » ; aucune table, vue ni règle nouvelle n'échappe au périmètre.

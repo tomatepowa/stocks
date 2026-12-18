@@ -7,6 +7,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use deadpool_postgres::Object;
 
+use super::droit::Attribue;
 use super::{Droit, Droits, Erreur, Motif};
 
 /// Compte pour lequel la page affichée a été dessinée : si une autre personne s'est connectée entre-temps dans ce navigateur, la
@@ -51,6 +52,17 @@ fn nom_du_cookie(entetes: &HeaderMap) -> String {
     }
 }
 
+/// Cookie du départ vers l'annuaire, rendu au retour. `Lax` : la personne revient d'un autre site.
+pub fn cookie_de_depart(valeur: Option<&str>, https: bool) -> HeaderValue {
+    let (secure, duree) = (if https { "; Secure" } else { "" }, if valeur.is_some() { 600 } else { 0 });
+    let texte = format!("stocks_depart={}; Path=/api/session/oidc; HttpOnly; SameSite=Lax; Max-Age={duree}{secure}", valeur.unwrap_or_default());
+    HeaderValue::from_str(&texte).expect("cookie en ASCII")
+}
+
+pub fn depart(entetes: &HeaderMap) -> Option<String> {
+    cookie_nomme(entetes, "stocks_depart")
+}
+
 /// Cookie de la session ; `None` : l'efface.
 pub fn cookie(entetes: &HeaderMap, jeton: Option<&str>, https: bool) -> HeaderValue {
     let secure = if https { "; Secure" } else { "" };
@@ -60,7 +72,10 @@ pub fn cookie(entetes: &HeaderMap, jeton: Option<&str>, https: bool) -> HeaderVa
 }
 
 pub fn jeton_de_session(entetes: &HeaderMap) -> Option<String> {
-    let nom = nom_du_cookie(entetes);
+    cookie_nomme(entetes, &nom_du_cookie(entetes))
+}
+
+fn cookie_nomme(entetes: &HeaderMap, nom: &str) -> Option<String> {
     let cookies = entetes.get_all(header::COOKIE).into_iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(';'));
     cookies.filter_map(|c| c.trim().split_once('=')).find(|(n, v)| *n == nom && !v.is_empty()).map(|(_, v)| v.to_string())
 }
@@ -95,9 +110,9 @@ pub async fn personne(c: &Object, jeton: &str, entetes: &HeaderMap) -> Result<Id
                    and s.ouverte_le > now() - make_interval(hours => (select valeur::int from parametre where cle = 'session_duree_h'))),
              vue as (update session x set vue_le = now() from s where x.id = s.id and s.vue_le < now() - interval '1 minute')
              select s.id, s.compte_id, s.nom, s.provisoire,
-                    exists (select 1 from compte_profil cp join profil p on p.id = cp.profil_id where cp.compte_id = s.compte_id and p.tous_droits),
-                    array(select distinct d.droit from compte_profil cp join profil_droit d on d.profil_id = cp.profil_id
-                           where cp.compte_id = s.compte_id)
+                    (select coalesce(json_agg(json_build_object('tous', p.tous_droits, 'droits', array(select d.droit from profil_droit d where d.profil_id = p.id),
+                                                               'portee', portee(cp.perimetre, cp.perimetre_id))), '[]')::text
+                       from compte_profil cp join profil p on p.id = cp.profil_id where cp.compte_id = s.compte_id)
                from s",
         )
         .await?;
@@ -106,7 +121,8 @@ pub async fn personne(c: &Object, jeton: &str, entetes: &HeaderMap) -> Result<Id
     if entetes.get(ENTETE_COMPTE).is_some_and(|v| v.as_bytes() != personne.compte_id.to_string().as_bytes()) {
         return Err(non_identifie("Une autre personne s'est connectée sur ce poste"));
     }
-    let droits = if l.get(4) { Droits::Tous } else { Droits::nommes(&l.get::<_, Vec<String>>(5)) };
+    let profils: Vec<Attribue> = serde_json::from_str(l.get(4)).map_err(|e| Erreur::interne(format!("Profils illisibles : {e}")))?;
+    let droits = Droits::des_profils(&profils);
     Ok(Identite { auteur: l.get(2), droits, personne: Some(personne) })
 }
 

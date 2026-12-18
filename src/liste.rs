@@ -12,7 +12,7 @@
 
 use tokio_postgres::types::ToSql;
 
-use crate::crud::{colonnes_derivees, entite};
+use crate::crud::{colonnes_derivees, colonnes_tues, entite, json_sans};
 use crate::schema::{self, Champ, Entite, Genre};
 use crate::socle::{Contexte, Erreur, Params};
 
@@ -39,13 +39,14 @@ pub async fn lister(ctx: &Contexte, nom: &str, params: &Params) -> Result<(Strin
     // `_rang` : place de la ligne dans cet ordre, gardée jusqu'au JSON. La page est d'abord choisie (identifiants seuls) ; les
     // colonnes déduites, parfois coûteuses, ne sont calculées que pour ses lignes.
     let sql = format!(
-        "select coalesce(json_agg(y order by y._rang), '[]')::text from (
+        "select coalesce(json_agg({ligne} order by y._rang), '[]')::text from (
             select x.* {liens} from (
                 select t.*, {etiq} as _etiquette, {d_abord} as _d_abord {derives}, p._rang
                   from (select t.id, row_number() over (order by {d_abord} desc, {tri}) as _rang
                           from {table} t {filtre}
                          order by {d_abord} desc, {tri} limit {limite} offset {decalage}) p
                   join {table} t on t.id = p.id) x) y",
+        ligne = json_sans("y", colonnes_tues(ctx, e)),
         etiq = e.etiquette,
         table = e.table,
         derives = colonnes_derivees(e),
@@ -74,7 +75,7 @@ impl Filtre<'_> {
     /// Fichier que relie ce champ, si l'on a le droit de le lire.
     fn cible_lisible(&self, c: &Champ) -> Option<&'static Entite> {
         let Genre::Ref(cible) = c.genre else { return None };
-        schema::trouver(cible).filter(|ce| self.ctx.peut(ce.lecture))
+        schema::trouver(cible).filter(|ce| self.ctx.peut_comme(ce.lecture, self.e.lecture))
     }
 
     /// Colonne d'une liste : un champ du fichier, ou celui d'une fiche qu'il relie (« article_id.designation »), refusé sans le droit
@@ -83,13 +84,13 @@ impl Filtre<'_> {
         // Un champ déduit s'écrit avec l'alias `t` ; dans la page déjà choisie (`x`), il est devenu une colonne.
         let sur_ligne = |c: &Champ| if c.derive.is_empty() || alias != "t" { format!("{alias}.{}", c.col) } else { format!("({})", c.derive) };
         let Some((lien, sous)) = nom.split_once('.') else {
-            return Ok(self.e.champ(nom).map(|c| (c, sur_ligne(c))));
+            return Ok(self.e.champ(nom).filter(|_| !colonnes_tues(self.ctx, self.e).contains(&nom)).map(|c| (c, sur_ligne(c))));
         };
         let Some(lien) = self.e.champ(lien) else { return Ok(None) };
         let Genre::Ref(cible) = lien.genre else { return Ok(None) };
         let Some(cible) = schema::trouver(cible) else { return Ok(None) };
-        let Some(c) = cible.champ(sous) else { return Ok(None) };
-        self.ctx.exiger(cible.lecture)?;
+        let Some(c) = cible.champ(sous).filter(|_| !colonnes_tues(self.ctx, cible).contains(&sous)) else { return Ok(None) };
+        self.ctx.exiger_comme(cible.lecture, self.e.lecture)?;
         let valeur = if c.derive.is_empty() { format!("t.{}", c.col) } else { format!("({})", c.derive) };
         Ok(Some((c, dans_fiche_liee(cible, &sur_ligne(lien), &valeur))))
     }
@@ -175,7 +176,7 @@ impl Filtre<'_> {
                     _ => None,
                 };
                 if let Some(ce) = cible {
-                    self.ctx.exiger(ce.lecture)?;
+                    self.ctx.exiger_comme(ce.lecture, self.e.lecture)?;
                 }
                 for mot in v.split_whitespace().take(8) {
                     let n = self.valeur(mot);
@@ -229,7 +230,7 @@ impl Filtre<'_> {
         let expr = match c.genre {
             Genre::Ref(cible) => {
                 let Some(ce) = schema::trouver(cible) else { return Ok(None) };
-                self.ctx.exiger(ce.lecture)?;
+                self.ctx.exiger_comme(ce.lecture, self.e.lecture)?;
                 dans_fiche_liee(ce, &valeur, ce.etiquette)
             }
             Genre::Choix(v) => format!(

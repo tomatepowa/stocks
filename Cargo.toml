@@ -9,10 +9,15 @@ anyhow = "1"
 # Empreinte des mots de passe (Argon2id) ; son générateur de hasard sert aussi aux jetons.
 argon2 = { version = "0.5", features = ["std"] }
 axum = "0.8"
+base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
 deadpool-postgres = "0.14"
+# Annuaire LDAP du client ; même TLS que les sources en ligne.
+ldap3 = { version = "0.12", default-features = false, features = ["tls-rustls-ring"] }
 # Sources en ligne : TLS en Rust, certificats du système (autorité interne d'un établissement reconnue).
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json"] }
+# Signature des jetons OIDC ; déjà là pour le TLS.
+ring = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_path_to_error = "0.1"

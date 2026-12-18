@@ -1,0 +1,17 @@
+dn: ou=personnes,dc=clinique,dc=test
+objectClass: organizationalUnit
+ou: personnes
+
+dn: uid=cpt12,ou=personnes,dc=clinique,dc=test
+objectClass: inetOrgPerson
+uid: cpt12
+cn: Annuaire CPT12
+sn: Annuaire
+userPassword: deux pansements secs
+
+dn: uid=cpt12-inconnue,ou=personnes,dc=clinique,dc=test
+objectClass: inetOrgPerson
+uid: cpt12-inconnue
+cn: Inconnue CPT12
+sn: Inconnue
+userPassword: deux pansements secs

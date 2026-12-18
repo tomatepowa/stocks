@@ -6,7 +6,7 @@
 //! Un mouvement qui entre dans le périmètre est une entrée, un mouvement qui en sort une sortie ;
 //! un mouvement entre deux magasins du périmètre est « interne » (entrée et sortie, solde inchangé).
 
-use crate::socle::{Contexte, Droit, Erreur, Params};
+use crate::socle::{Contexte, Droit, Erreur, Motif, Params};
 
 /// Registre des stupéfiants.
 pub async fn registre(ctx: &Contexte, params: &Params) -> Result<String, Erreur> {
@@ -22,6 +22,19 @@ pub async fn registre(ctx: &Contexte, params: &Params) -> Result<String, Erreur>
     let au = params.brut("au").unwrap_or_default().to_string();
     if du.is_empty() || au.is_empty() {
         return Err(Erreur::invalide("Indiquez la période (du, au)"));
+    }
+    // Un registre incomplet tromperait : il se lit entier, ou pas du tout.
+    let ailleurs: bool = c
+        .query_one(
+            "select exists (select 1 from magasin where not dans_perimetre(id) and case when $1::bigint is not null then pui_id = $1 and type = 'pui'
+                when $2::bigint is not null then id = $2
+                else type <> 'economat' and (etablissement_id = $3 or (type = 'pui' and pui_id = (select pui_id from etablissement where id = $3))) end)",
+            &[&pui, &magasin, &etab],
+        )
+        .await?
+        .get(0);
+    if ailleurs {
+        return Err(Erreur { motif: Motif::DroitManquant, message: "Hors de votre périmètre : ce registre comprend d'autres magasins que les vôtres".into() });
     }
     let texte: String = c
         .query_one(

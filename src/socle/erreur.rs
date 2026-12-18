@@ -79,6 +79,7 @@ impl Erreur {
         Erreur { motif: Motif::NonPermis, message: message.into() }
     }
 
+    /// Le droit manque, ou n'est donné que sur un périmètre alors qu'il vaut pour tout le groupe.
     pub fn droit_manquant(droit: Droit) -> Self {
         Erreur { motif: Motif::DroitManquant, message: format!("Vous n'avez pas le droit de : {}", droit.libelle()) }
     }
@@ -144,7 +145,7 @@ impl From<tokio_postgres::Error> for Erreur {
             let contrainte = db.constraint().unwrap_or("");
             let msg = match contrainte {
                 "compte_identifiant_forme" => "Identifiant : de 2 à 40 lettres sans accent, chiffres, points ou tirets (ex. jdupont)".to_string(),
-                "compte_profil_partout" => "Périmètre refusé : un profil ne peut encore être donné que « partout »".to_string(),
+                "compte_profil_perimetre" => "Périmètre : partout, ou une entité juridique, un établissement, une PUI ou un magasin à choisir".to_string(),
                 "compte_nom_check" => "Champ obligatoire : Nom".to_string(),
                 "profil_libelle_check" | "programme_libelle_check" => "Champ obligatoire : Libellé".to_string(),
                 "dmi_tracabilite" => "Un DMI doit avoir le lot ou le n° de série obligatoire, à la réception et à la sortie".to_string(),
@@ -169,6 +170,10 @@ impl From<tokio_postgres::Error> for Erreur {
                 },
             };
             (Motif::Invalide, msg)
+        } else if *code == SqlState::INSUFFICIENT_PRIVILEGE {
+            // Nos règles disent le droit qui manque ; une politique de la base, rien de lisible.
+            let notre = db.message().starts_with("Vous n'avez pas le droit");
+            (Motif::DroitManquant, if notre { db.message().to_string() } else { "Hors de votre périmètre : ce lieu ne fait pas partie de ceux de votre profil".to_string() })
         } else if *code == SqlState::QUERY_CANCELED {
             (Motif::Indisponible, "Calcul trop long, interrompu : réessayez dans un moment".to_string())
         } else {

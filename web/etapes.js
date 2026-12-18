@@ -65,6 +65,8 @@ async function chargerLieux() {
   const services = roles.filter((r) => (etat.roles.find((x) => x.code === r) || {}).type === "service");
   if (services.length) magasins = magasins.concat((await api("/api/e/magasin?actif=true&type=service")).filter((m) => services.includes(m.role)));
   if (roles.length) magasins = magasins.filter((m) => roles.includes(m.role));
+  // Profil donné sur un périmètre : on ne travaille que là où l'on voit le stock.
+  if (moi.magasins) magasins = magasins.filter((m) => moi.magasins.includes(m.id));
   magasins.sort((a, b) => a.id - b.id);
   const lieux = new Map();
   for (const m of magasins) {

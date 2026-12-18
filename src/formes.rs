@@ -47,11 +47,26 @@ pub struct Moi {
     nom: String,
     #[schema(required = true)]
     prenom: Option<String>,
+    /// `local`, ou l'annuaire qui tient son mot de passe (`oidc`, `ldap`).
+    origine: String,
     /// À changer avant toute autre chose.
     mot_de_passe_provisoire: bool,
     /// Minutes sans activité avant de redemander le mot de passe.
     inactivite_min: i64,
     droits: Vec<Droit>,
+    /// Magasins dont on voit le stock ; nul : tous.
+    #[schema(required = true)]
+    magasins: Option<Vec<i64>>,
+}
+
+/// Moyens de se connecter.
+#[derive(ToSchema)]
+pub struct Moyens {
+    /// Texte du bouton de l'annuaire (OIDC) ; nul : pas de bouton.
+    #[schema(required = true)]
+    oidc: Option<String>,
+    /// L'identifiant et le mot de passe peuvent être ceux de l'annuaire (LDAP).
+    ldap: bool,
 }
 
 #[derive(ToSchema)]
@@ -64,19 +79,35 @@ pub struct CompteListe {
     actif: bool,
     #[schema(required = true)]
     fin_le: Option<String>,
-    /// `local` : mot de passe tenu ici.
+    /// `local` : mot de passe tenu ici ; `oidc`, `ldap` : par l'annuaire.
     origine: String,
     /// Actif, et sa date de fin n'est pas passée.
     utilisable: bool,
     mot_de_passe_provisoire: bool,
     profils: Vec<i64>,
+    attributions: Vec<AttributionListe>,
+}
+
+/// Profil donné à un compte, et où.
+#[derive(ToSchema)]
+pub struct AttributionListe {
+    profil_id: i64,
+    /// `partout`, `entite_juridique`, `etablissement`, `pui` ou `magasin`.
+    perimetre: String,
+    #[schema(required = true)]
+    perimetre_id: Option<i64>,
+    /// Son libellé ; nul si le lieu n'existe plus.
+    #[schema(required = true)]
+    lieu: Option<String>,
 }
 
 /// Mot de passe provisoire, montré cette seule fois.
 #[derive(ToSchema)]
 pub struct MotDePasseProvisoire {
     id: i64,
-    mot_de_passe: String,
+    /// Nul : le compte est tenu par l'annuaire.
+    #[schema(required = true)]
+    mot_de_passe: Option<String>,
 }
 
 /// Changement d'un compte, d'un profil ou d'un programme.
@@ -102,6 +133,8 @@ pub struct EvenementCompte {
 pub struct DroitDecrit {
     droit: Droit,
     libelle: String,
+    /// Change ce qui est commun à tout le groupe : ne vaut que dans un profil donné partout.
+    du_groupe: bool,
 }
 
 #[derive(ToSchema)]

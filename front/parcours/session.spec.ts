@@ -167,7 +167,13 @@ test("comptes et profils : créer un profil, puis un compte, dont le mot de pass
   await page.getByRole("button", { name: "Nouveau compte" }).click();
   await fenetre.getByLabel("Identifiant").fill(`parcours-${n}`);
   await fenetre.getByLabel("Nom", { exact: true }).fill("Parcours");
-  await fenetre.getByRole("checkbox", { name: `Parcours inventaire ${n}` }).check();
+  await fenetre.getByLabel("Profil", { exact: true }).selectOption({ label: `Parcours inventaire ${n}` });
+  await fenetre.getByLabel("Où").selectOption({ index: 1 });
+  await expect(fenetre.locator(".cp-limite")).toBeHidden();
+  await fenetre.getByRole("button", { name: "+ Ajouter un profil" }).click();
+  await fenetre.getByLabel("Profil", { exact: true }).last().selectOption({ label: "Pharmacien gérant" });
+  await fenetre.getByLabel("Où").last().selectOption({ index: 2 });
+  await expect(fenetre.locator(".cp-limite").last()).toContainText("commun à tout le groupe");
   await fenetre.getByRole("button", { name: "Créer le compte" }).click();
   const secret = await page.locator(".cp-secret").innerText();
   expect(secret.length).toBeGreaterThan(11);

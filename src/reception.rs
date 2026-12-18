@@ -285,7 +285,7 @@ pub async fn poser_pret(ctx: &Contexte, corps: Pose) -> Result<Value, Erreur> {
                             'reference_id', m.reference_id, 'gtin', m.gtin, 'iud', m.iud))::text,
                         r.le::date > $6::text::timestamptz::date, r.code
                    from stock s join reception r on r.id = s.pret_id
-                   left join lateral (select v.reference_id, v.gtin, v.iud from mouvement v
+                   left join lateral (select v.reference_id, v.gtin, v.iud from entree_recue v
                         where v.reception_id = s.pret_id and v.article_id = s.article_id and v.lot is not distinct from s.lot
                           and v.numero_serie is not distinct from s.numero_serie order by v.id limit 1) m on true
                   where s.regime = 'pret' and s.quantite > 0

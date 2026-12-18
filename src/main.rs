@@ -3,6 +3,7 @@
 //! Au démarrage, applique les migrations de `migrations/` qui manquent, puis sert l'API
 //! (`/api/…`) et les pages de `web/`.
 
+mod annuaire;
 mod api;
 mod assistant;
 mod collecte;
@@ -81,6 +82,9 @@ struct Cli {
     #[arg(long, env = "STOCKS_HTTPS")]
     https: bool,
 
+    #[command(flatten)]
+    annuaires: annuaire::Reglages,
+
     /// Crée le compte `IDENTIFIANT` avec tous les droits, ou le rétablit si plus personne ne peut entrer ; écrit son mot de passe
     /// provisoire et s'arrête.
     #[arg(long, value_name = "IDENTIFIANT")]
@@ -122,6 +126,8 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("022_convention_depot", include_str!("../migrations/022_convention_depot.sql")),
     ("023_mouvement_en_etapes", include_str!("../migrations/023_mouvement_en_etapes.sql")),
     ("024_comptes", include_str!("../migrations/024_comptes.sql")),
+    ("025_perimetre", include_str!("../migrations/025_perimetre.sql")),
+    ("026_annuaire", include_str!("../migrations/026_annuaire.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {
@@ -176,7 +182,8 @@ async fn main() -> Result<()> {
     let pool = Pool::builder(Manager::new(config, NoTls)).max_size(16).build()?;
     migrer(&pool).await?;
 
-    let etat = Etat::nouveau(pool, en_ligne::client(), cli.port_hl7, cli.https);
+    let annuaires = cli.annuaires.lire().map_err(anyhow::Error::msg)?;
+    let etat = Etat::nouveau(pool, en_ligne::client(), cli.port_hl7, cli.https, annuaires);
     let en_clair = |e: socle::Erreur| anyhow::anyhow!(e.message);
     if let Some(identifiant) = &cli.compte_secours {
         let choisi = if cli.mot_de_passe_lu { Some(std::io::stdin().lines().next().transpose()?.unwrap_or_default()) } else { None };
