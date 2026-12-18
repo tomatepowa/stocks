@@ -1,6 +1,6 @@
 // Appels à l'API du serveur : le seul endroit des écrans Vue qui connaît `fetch` et la forme des erreurs.
 
-/** Refus du serveur : le message français de la base, et le statut HTTP (403 : droit manquant, 409 : conflit…). */
+/** Refus du serveur : le message français de la base, et le statut HTTP (401 : session fermée, 403 : droit manquant, 409 : conflit…). */
 export class ErreurApi extends Error {
   readonly statut: number;
 
@@ -13,10 +13,14 @@ export class ErreurApi extends Error {
 
 export type Methode = "GET" | "POST" | "PUT" | "DELETE";
 
+/** Compte pour lequel la page est ouverte : le serveur refuse si quelqu'un d'autre s'est connecté entre-temps dans ce navigateur. */
+let compte: number | null = null;
+export const pourLeCompte = (id: number | null) => { compte = id; };
+
 async function envoyer(url: string, methode: Methode, corps?: unknown): Promise<{ donnees: unknown; entetes: Headers }> {
   const r = await fetch(url, {
     method: methode,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(compte === null ? {} : { "X-Compte": String(compte) }) },
     ...(corps === undefined ? {} : { body: JSON.stringify(corps) }),
   });
   const donnees: unknown = r.status === 204 ? null : await r.json().catch(() => null);

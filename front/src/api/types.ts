@@ -14,6 +14,8 @@ export type Corps<C extends keyof paths, M extends "post" | "put" = "post"> =
   Operation<C, M> extends { requestBody: infer R } ? Json<R> : never;
 
 type Composants = components["schemas"];
+/** Nom d'un droit, tel que le serveur le connaît. */
+export type Droit = Composants["Droit"];
 export type NomFichier = keyof Composants["Fichiers"];
 /** Fiche rendue par `/api/e/{entite}` : `Fiche<"article">`. */
 export type Fiche<N extends NomFichier> = Composants["Fichiers"][N];

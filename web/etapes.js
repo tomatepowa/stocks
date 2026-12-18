@@ -240,7 +240,7 @@ const HORS_PARCOURS = {
     "Pharmacies et magasins": ["pui", "magasin", "emplacement", "magasin_partage"],
   },
   "Réglages": {
-    "Général": ["parametres", "compteur", "compte_entite"],
+    "Général": ["parametres", "comptes", "compteur", "compte_entite"],
     "Types et listes": ["nature", "statut_article", "forme_conditionnement", "role_magasin", "type_emplacement"],
     "Logiciels reliés": ["echanges", "connexion", "uf_externe"],
   },
@@ -252,11 +252,14 @@ const HORS_MENU = { bon: null, convention_depot_ligne: DEPOT, commande_ligne: "C
   etablissement_referentiel: "Référentiels", article_fournisseur: "Référentiels", article_site: "Référentiels",
   conditionnement: "Référentiels", code_barre: "Référentiels", article_code_externe: "Référentiels" };
 
+/** Pages que leur droit ouvre ; les autres se masqueront à leur conversion. */
+const pageOuverte = (nom) => nom !== "comptes" || peut("ComptesGerer") || peut("ProfilsGerer");
+
 /** Menu complet : toutes les pages, rangées par espace. */
 function groupesMenu() {
   const entree = (nom) => etat.entites[nom] || entreeOutil(nom);
   const groupes = new Map(Object.entries({ ...ETAPES, ...CIRCUIT_DEPOT, ...HORS_PARCOURS }).map(([g, rubriques]) =>
-    [g, Object.entries(rubriques).flatMap(([rubrique, noms]) => noms.map((nom) => ({ ...entree(nom), rubrique })))]));
+    [g, Object.entries(rubriques).flatMap(([rubrique, noms]) => noms.filter(pageOuverte).map((nom) => ({ ...entree(nom), rubrique })))]));
   const places = new Set([...groupes.values()].flat().map((e) => e.nom));
   for (const nom of etat.ordre) {
     if (places.has(nom) || nom in HORS_MENU) continue;

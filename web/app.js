@@ -25,7 +25,7 @@ const enUnites = (n, unite) => {
 };
 
 async function api(url, options = {}) {
-  const r = await fetch(url, { headers: { "Content-Type": "application/json" }, ...options });
+  const r = await requete(url, { headers: { "Content-Type": "application/json" }, ...options });
   if (r.status === 204) return null;
   const d = await r.json().catch(() => null);
   if (!r.ok) throw new Error((d && d.erreur) || `Erreur ${r.status}`);
@@ -59,7 +59,7 @@ async function refs(nom) {
 
 /** Liste avec son total (en-tête X-Total). */
 async function apiListe(url) {
-  const r = await fetch(url);
+  const r = await requete(url);
   const d = await r.json().catch(() => null);
   if (!r.ok) throw new Error((d && d.erreur) || `Erreur ${r.status}`);
   return { lignes: d, total: Number(r.headers.get("x-total") ?? d.length) };
@@ -437,7 +437,9 @@ const prefs = {
 };
 
 async function demarrer() {
+  surveillerSession();
   try {
+    await identifier();
     const schema = await api("/api/schema");
     for (const e of schema.entites) { etat.entites[e.nom] = e; etat.ordre.push(e.nom); }
     etat.natures = schema.natures;
@@ -449,10 +451,10 @@ async function demarrer() {
     choisirMetier();
     document.title = parametre("nom_installation", "Stocks pharmacie et économat");
     await Promise.all([chargerLieux(), chargerCodes()]);
-    $("#etat-serveur").textContent = "connecté";
-    $("#etat-serveur").title = "Serveur connecté";
+    $("#etat-serveur").textContent = "";
+    $("#etat-serveur").title = "Serveur joint";
   } catch (err) {
-    $("#etat-serveur").textContent = "serveur injoignable";
+    if (!moi) $("#etat-serveur").textContent = "serveur injoignable";
     $("#page").innerHTML = `<p class="message erreur">${esc(err.message)}</p>`;
     return;
   }
@@ -484,6 +486,7 @@ async function demarrer() {
 /** Pages outils : nom → [titre, signe, ce qu'on y fait, adresse si ce n'est pas #nom]. Leur couleur : TEINTES_OUTILS. */
 const OUTILS = {
   parametres: ["Paramètres généraux", "⚙", "Alertes, prix, commandes : ce qui vaut pour toute l'installation."],
+  comptes: ["Comptes et profils", "☺", "Qui peut se connecter, ce que chacun peut faire, et les jetons des programmes."],
   carte_referentiels: ["Carte des référentiels", "⇶", "Sources officielles et centrales, référentiels articles, établissements : qui utilise quoi."],
   mises_a_jour: ["Mises à jour des référentiels", "⟳", "BDPM, UCD, LPP, EUDAMED : nouvelles versions à valider, et ce qu'elles changent pour nos articles."],
   creer: ["Créer depuis les référentiels", "✚", "Médicament, DM, DMI, économat, fournisseur : préremplis d'après la BDPM, EUDAMED, la LPP."],
@@ -533,7 +536,7 @@ const TEINTES_OUTILS = {
   depots: "convention_depot", poses: "convention_depot",
   registre: "risque_service", admin_pui: "pui", rappel: "lot", en_sus: "sejour", fichcomp: "sejour", cessions: "valorisation",
   creer: "article", codes: "code_barre", import: "source_externe", carte_referentiels: "referentiel", mises_a_jour: "referentiel",
-  societes: "fournisseur", plan: "etablissement", parametres: "compteur", echanges: "connexion",
+  societes: "fournisseur", plan: "etablissement", parametres: "compteur", comptes: "compteur", echanges: "connexion",
 };
 const teinteOutil = (nom) => teinte({ nom: TEINTES_OUTILS[nom] });
 const pastilleOutil = (nom) => `<span class="pastille-fichier petite outil" style="--teinte: ${teinteOutil(nom)}">${esc(OUTILS[nom][1])}</span>`;

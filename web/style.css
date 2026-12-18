@@ -104,7 +104,7 @@ button.icone { width: 32px; padding: 0; justify-content: center; }
 button.danger { color: var(--alerte); }
 button.petit, a.bouton.petit { height: 26px; padding: 0 8px; font-size: 12px; }
 
-input[type=text], input[type=search], input[type=number], input[type=date], input[type=month], select, textarea {
+input[type=text], input[type=password], input[type=search], input[type=number], input[type=date], input[type=month], select, textarea {
   width: 100%; padding: 6px 9px; min-height: 32px;
   border: 1px solid var(--trait); border-radius: var(--rayon-petit); background: var(--fond);
 }
@@ -940,7 +940,7 @@ body[data-circuit="depot"] #page::before { content: "Circuit dépôt et prêt"; 
 .espaces .espace-tout { display: none; font-size: 16px; }
 /* Menu trié par métier : le reste du logiciel est à un clic. */
 .menu-metier .espaces .espace-tout { display: inline-flex; }
-.aller { height: 30px; min-width: 250px; margin-left: 8px; border: 1px solid var(--trait); border-radius: 999px; background: #f6f4ef;
+.aller { height: 30px; margin-left: 8px; border: 1px solid var(--trait); border-radius: 999px; background: #f6f4ef;
   color: var(--fg-pale); justify-content: flex-start; gap: 8px; padding: 0 6px 0 12px; }
 .aller:hover { background: #fff; border-color: var(--accent); color: var(--fg-doux); }
 .aller-loupe { font-size: 16px; line-height: 1; }
@@ -1751,17 +1751,19 @@ dialog.question.sel-fenetre { width: min(clamp(1080px, 72vw, 1480px), calc(100% 
   :root { --nav-l: 218px; --marge: 16px; }
   .sommaire a { padding: 0 7px; font-size: 11.5px; }
   #etat-serveur { display: none; }
-  .aller { min-width: 170px; }
+  .barre .aller { flex: none; }
+  .aller-texte { display: none; }  /* la loupe et Ctrl K suffisent */
 }
 @media (max-width: 1365px) {
-  .espaces button { padding: 0 7px; }  /* tous les espaces, le métier et le lieu tiennent à 1280 */
+  .espaces button { padding: 0 7px; }  /* tous les espaces, le métier, le lieu et la personne tiennent à 1280 */
+  .aller kbd { display: none; }
 }
 @media (min-width: 1800px) {
   :root { --nav-l: 340px; --marge: 28px; }
   .barre { gap: 8px; padding: 0 16px; }
   .lieu { width: 270px; }
   .espaces button { padding: 0 15px; }
-  .aller { min-width: 380px; margin-left: 14px; }
+  .aller { margin-left: 14px; }
 }
 @media (min-width: 2300px) {
   :root { --nav-l: 380px; --marge: 36px; }
@@ -1923,3 +1925,57 @@ select.g-filtre { padding: 0 1px; }
 .cd-actions { width: 1%; white-space: nowrap; }
 @media print { .g-filtre, .bouton-colonnes, button.g-titre i { display: none; } }
 .rc-sans-prix .rc-lignes th:nth-child(6), .rc-sans-prix .rc-lignes th:nth-child(8) { color: transparent; }
+
+/* ------------------------------------------------------------------ Connexion, comptes et profils */
+
+body.hors-session :is(.barre, #navigation, #panneau-menu) { display: none !important; }
+body.hors-session .cadre { display: block; }
+form.connexion { display: grid; gap: 12px; }
+form.connexion h1, form.connexion h2 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 18px; }
+form.connexion .champ, .cp-fenetre .champ { display: grid; gap: 3px; min-width: 0; }
+form.connexion .champ > span, .cp-fenetre .champ > span { font-size: 12.5px; font-weight: 600; color: var(--fg-doux); }
+form.connexion input[readonly] { background: var(--fond-doux); }
+form.connexion :is(.raison, .message), .cp-fenetre :is(.raison, .message) { margin: 0; font-size: 13px; }
+:is(form.connexion, .cp-fenetre, .cp-bloc) .aide-champ { margin: 0; font-size: 12.5px; color: var(--fg-doux); }
+.cp-bloc .aide-champ { margin-bottom: 8px; }
+form.connexion button.principal { justify-content: center; }
+#page > form.connexion { width: min(400px, 100%); margin: 12vh auto 0; padding: 24px; background: var(--fond); border: 1px solid var(--trait); border-radius: 12px; box-shadow: var(--ombre); }
+dialog.session { width: min(440px, calc(100% - 32px)); padding: 22px 24px; border: 0; border-radius: 12px; background: var(--fond); color: var(--fg); box-shadow: var(--ombre); }
+/* Personne n'est plus connecté : ce qui est dessous (stock, patients) ne doit pas se lire. */
+dialog.session::backdrop { background: var(--fond-doux); }
+dialog.session.leger::backdrop, dialog.cp-fenetre::backdrop { background: rgba(31, 30, 28, .35); }
+dialog.session .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin: 4px 0 0; }
+
+.moi { display: flex; align-items: center; gap: 4px; }
+.moi .moi-nom { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.moi summary { display: flex; align-items: center; gap: 4px; width: auto; height: 28px; padding: 0 8px; font-size: 12.5px; }
+.moi .menu-actions { right: 0; left: auto; }
+.moi .moi-changer { height: 28px; }
+@media (max-width: 2299px) { .moi .moi-changer span { display: none; } }
+@media (max-width: 1799px) { .moi .moi-nom { max-width: 92px; } }
+@media (max-width: 1365px) { .moi .moi-nom { max-width: 80px; } }
+/* La recherche cède la place que le menu du métier et le nom de la personne demandent. */
+.barre .aller { flex: 0 1 380px; min-width: 0; }
+.aller-texte { min-width: 0; }
+.moi { flex: none; }
+
+.cp-bloc { margin-bottom: 12px; }
+.cp-tete { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.cp-tete h3 { margin: 0; }
+.cp-bloc tr.inactif td { color: var(--fg-pale); }
+.cp-bloc td:last-child { white-space: nowrap; text-align: right; width: 1%; }
+dialog.cp-fenetre { width: min(620px, calc(100% - 32px)); max-height: calc(100vh - 24px); padding: 18px 20px; border: 0; border-radius: 10px; background: var(--fond); color: var(--fg); box-shadow: var(--ombre); }
+dialog.cp-fenetre.large { width: min(1180px, calc(100% - 32px)); max-width: none; }
+.cp-fenetre form { display: grid; gap: 12px; }
+.cp-fenetre h2 { margin: 0; font-size: 17px; }
+.cp-fenetre .actions { display: flex; align-items: center; gap: 8px; margin: 0; }
+.cp-champs { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px 14px; }
+.cp-droits { min-width: 0; margin: 0; padding: 6px 12px 10px; border: 1px solid var(--trait); border-radius: var(--rayon); display: grid; gap: 5px; align-content: start; font-size: 13px; }
+.cp-droits legend { padding: 0 4px; font-weight: 650; }
+.cp-droits .interrupteur { align-items: flex-start; }
+.cp-droits .interrupteur input { flex: none; margin: 1px 0 0; }
+.cp-droits .cp-tous { justify-self: start; }
+.cp-domaines { columns: 270px; column-gap: 12px; }
+.cp-domaines .cp-droits { break-inside: avoid; margin-bottom: 10px; }
+.cp-secret { margin: 0; padding: 14px; border-radius: var(--rayon); background: var(--accent-fond); font: 600 18px/1.4 var(--mono); text-align: center; overflow-wrap: anywhere; user-select: all; }
+.cp-historique .tableau { margin-top: 8px; }

@@ -14,14 +14,16 @@ npm run verifier     # types, tests, construction : à lancer avant d'envoyer
 npm run parcours     # parcours dans Chrome, sur la base d'essai (python -I -X utf8 tests/base.py)
 ```
 
+En développement, se connecter d'abord sur http://127.0.0.1:8090 : la page de connexion est encore celle de `web/`, et la session vaut aussi pour le port 5173.
+
 `STOCKS_API=http://127.0.0.1:8091` vise un autre serveur, comme pour les tests Python. Docker construit les écrans lui-même : rien à installer chez
 le client.
 
 | Dossier | Contenu |
 |---|---|
-| `src/api/` | Appels au serveur (`client.ts`, seul à connaître `fetch`) ; `types.ts` : formes de ses demandes et réponses, tirées de `openapi.json` |
+| `src/api/` | Appels au serveur (`client.ts`, seul à connaître `fetch`) ; `types.ts` : formes de ses demandes et réponses, tirées de `openapi.json` ; `session.ts` : qui est connecté, et `peut("ArticlesGerer")` |
 | `src/*.test.ts` | Tests sans navigateur, à côté de ce qu'ils vérifient |
-| `parcours/` | Parcours dans le navigateur ; `base.ts` règle le poste et fait échouer un test à la moindre erreur JavaScript |
+| `parcours/` | Parcours dans le navigateur ; `connexion.ts` ouvre une session avec le compte d'essai ; `base.ts` règle le poste et fait échouer un test à la moindre erreur JavaScript |
 | `resultats/` | Traces des échecs : `npx playwright show-trace resultats/…/trace.zip` |
 
 ## Types de l'API
@@ -34,6 +36,7 @@ Une réponse « unknown » n'est pas encore décrite. Quand un écran en a besoi
 
 ## Écrire un parcours
 
+- La page est déjà connectée avec le compte d'essai. Un parcours qui ferme une session prend son propre compte (voir `parcours/session.spec.ts`).
 - Il décrit ce que fait l'utilisateur et ce qu'il constate : il doit réussir à l'identique quand l'écran passe en Vue.
 - S'il touche au stock, il crée son article (voir `parcours/sortie.spec.ts`) : les cas d'usage de `tests/` ne bougent pas.
 - Une règle se teste par l'API, dans `tests/cas/` ; un parcours vérifie que l'écran la respecte.
