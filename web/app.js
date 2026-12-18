@@ -802,7 +802,9 @@ async function pageListe() {
       <div class="menu-filtres" id="menu-filtres" hidden></div>
     </div>
     <div id="liste"></div>`;
-  for (const b of $$("[data-circuit]")) {
+  // Les onglets seulement : <body> porte aussi data-circuit (couleur du circuit).
+  const onglets = $$(".onglets-circuit [data-circuit]");
+  for (const b of onglets) {
     b.addEventListener("click", () => {
       const col = colOnglets(e);
       if (b.dataset.circuit) m.filtres[col] = b.dataset.circuit; else delete m.filtres[col];
@@ -816,7 +818,7 @@ async function pageListe() {
     marquerMenu(e.nom, m.etape);
     marquerCircuit(circuitDe(e.nom, m.filtres));
     dessinerBarreFiltres();
-    for (const b of $$("[data-circuit]")) b.classList.toggle("actif", (m.filtres[colOnglets(e)] || "") === b.dataset.circuit);
+    for (const b of onglets) b.classList.toggle("actif", (m.filtres[colOnglets(e)] || "") === b.dataset.circuit);
     recharger();
   };
   activerRecherche($("#recherche"), e, m, { surTexte: recharger, surFiltres });
