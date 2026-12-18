@@ -102,32 +102,6 @@ struct Cli {
 /// Migrations, dans l'ordre ; une migration appliquée ne se modifie plus, on en ajoute une nouvelle.
 const MIGRATIONS: &[(&str, &str)] = &[
     ("001_schema", include_str!("../migrations/001_schema.sql")),
-    ("002_lot_ou_serie", include_str!("../migrations/002_lot_ou_serie.sql")),
-    ("003_contenance_unite", include_str!("../migrations/003_contenance_unite.sql")),
-    ("004_collecte", include_str!("../migrations/004_collecte.sql")),
-    ("005_indications", include_str!("../migrations/005_indications.sql")),
-    ("006_dotation", include_str!("../migrations/006_dotation.sql")),
-    ("007_statut_article", include_str!("../migrations/007_statut_article.sql")),
-    ("008_en_sus_smr", include_str!("../migrations/008_en_sus_smr.sql")),
-    ("009_fichcomp", include_str!("../migrations/009_fichcomp.sql")),
-    ("010_patients", include_str!("../migrations/010_patients.sql")),
-    ("011_facturation", include_str!("../migrations/011_facturation.sql")),
-    ("012_fhir", include_str!("../migrations/012_fhir.sql")),
-    ("013_sauvegarde_restaurable", include_str!("../migrations/013_sauvegarde_restaurable.sql")),
-    ("014_avancement_collecte", include_str!("../migrations/014_avancement_collecte.sql")),
-    ("015_niveau_commande", include_str!("../migrations/015_niveau_commande.sql")),
-    ("016_magasin_par_defaut", include_str!("../migrations/016_magasin_par_defaut.sql")),
-    ("017_produit_du_lot", include_str!("../migrations/017_produit_du_lot.sql")),
-    ("017_dates_sejour", include_str!("../migrations/017_dates_sejour.sql")),
-    ("018_recherche_sans_accent", include_str!("../migrations/018_recherche_sans_accent.sql")),
-    ("019_metiers", include_str!("../migrations/019_metiers.sql")),
-    ("020_depot_pret", include_str!("../migrations/020_depot_pret.sql")),
-    ("021_pret_a_la_pose", include_str!("../migrations/021_pret_a_la_pose.sql")),
-    ("022_convention_depot", include_str!("../migrations/022_convention_depot.sql")),
-    ("023_mouvement_en_etapes", include_str!("../migrations/023_mouvement_en_etapes.sql")),
-    ("024_comptes", include_str!("../migrations/024_comptes.sql")),
-    ("025_perimetre", include_str!("../migrations/025_perimetre.sql")),
-    ("026_annuaire", include_str!("../migrations/026_annuaire.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {
@@ -148,6 +122,12 @@ async fn migrer(pool: &Pool) -> Result<()> {
         "create table if not exists _migration (nom text primary key, appliquee_le timestamptz not null default now())",
     )
     .await?;
+    // Base d'avant un regroupement des migrations, ou d'une version plus récente : on s'arrête, plutôt que de tourner sur un autre schéma.
+    let connues: Vec<&str> = MIGRATIONS.iter().map(|(nom, _)| *nom).collect();
+    let inconnues: Option<String> = c.query_one("select string_agg(nom, ', ' order by nom) from _migration where nom <> all($1)", &[&connues]).await?.get(0);
+    if let Some(inconnues) = inconnues {
+        anyhow::bail!("cette base vient d'une autre version du logiciel (migrations inconnues : {inconnues}) ; voir « Migrations » dans le README");
+    }
     for (nom, sql) in MIGRATIONS {
         if c.query_opt("select 1 from _migration where nom = $1", &[nom]).await?.is_some() {
             continue;

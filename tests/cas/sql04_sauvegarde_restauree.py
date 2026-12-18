@@ -1,6 +1,6 @@
 """Une sauvegarde (pg_dump) se restaure entière, sans erreur : restaurée dans une base à côté, chaque table y est la même.
 pg_restore travaille sans schéma par défaut : une fonction lue par une colonne calculée, un index ou une contrainte doit
-donc nommer `public.` les fonctions qu'elle appelle (`cles_di`, migration 013)."""
+donc nommer `public.` les fonctions qu'elle appelle (ainsi `cles_di`)."""
 import os
 
 from cas._aide import dans_base, psql, sql

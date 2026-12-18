@@ -1,6 +1,6 @@
 //! Connexion, comptes, profils et programmes. Un compte se désactive, il ne s'efface pas. Un mot de passe ou un jeton ne ressort
 //! jamais d'ici, sauf celui que le serveur vient de tirer, montré une fois. Les règles qui tiennent quoi qu'il arrive (dernier
-//! administrateur, sessions fermées, périmètre) sont en base (`024_comptes.sql`).
+//! administrateur, sessions fermées, périmètre) sont en base (`001_schema.sql`).
 
 use std::sync::{Arc, LazyLock};
 
@@ -766,6 +766,6 @@ mod tests {
     /// La base nomme un droit : celui du dernier administrateur.
     #[test]
     fn droit_nomme_en_base() {
-        assert!(include_str!("../migrations/025_perimetre.sql").contains(&format!("d.droit = '{}'", Droit::ComptesGerer.nom())));
+        assert!(include_str!("../migrations/001_schema.sql").contains(&format!("d.droit = '{}'", Droit::ComptesGerer.nom())));
     }
 }

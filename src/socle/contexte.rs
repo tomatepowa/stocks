@@ -5,7 +5,7 @@
 //! L'auteur et ses droits se lisent dans la session de la personne, ou dans le jeton du programme (`session.rs`) ; sans l'un ni
 //! l'autre, 401.
 //!
-//! Un droit donné sur un périmètre ouvre une connexion limitée : la base n'y montre que les lignes de ce périmètre (migration 025).
+//! Un droit donné sur un périmètre ouvre une connexion limitée : la base n'y montre que les lignes de ce périmètre (`001_schema.sql`, partie 5).
 
 use std::sync::Arc;
 

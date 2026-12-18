@@ -106,7 +106,7 @@ droits! {
     }
 }
 
-/// Ce qu'ouvre un profil donné sur un périmètre : les listes de `portee()` (migration 025), que lisent les politiques de la base.
+/// Ce qu'ouvre un profil donné sur un périmètre : les listes de `portee()` (`001_schema.sql`, partie 5), que lisent les politiques de la base.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub struct Portee {
     pub magasins: BTreeSet<i64>,

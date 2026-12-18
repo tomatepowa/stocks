@@ -1,6 +1,6 @@
 # Profils et droits
 
-Ces profils sont **livrés** (migration 025), comme point de départ : chaque client les modifie dans Réglages › Comptes et profils. « Tous les droits » s'y
+Ces profils sont **livrés** (`001_schema.sql`), comme point de départ : chaque client les modifie dans Réglages › Comptes et profils. « Tous les droits » s'y
 ajoute. Une personne peut en cumuler plusieurs, chacun partout ou sur un lieu. La répartition suit les tableaux ci-dessous ; les points de la fin restent
 à valider avec des pharmaciens.
 

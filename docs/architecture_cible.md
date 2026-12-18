@@ -22,8 +22,8 @@ Une règle vit à un seul endroit. L'écran peut l'anticiper (griser un bouton, 
 |---|---|---|
 | 0. Outils | Node, Vite, Vue, TypeScript, tests de navigateur, intégration à Docker et à GitHub | **fait** |
 | 1. Socle Rust | Erreurs, réponses et lecture des paramètres hors de `crud.rs` ; structures serde ; **OpenAPI** (utoipa) pour en tirer les types TypeScript et la documentation de l'API ; **contexte de requête** (qui agit) | **fait** (`src/socle/`, `src/api.rs`, `src/formes.rs`) |
-| 2. Opérations | Routes et opérations séparées, un droit déclaré sur chacune ; `crud::lister` découpé ; `appliquer_mouvement` découpé en étapes | **fait** (`src/routes/`, `src/socle/droit.rs`, `src/liste.rs`, migration 023) |
-| 3. Connexion et profils | Comptes, sessions, profils paramétrables, **périmètre** des droits, identité des programmes ; connexion par **OIDC** (Keycloak ou annuaire du client, Pro Santé Connect possible) et LDAP, compte de secours local | **fait en version réduite** (migration 024, `src/comptes.rs`, `src/socle/session.rs`, `web/session.js`) ; reste : voir plus bas |
+| 2. Opérations | Routes et opérations séparées, un droit déclaré sur chacune ; `crud::lister` découpé ; `appliquer_mouvement` découpé en étapes | **fait** (`src/routes/`, `src/socle/droit.rs`, `src/liste.rs`) |
+| 3. Connexion et profils | Comptes, sessions, profils paramétrables, **périmètre** des droits, identité des programmes ; connexion par **OIDC** (Keycloak ou annuaire du client, Pro Santé Connect possible) et LDAP, compte de secours local | **fait** (`src/comptes.rs`, `src/annuaire.rs`, `src/socle/session.rs`, `web/session.js`) ; détail plus bas |
 | 4. Essai Vue | Un seul écran, la préparation d'un bon (`web/preparer.js`) ; on compare taille, confort et anomalies, puis on confirme ou on arrête | à faire |
 | 5. Conversion | Composants communs (listes de choix, grille, fiche), puis les pages une par une ; l'ancien code part avec chaque page convertie | à faire |
 | Exploitation | Voir plus bas ; indépendante des autres étapes, mais terminée **avant le premier client** | à faire |
@@ -88,7 +88,7 @@ pub async fn appliquer(ctx: &Contexte, Tarifs { lignes }: Tarifs) -> Result<Valu
 - **Tests** (`src/routes/mod.rs`) : sans aucun droit, chaque route et chaque fichier refuse (403), et sans session aussi (401) ; un droit nommé
   par un écran de `web/` existe ; pas d'axum dans une opération, pas de SQL dans une route.
 
-## Les étapes d'un mouvement (migration 023)
+## Les étapes d'un mouvement
 
 `appliquer_mouvement` n'est plus qu'une suite d'appels : quantité, lieux, série, lot, propriétaire au départ, régime, UF, propriétaire à l'arrivée,
 cession, réception, stupéfiants, traçabilité, valeur, PUMP, stock. Chaque étape est une fonction qui reçoit le mouvement : `etape_…` le rend complété,
@@ -122,7 +122,7 @@ Les principes :
   reconnecte par-dessus la saisie, fenêtres comprises, et la demande repart.
 
 - **Périmètre** (`compte_profil.perimetre`) : partout, une entité juridique, un établissement, une PUI ou un magasin. Il tient dans la base
-  (migration 025, *Row-Level Security*) : une connexion limitée prend le rôle `stocks_limite`, et chaque table montre et laisse écrire ce que ses
+  (`001_schema.sql`, partie 5, *Row-Level Security*) : une connexion limitée prend le rôle `stocks_limite`, et chaque table montre et laisse écrire ce que ses
   politiques permettent, quel que soit l'écran ou la requête. « Partout » ne filtre rien et ne coûte rien. Deux profils sur deux lieux : on agit là où
   un profil le permet. On écrit seulement chez soi, mais un transfert vers un autre site part normalement.
   - **Droits du groupe** (articles, fournisseurs, réglages, référentiels, échanges, comptes) : ils ne valent que dans un profil donné partout.

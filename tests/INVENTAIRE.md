@@ -327,7 +327,7 @@ Testées directement en SQL, puisque l'API les protège déjà.
 
 ## Périmètre : PER
 
-À qui un profil est donné sur un lieu, le reste ne se montre pas et ne s'écrit pas (migration 025).
+À qui un profil est donné sur un lieu, le reste ne se montre pas et ne s'écrit pas.
 
 - ✅ PER01 Profil donné sur une PUI : stock, mouvements, commandes et réceptions des autres absents ; y écrire est refusé ; un transfert vers eux reste possible.
 - ✅ PER02 Facturation d'un seul établissement : ses patients, ses délivrances (même faites par la PUI centrale), au même prix ; rien des autres.

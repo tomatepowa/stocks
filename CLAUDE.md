@@ -91,8 +91,8 @@ référentiels officiels dans [README.md](README.md).
 | `src/facturation.rs` | Envoi des délivrances en sus au logiciel de facturation (DFT^P03) : différence avec ce qui est déjà parti (`facturation_envoi`) |
 | `src/fhir.rs` | API FHIR R4 en lecture (`/fhir/Patient`, `Encounter`, `MedicationDispense`), jeton par connexion |
 | `src/fichcomp.rs` | FICHCOMP des médicaments et des DMI (formats tenus dans `fichcomp_format`) et lignes pour la facture du séjour ; n° de facture d'un séjour (`facture_sejour`) |
-| `src/hl7.rs` | Échanges HL7 v2.5 (IHE PAM France) : écoute MLLP et HTTP, acquittements, journal et rejeu, envois en attente ; séjours proposés à la saisie (règles des identités et des mouvements en base, `010_patients.sql`) |
-| `src/comptes.rs` | Connexion, comptes, profils, programmes et leurs jetons, compte de secours (`024_comptes.sql`) |
+| `src/hl7.rs` | Échanges HL7 v2.5 (IHE PAM France) : écoute MLLP et HTTP, acquittements, journal et rejeu, envois en attente ; séjours proposés à la saisie (règles des identités et des mouvements en base) |
+| `src/comptes.rs` | Connexion, comptes, profils, programmes et leurs jetons, compte de secours (règles en base) |
 | `src/annuaire.rs` | Annuaires du client : OIDC et LDAP, réglés par des variables d'environnement (README) |
 | `src/rapports.rs` | Rappel de lot, cessions, vue du stock |
 | `src/officiel.rs` | Référentiels officiels (ATC, LPP, UCD, CIP, génériques, composition, EUDAMED ; import par paquets, mis à jour par différence), recherche, équivalents BDPM, vue unifiée des codes, sociétés |
@@ -151,7 +151,7 @@ référentiels officiels dans [README.md](README.md).
 
 ### Changer une règle de mouvement
 
-`appliquer_mouvement` enchaîne des fonctions nommées (`etape_…`, `verifier_…`, `ecrire_…`, migration 023) : une nouvelle migration remplace celle
+`appliquer_mouvement` enchaîne des fonctions nommées (`etape_…`, `verifier_…`, `ecrire_…`) : une nouvelle migration remplace celle
 de la règle, pas tout le trigger.
 
 ### Ajouter une route
@@ -164,7 +164,7 @@ sans rien de HTTP. Puis la route, dans `src/routes/` : `#[utoipa::path(…)]` de
 
 - Appliquées au démarrage, suivies dans la table `_migration`. **Une migration appliquée ne se modifie
   pas** : on en ajoute une nouvelle. Comme la base est jetable, on peut aussi, sur demande, regrouper les
-  migrations dans `001_schema.sql` et reconstruire la base (dernière fois le 10 décembre 2026 : 001 à 019 regroupées dans 001 ; les commentaires de colonnes y sont écrits en commentaires SQL, pas en `comment on`). Garder son rangement (tables par
+  migrations dans `001_schema.sql` et reconstruire la base (dernière fois le 18 décembre 2026 : 001 à 026 regroupées dans 001 ; les commentaires de colonnes y sont écrits en commentaires SQL, pas en `comment on`). Garder son rangement (tables par
   thème, données de référence, puis chaque fonction suivie de ses triggers) et ses commentaires ; vérifier que le `pg_dump`
   d'une base neuve est le même avant et après, objet par objet. Mettre de côté les tables `ref_*` et les remettre ensuite.
 - Une fonction lue par une colonne calculée, un index ou une contrainte nomme `public.` les fonctions qu'elle appelle : sinon la sauvegarde

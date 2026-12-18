@@ -36,10 +36,10 @@ def verifier(S, R):
         assert statut == 200 and r == ok(chemin), chemin
 
     assert sql("select string_agg(oid::regprocedure::text, ', ') from pg_proc where pronamespace = 'public'::regnamespace "
-               "and prorettype = 'trigger'::regtype and not prosecdef") == "", "une règle voit toute la base : security definer (025_perimetre.sql)"
+               "and prorettype = 'trigger'::regtype and not prosecdef") == "", "une règle voit toute la base : security definer (001_schema.sql)"
     vues = set(sql("select c.relname from pg_class c where relkind = 'v' and relnamespace = 'public'::regnamespace "
                    "and not coalesce('security_invoker=true' = any(reloptions), false)").split())
-    assert vues == {"entree_recue", "pump_historique"}, "une vue se lit avec les droits de qui la lit : security_invoker (025_perimetre.sql)"
+    assert vues == {"entree_recue", "pump_historique"}, "une vue se lit avec les droits de qui la lit : security_invoker (001_schema.sql)"
     sans = set(sql("select distinct c.relname from pg_class c join pg_attribute a on a.attrelid = c.oid where relkind = 'r' and not relrowsecurity "
                    "and relnamespace = 'public'::regnamespace and attnum > 0 and not attisdropped "
                    "and attname ~ '^(magasin|magasin_source|magasin_destination|etablissement|pui|uf|sejour|mouvement|reception|bon|commande)_id$'").split())

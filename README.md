@@ -45,7 +45,14 @@ Restaurer (la base actuelle est effacée et remplacée) :
     docker compose exec db pg_restore -U stocks -d postgres --clean --if-exists --create /tmp/stocks.dump
     docker compose start serveur
 
-Une sauvegarde faite avant la migration 013 se restaure sans la table EUDAMED (`ref_eudamed`).
+### Migrations
+
+Le serveur applique au démarrage celles qui manquent (table `_migration`), et s'arrête s'il en trouve une qu'il ne connaît pas. Le 18 décembre 2026, 001 à
+026 ont été regroupées dans `001_schema.sql`. Une base qui a déjà les 26 (version `0f8d4ee`) a le même schéma et garde ses données :
+
+    docker compose exec db psql -U stocks -c "delete from _migration where nom <> '001_schema'"
+
+Une base plus ancienne passe d'abord par cette version, ou se reconstruit.
 
 ## Contenu
 
