@@ -218,7 +218,9 @@ pub async fn envoyer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) ->
         messages.push(id);
     }
     tx.commit().await?;
+    drop(c); // l'envoi prend ses propres connexions
     envoyer_en_attente(&etat).await?;
+    let c = etat.pool.get().await?;
     let attente: i64 = c.query_one("select count(*) from message_hl7 where id = any ($1) and statut <> 'envoye'", &[&messages]).await?.get(0);
     Ok(reponse::json(json!({"messages": messages.len(), "en_attente": attente})))
 }

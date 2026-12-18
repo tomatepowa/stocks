@@ -536,6 +536,8 @@ async fn envoyer(adresse: &str, port: u16, contenu: &str) -> Result<(), Echec> {
 }
 
 /// Envoie les messages en attente, dans l'ordre ; un destinataire injoignable suspend les suivants jusqu'au prochain tour.
+/// Seul à garder une connexion (son tour) en en demandant une autre (noter) : sans danger, un seul envoi se fait à la fois et
+/// les autres repartent aussitôt. L'appelant, lui, rend la sienne avant.
 pub async fn envoyer_en_attente(etat: &Etat) -> Result<(), Erreur> {
     let mut c = etat.pool.get().await?;
     let tx = c.transaction().await?;
@@ -677,7 +679,9 @@ pub async fn rejouer(State(etat): State<Arc<Etat>>, axum::Json(corps): axum::Jso
     }
     let (mut traites, mut erreurs) = (0, 0);
     if !a_renvoyer.is_empty() {
+        drop(c); // l'envoi prend ses propres connexions
         envoyer_en_attente(&etat).await?;
+        c = etat.pool.get().await?;
         traites = c.query_one("select count(*) from message_hl7 where id = any ($1) and statut = 'envoye'", &[&a_renvoyer]).await?.get(0);
         erreurs = a_renvoyer.len() as i64 - traites;
     }
