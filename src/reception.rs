@@ -6,30 +6,74 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use axum::response::Response;
-use axum::Json;
 use deadpool_postgres::Transaction;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use utoipa::ToSchema;
 
-use crate::socle::{reponse, Contexte, Erreur, Params};
+use crate::formes;
+use crate::socle::{champs, entier, hors_base, reponse, Contexte, Erreur, Nombre, Params, Saisie};
 use crate::Etat;
 
-/// Champs communs à tout le colis (en-tête), repris sur chaque ligne sauf si la ligne les précise.
-const EN_TETE: &[&str] = &["magasin_destination_id", "fournisseur_id", "document", "proprietaire_destination_id", "motif", "regime"];
+/// Un colis : son en-tête vaut pour toutes ses lignes, sauf ce qu'une ligne précise.
+#[derive(Default, Deserialize, Serialize, ToSchema)]
+#[serde(default)]
+pub struct Reception {
+    #[serde(deserialize_with = "entier")]
+    magasin_destination_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    fournisseur_id: Option<i64>,
+    /// N° du bon de livraison.
+    document: Option<String>,
+    /// `propre` (achat), `depot` ou `pret` ; absent : celui que donne la convention de dépôt du fournisseur.
+    regime: Option<String>,
+    /// Établissement à qui appartient la marchandise.
+    #[serde(deserialize_with = "entier")]
+    proprietaire_destination_id: Option<i64>,
+    motif: Option<String>,
+    /// Prêt : date prévue de l'intervention, obligatoire.
+    #[serde(skip_serializing_if = "hors_base")]
+    intervention_le: Option<String>,
+    /// Prêt : chirurgien, intervention ; jamais d'identité de patient.
+    #[serde(skip_serializing_if = "hors_base")]
+    commentaire: Option<String>,
+    #[serde(skip_serializing_if = "hors_base")]
+    lignes: Vec<LigneRecue>,
+    /// Lignes de commande dont le reste n'arrivera pas : elles ne sont plus attendues.
+    #[serde(skip_serializing_if = "hors_base")]
+    solder: Vec<i64>,
+}
 
-/// Champs propres à une ligne du colis.
-const LIGNE: &[&str] = &[
-    "article_id", "reference_id", "quantite", "conditionnement_id", "nombre", "lot", "gtin", "iud", "numero_serie", "peremption",
-    "prix_unitaire", "prix_achat", "magasin_destination_id", "emplacement_destination_id", "proprietaire_destination_id",
-    "commande_ligne_id",
-];
-
-/// Une chaîne vide devient nulle, les autres sont rognées.
-fn valeur(v: &Value) -> Value {
-    match v {
-        Value::String(s) if s.trim().is_empty() => Value::Null,
-        Value::String(s) => Value::String(s.trim().to_string()),
-        v => v.clone(),
-    }
+/// Ligne d'un colis : une quantité en unités de stock, ou un nombre de conditionnements.
+#[derive(Default, Deserialize, Serialize, ToSchema)]
+#[serde(default)]
+pub struct LigneRecue {
+    #[serde(deserialize_with = "entier")]
+    article_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    reference_id: Option<i64>,
+    quantite: Option<Nombre>,
+    #[serde(deserialize_with = "entier")]
+    conditionnement_id: Option<i64>,
+    nombre: Option<Nombre>,
+    lot: Option<String>,
+    gtin: Option<String>,
+    iud: Option<String>,
+    numero_serie: Option<String>,
+    peremption: Option<String>,
+    /// Par unité de stock.
+    prix_unitaire: Option<Nombre>,
+    /// Par conditionnement.
+    prix_achat: Option<Nombre>,
+    #[serde(deserialize_with = "entier")]
+    magasin_destination_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    emplacement_destination_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    proprietaire_destination_id: Option<i64>,
+    /// Ligne de commande que cette ligne du colis sert.
+    #[serde(deserialize_with = "entier")]
+    commande_ligne_id: Option<i64>,
 }
 
 /// Enregistre une ligne (un mouvement). Refusée, la transaction est abandonnée : le message dit laquelle.
@@ -59,7 +103,7 @@ async fn inserer(tx: &Transaction<'_>, m: Map<String, Value>, n: usize) -> Resul
     }
 }
 
-/// `POST /api/reception` : `{ magasin_destination_id, fournisseur_id, document, …, lignes: [{ article_id,
+/// `POST /api/reception` : reçoit un colis, en une fois. `{ magasin_destination_id, fournisseur_id, document, …, lignes: [{ article_id,
 /// quantite | conditionnement_id + nombre, lot, peremption, prix_unitaire | prix_achat, … }] }`.
 /// `regime` : `propre` (achat), `depot` ou `pret` ; absent, celui que donne la convention de dépôt du fournisseur. Prêt :
 /// `intervention_le` (date prévue, obligatoire) et `commentaire` (chirurgien, intervention ; jamais d'identité de patient).
@@ -67,43 +111,31 @@ async fn inserer(tx: &Transaction<'_>, m: Map<String, Value>, n: usize) -> Resul
 /// `solder` : lignes de commande dont le reste n'arrivera pas ; elles ne sont plus attendues.
 /// Rend les mouvements créés, dans l'ordre des lignes. En cas d'erreur, rien n'est enregistré et le
 /// message dit quelle ligne est en cause.
-pub async fn recevoir(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps): Json<Value>) -> Result<Response, Erreur> {
-    let Value::Object(corps) = corps else {
-        return Err(Erreur::invalide("Objet JSON attendu"));
-    };
-    let mut commun = Map::new();
-    for k in EN_TETE {
-        if let Some(v) = corps.get(*k).map(valeur).filter(|v| !v.is_null()) {
-            commun.insert((*k).to_string(), v);
-        }
-    }
-    let lignes = corps.get("lignes").and_then(Value::as_array).cloned().unwrap_or_default();
-    if lignes.is_empty() {
+#[utoipa::path(
+    post, path = "/api/reception", tag = "Mouvements", request_body = Reception,
+    responses((status = 201, body = Vec<formes::MouvementCree>)),
+)]
+pub async fn recevoir(State(etat): State<Arc<Etat>>, ctx: Contexte, Saisie(corps): Saisie<Reception>) -> Result<Response, Erreur> {
+    if corps.lignes.is_empty() {
         return Err(Erreur::invalide("Le colis ne contient aucune ligne"));
     }
 
     let mut c = etat.pool.get().await?;
     let tx = ctx.transaction(&mut c).await?;
     // Le colis a son numéro ; ses lignes s'y rattachent.
-    let nombre = |v: Option<&Value>| v.and_then(|v| v.as_i64().or_else(|| v.as_str()?.trim().parse().ok()));
-    let fournisseur = nombre(commun.get("fournisseur_id"))
-        .ok_or_else(|| Erreur::invalide("Choisissez le fournisseur"))?;
-    let magasin = nombre(commun.get("magasin_destination_id"))
-        .or_else(|| nombre(lignes[0].get("magasin_destination_id")))
+    let fournisseur = corps.fournisseur_id.ok_or_else(|| Erreur::invalide("Choisissez le fournisseur"))?;
+    let magasin = corps.magasin_destination_id.or(corps.lignes[0].magasin_destination_id)
         .ok_or_else(|| Erreur::invalide("Choisissez le magasin d'arrivée"))?;
-    let document = commun.get("document").and_then(Value::as_str).map(String::from);
     // Régime du colis : achat, dépôt, ou prêt attendu pour une intervention (sa date). Pas précisé : celui que donne la convention
     // de dépôt du fournisseur, si elle couvre tout le colis ou rien.
-    let regime = match commun.get("regime").and_then(Value::as_str) {
-        Some(r) => r.to_string(),
-        None => regime_propose(&tx, magasin, fournisseur, &lignes).await?,
+    let regime = match &corps.regime {
+        Some(r) => r.clone(),
+        None => regime_propose(&tx, magasin, fournisseur, &corps.lignes).await?,
     };
-    commun.insert("regime".into(), regime.clone().into());
     if !["propre", "depot", "pret"].contains(&regime.as_str()) {
         return Err(Erreur::invalide("Régime inconnu : achat, dépôt ou prêt"));
     }
-    let texte = |k: &str| corps.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(String::from);
-    let (intervention, commentaire) = if regime == "pret" { (texte("intervention_le"), texte("commentaire")) } else { (None, None) };
+    let (intervention, commentaire) = if regime == "pret" { (&corps.intervention_le, &corps.commentaire) } else { (&None, &None) };
     if regime == "pret" && intervention.is_none() {
         return Err(Erreur::invalide("Prêt : indiquez la date prévue de l'intervention"));
     }
@@ -111,24 +143,17 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps):
         .query_one(
             "insert into reception (fournisseur_id, magasin_id, etablissement_id, document, regime, intervention_le, commentaire)
              values ($1, $2, (select etablissement_id from magasin where id = $2), $3, $4, $5::text::date, $6) returning id",
-            &[&fournisseur, &magasin, &document, &regime, &intervention, &commentaire],
+            &[&fournisseur, &magasin, &corps.document, &regime, intervention, commentaire],
         )
         .await?
         .get(0);
-    let mut crees = Vec::with_capacity(lignes.len());
-    for (i, l) in lignes.iter().enumerate() {
+    let mut commun = champs(&corps);
+    commun.extend([("type".into(), "reception".into()), ("reception_id".into(), reception.into()), ("regime".into(), regime.into())]);
+    let mut crees = Vec::with_capacity(corps.lignes.len());
+    for (i, l) in corps.lignes.iter().enumerate() {
         let n = i + 1;
-        let Value::Object(l) = l else {
-            return Err(Erreur::invalide(format!("Ligne {n} : objet JSON attendu")));
-        };
         let mut m = commun.clone();
-        m.insert("type".into(), Value::String("reception".into()));
-        m.insert("reception_id".into(), reception.into());
-        for k in LIGNE {
-            if let Some(v) = l.get(*k).map(valeur).filter(|v| !v.is_null()) {
-                m.insert((*k).to_string(), v);
-            }
-        }
+        m.extend(champs(l));
         if !m.contains_key("article_id") {
             return Err(Erreur::invalide(format!("Ligne {n} : article obligatoire")));
         }
@@ -140,10 +165,8 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps):
         }
         crees.push(inserer(&tx, m, n).await?.to_string());
     }
-    let solder: Vec<i64> =
-        corps.get("solder").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
-    if !solder.is_empty() {
-        tx.execute("update commande_ligne l set soldee = true where id = any($1) and commande_reste(l) > 0", &[&solder]).await?;
+    if !corps.solder.is_empty() {
+        tx.execute("update commande_ligne l set soldee = true where id = any($1) and commande_reste(l) > 0", &[&corps.solder]).await?;
     }
     tx.commit().await?;
     Ok(reponse::cree(format!("[{}]", crees.join(","))))
@@ -151,7 +174,7 @@ pub async fn recevoir(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps):
 
 /// Régime d'un colis dont rien ne dit s'il est acheté ou en dépôt : celui de la convention du fournisseur dans ce magasin.
 /// Une ligne qui sert une commande est un achat.
-async fn regime_propose(tx: &Transaction<'_>, magasin: i64, fournisseur: i64, lignes: &[Value]) -> Result<String, Erreur> {
+async fn regime_propose(tx: &Transaction<'_>, magasin: i64, fournisseur: i64, lignes: &[LigneRecue]) -> Result<String, Erreur> {
     let r = tx
         .query_one(
             "select count(*) filter (where c.fournisseur_id = $2 and x.commande_ligne_id is null), count(*),
@@ -164,7 +187,7 @@ async fn regime_propose(tx: &Transaction<'_>, magasin: i64, fournisseur: i64, li
                      having count(distinct ac.reference_id) = 1),
                     reference_retenue(x.article_id)))
                left join convention_depot c on c.id = l.convention_id",
-            &[&magasin, &fournisseur, &sans_vides(lignes)],
+            &[&magasin, &fournisseur, &serde_json::to_string(lignes).unwrap_or_default()],
         )
         .await?;
     let (depot, total): (i64, i64) = (r.get(0), r.get(1));
@@ -177,19 +200,13 @@ async fn regime_propose(tx: &Transaction<'_>, magasin: i64, fournisseur: i64, li
     }
 }
 
-/// Les lignes sans leurs chaînes vides, pour que la base les lise (nombres, dates).
-fn sans_vides(lignes: &[Value]) -> String {
-    let propres: Vec<Value> = lignes
-        .iter()
-        .filter_map(Value::as_object)
-        .map(|l| Value::Object(l.iter().filter(|(k, _)| LIGNE.contains(&k.as_str())).map(|(k, v)| (k.clone(), valeur(v))).collect()))
-        .collect();
-    Value::Array(propres).to_string()
-}
-
 /// `GET /api/conventions?magasin_id=…&fournisseur_id=…` : produits que ce fournisseur laisse en dépôt dans ce magasin (sa
 /// convention, ou celle du magasin qui l'approvisionne), avec la quantité convenue et ce qui est en dépôt. La réception s'en
 /// sert pour proposer le régime du colis.
+#[utoipa::path(
+    get, path = "/api/conventions", tag = "Mouvements", params(("magasin_id" = i64, Query), ("fournisseur_id" = i64, Query)),
+    responses((status = 200, body = Vec<formes::ProduitConvenu>)),
+)]
 pub async fn conventions(
     State(etat): State<Arc<Etat>>,
     params: Params,
@@ -215,9 +232,46 @@ pub async fn conventions(
     Ok(reponse::json(json))
 }
 
-/// Lignes de la pose d'un DMI prêté : le produit posé, tel que scanné.
-const LIGNE_POSE: &[&str] =
-    &["article_id", "reference_id", "quantite", "lot", "gtin", "iud", "numero_serie", "peremption", "prix_unitaire", "indication"];
+/// Pose de DMI prêtés.
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct Pose {
+    #[serde(deserialize_with = "entier")]
+    uf_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    fournisseur_id: Option<i64>,
+    /// Magasin par lequel passe une pièce jamais reçue.
+    #[serde(deserialize_with = "entier")]
+    magasin_id: Option<i64>,
+    /// Jour de la pose (aujourd'hui par défaut), jamais à venir.
+    le: Option<String>,
+    sejour: Option<String>,
+    prescripteur: Option<String>,
+    document: Option<String>,
+    lignes: Vec<LignePosee>,
+}
+
+/// Pièce posée : choisie parmi les prêts en attente (`stock_id`), ou telle que scannée.
+#[derive(Default, Deserialize, Serialize, ToSchema)]
+#[serde(default)]
+pub struct LignePosee {
+    #[serde(skip_serializing_if = "hors_base", deserialize_with = "entier")]
+    stock_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    article_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    reference_id: Option<i64>,
+    /// 1 par défaut.
+    quantite: Option<Nombre>,
+    lot: Option<String>,
+    gtin: Option<String>,
+    iud: Option<String>,
+    numero_serie: Option<String>,
+    peremption: Option<String>,
+    /// Par unité de stock ; absent : le tarif du fournisseur.
+    prix_unitaire: Option<Nombre>,
+    indication: Option<String>,
+}
 
 /// `POST /api/pose_pret` `{ fournisseur_id, magasin_id, uf_id, sejour, prescripteur, le: "AAAA-MM-JJ", document, lignes: [{
 /// stock_id } | { article_id, lot, numero_serie, peremption… }] }` : pose de DMI prêtés par un fournisseur, le jour même ou après
@@ -225,47 +279,35 @@ const LIGNE_POSE: &[&str] =
 /// une pièce scannée qui attendait en prêt est reconnue à son lot et à son n° de série ; à défaut elle entre en prêt et sort
 /// aussitôt (réception créée avec la pose). Achat au tarif du fournisseur (ou au `prix_unitaire` indiqué). Tout ou rien ; rend
 /// la réception créée (s'il y en a une), le bon et les sorties.
-pub async fn poser_pret(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps): Json<Value>) -> Result<Response, Erreur> {
-    let entier = |v: Option<&Value>| v.and_then(|v| v.as_i64().or_else(|| v.as_str()?.trim().parse().ok()));
-    let nombre = |k: &str| entier(corps.get(k));
-    let texte = |k: &str| corps.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(String::from);
-    let uf = nombre("uf_id").ok_or_else(|| Erreur::invalide("Choisissez l'UF où le DMI a été posé"))?;
-    let lignes = corps.get("lignes").and_then(Value::as_array).cloned().unwrap_or_default();
-    if lignes.is_empty() {
+#[utoipa::path(post, path = "/api/pose_pret", tag = "Mouvements", request_body = Pose, responses((status = 201, body = formes::PoseFaite)))]
+pub async fn poser_pret(State(etat): State<Arc<Etat>>, ctx: Contexte, Saisie(corps): Saisie<Pose>) -> Result<Response, Erreur> {
+    let uf = corps.uf_id.ok_or_else(|| Erreur::invalide("Choisissez l'UF où le DMI a été posé"))?;
+    if corps.lignes.is_empty() {
         return Err(Erreur::invalide("Indiquez le DMI posé"));
     }
     let mut c = etat.pool.get().await?;
     let tx = ctx.transaction(&mut c).await?;
     // Date de la pose : aujourd'hui (à l'heure de la saisie) ou un jour passé (à midi), jamais à venir.
-    let jour = texte("le");
     let le: String = tx
         .query_one(
             "select case when $1::text is null or $1::date = current_date then now() else $1::date + time '12:00' end::text,
                     $1::date > current_date",
-            &[&jour],
+            &[&corps.le],
         )
         .await
         .map_err(|_| Erreur::invalide("Date de pose illisible"))
         .and_then(|r| if r.get::<_, Option<bool>>(1) == Some(true) { Err(Erreur::invalide("La date de pose ne peut pas être à venir")) } else { Ok(r.get(0)) })?;
-    let document = texte("document");
     let mut reception: Option<i64> = None;
-    let mut sorties: Vec<Value> = Vec::with_capacity(lignes.len());
-    for (i, l) in lignes.iter().enumerate() {
+    let mut sorties: Vec<Value> = Vec::with_capacity(corps.lignes.len());
+    for (i, l) in corps.lignes.iter().enumerate() {
         let n = i + 1;
-        let mut pose = Map::new();
-        for k in LIGNE_POSE {
-            if let Some(v) = l.get(*k).map(valeur).filter(|v| !v.is_null()) {
-                pose.insert((*k).to_string(), v);
-            }
-        }
+        let mut pose = champs(l);
         pose.entry("quantite").or_insert(1.into());
-        let stock = entier(l.get("stock_id"));
-        if stock.is_none() && !pose.contains_key("article_id") {
+        if l.stock_id.is_none() && l.article_id.is_none() {
             return Err(Erreur::invalide(format!("Ligne {n} : article obligatoire")));
         }
         // Pièce d'un prêt en attente : choisie, ou reconnue à son lot et à son n° de série ; l'intervention la plus proche d'abord.
-        let serie = pose.get("numero_serie").and_then(Value::as_str).unwrap_or_default().to_string();
-        let lot = pose.get("lot").and_then(Value::as_str).unwrap_or_default().to_string();
+        let (lot, serie) = (l.lot.as_deref().unwrap_or_default(), l.numero_serie.as_deref().unwrap_or_default());
         let attente = tx
             .query_opt(
                 "select json_strip_nulls(json_build_object('article_id', s.article_id, 'lot', s.lot, 'numero_serie', s.numero_serie,
@@ -284,7 +326,7 @@ pub async fn poser_pret(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps
                              and s.magasin_id in (select x.id from magasin x join magasin o on o.id = $7
                                                    where x.etablissement_id = o.etablissement_id) end
                   order by s.magasin_id <> coalesce($7, 0), r.intervention_le, s.id limit 1 for update of s",
-                &[&stock, &entier(pose.get("article_id")), &nombre("fournisseur_id"), &lot, &serie, &le, &nombre("magasin_id")],
+                &[&l.stock_id, &l.article_id, &corps.fournisseur_id, &lot, &serie, &le, &corps.magasin_id],
             )
             .await?;
         match attente {
@@ -296,10 +338,10 @@ pub async fn poser_pret(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps
                     pose.extend(repris);
                 }
             }
-            None if stock.is_some() => return Err(Erreur::invalide(format!("Ligne {n} : ce DMI prêté n'est plus en attente (déjà posé ou rendu)"))),
+            None if l.stock_id.is_some() => return Err(Erreur::invalide(format!("Ligne {n} : ce DMI prêté n'est plus en attente (déjà posé ou rendu)"))),
             None => {
-                let fournisseur = nombre("fournisseur_id").ok_or_else(|| Erreur::invalide("Choisissez le fournisseur qui a prêté le DMI"))?;
-                let magasin = nombre("magasin_id").ok_or_else(|| Erreur::invalide("Choisissez le magasin par lequel passe le DMI"))?;
+                let fournisseur = corps.fournisseur_id.ok_or_else(|| Erreur::invalide("Choisissez le fournisseur qui a prêté le DMI"))?;
+                let magasin = corps.magasin_id.ok_or_else(|| Erreur::invalide("Choisissez le magasin par lequel passe le DMI"))?;
                 let recue = match reception {
                     Some(r) => r,
                     None => tx
@@ -307,7 +349,7 @@ pub async fn poser_pret(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps
                             "insert into reception (fournisseur_id, magasin_id, etablissement_id, document, regime, le, intervention_le)
                              values ($1, $2, (select etablissement_id from magasin where id = $2), $3, 'pret', $4::text::timestamptz,
                                      $4::text::timestamptz::date) returning id",
-                            &[&fournisseur, &magasin, &document, &le],
+                            &[&fournisseur, &magasin, &corps.document, &le],
                         )
                         .await?
                         .get(0),
@@ -338,9 +380,9 @@ pub async fn poser_pret(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps
         pose.extend([
             ("type".into(), "sortie".into()), ("regime".into(), "pret".into()), ("uf_id".into(), uf.into()), ("le".into(), le.clone().into()),
         ]);
-        for k in ["sejour", "prescripteur"] {
-            if let Some(v) = texte(k) {
-                pose.insert(k.into(), v.into());
+        for (k, v) in [("sejour", &corps.sejour), ("prescripteur", &corps.prescripteur)] {
+            if let Some(v) = v {
+                pose.insert(k.into(), v.as_str().into());
             }
         }
         if let Some(bon) = sorties.first().and_then(|p| p.get("bon_id")) {
@@ -358,17 +400,81 @@ pub async fn poser_pret(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps
     Ok(reponse::cree(rendu))
 }
 
-/// En-tête et lignes d'un bon préparé depuis le stock.
-const BON: &[&str] = &[
-    "bon_id", "uf_id", "sejour", "prescripteur", "magasin_destination_id", "emplacement_destination_id",
-    "proprietaire_destination_id", "fournisseur_id", "motif", "etat_administration",
-];
-const LIGNE_BON: &[&str] = &[
-    "article_id", "quantite", "conditionnement_id", "nombre", "magasin_source_id", "emplacement_source_id", "proprietaire_id",
-    "magasin_destination_id", "emplacement_destination_id", "proprietaire_destination_id",
-    "lot", "gtin", "reference_id", "numero_serie", "peremption", "iud", "retour_de_id", "commande_ligne_id", "indication",
-    "regime", "deposant_id", "pret_id", "prix_unitaire",
-];
+/// Bon préparé depuis le stock : son en-tête vaut pour toutes ses lignes, sauf ce qu'une ligne précise.
+#[derive(Default, Deserialize, Serialize, ToSchema)]
+#[serde(default)]
+pub struct Bon {
+    /// `sortie`, `retour_service`, `transfert`, `deplacement`, `retour_fournisseur`, `destruction` ou `inventaire`.
+    #[serde(skip_serializing_if = "hors_base")]
+    r#type: String,
+    /// Bon du jour auquel ajouter ces lignes.
+    #[serde(deserialize_with = "entier")]
+    bon_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    uf_id: Option<i64>,
+    sejour: Option<String>,
+    prescripteur: Option<String>,
+    #[serde(deserialize_with = "entier")]
+    magasin_destination_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    emplacement_destination_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    proprietaire_destination_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    fournisseur_id: Option<i64>,
+    motif: Option<String>,
+    /// Référence de l'état récapitulatif d'administration (renouvellement d'une dotation de stupéfiants).
+    etat_administration: Option<String>,
+    #[serde(skip_serializing_if = "hors_base")]
+    lignes: Vec<LigneBon>,
+}
+
+/// Ligne d'un bon : une quantité en unités de stock, ou un nombre de conditionnements.
+#[derive(Default, Deserialize, Serialize, ToSchema)]
+#[serde(default)]
+pub struct LigneBon {
+    /// Inventaire : `inventaire_plus` ou `inventaire_moins`.
+    #[serde(skip_serializing_if = "hors_base")]
+    r#type: Option<String>,
+    #[serde(deserialize_with = "entier")]
+    article_id: Option<i64>,
+    quantite: Option<Nombre>,
+    #[serde(deserialize_with = "entier")]
+    conditionnement_id: Option<i64>,
+    nombre: Option<Nombre>,
+    #[serde(deserialize_with = "entier")]
+    magasin_source_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    emplacement_source_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    proprietaire_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    magasin_destination_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    emplacement_destination_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    proprietaire_destination_id: Option<i64>,
+    lot: Option<String>,
+    gtin: Option<String>,
+    #[serde(deserialize_with = "entier")]
+    reference_id: Option<i64>,
+    numero_serie: Option<String>,
+    peremption: Option<String>,
+    iud: Option<String>,
+    /// Retour au fournisseur : ligne reçue que l'on renvoie.
+    #[serde(deserialize_with = "entier")]
+    retour_de_id: Option<i64>,
+    /// Retour au fournisseur : ligne de commande qui attend un remplacement.
+    #[serde(deserialize_with = "entier")]
+    commande_ligne_id: Option<i64>,
+    indication: Option<String>,
+    regime: Option<String>,
+    #[serde(deserialize_with = "entier")]
+    deposant_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    pret_id: Option<i64>,
+    prix_unitaire: Option<Nombre>,
+}
 const TYPES_BON: &[&str] =
     &["sortie", "retour_service", "transfert", "deplacement", "retour_fournisseur", "destruction", "inventaire"];
 
@@ -376,33 +482,28 @@ const TYPES_BON: &[&str] =
 /// magasin_source_id, lot… }] }` : un bon de plusieurs articles, sous un seul numéro. Tout ou rien.
 /// `bon_id` : bon du jour auquel ajouter ces lignes. Inventaire : chaque ligne dit son sens
 /// (`type` : `inventaire_plus` ou `inventaire_moins`).
-pub async fn preparer(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps): Json<Value>) -> Result<Response, Erreur> {
-    let genre = corps.get("type").and_then(Value::as_str).unwrap_or_default();
+#[utoipa::path(post, path = "/api/bon", tag = "Mouvements", request_body = Bon, responses((status = 201, body = Vec<formes::MouvementCree>)))]
+pub async fn preparer(State(etat): State<Arc<Etat>>, ctx: Contexte, Saisie(corps): Saisie<Bon>) -> Result<Response, Erreur> {
+    let genre = corps.r#type.as_str();
     if !TYPES_BON.contains(&genre) {
         return Err(Erreur::invalide("Type de bon inconnu"));
     }
-    let lignes = corps.get("lignes").and_then(Value::as_array).cloned().unwrap_or_default();
-    if lignes.is_empty() {
+    if corps.lignes.is_empty() {
         return Err(Erreur::invalide("Le bon ne contient aucune ligne"));
     }
     let mut c = etat.pool.get().await?;
     let tx = ctx.transaction(&mut c).await?;
-    let mut crees: Vec<Value> = Vec::with_capacity(lignes.len());
-    for (i, l) in lignes.iter().enumerate() {
-        let mut m = Map::new();
-        let sens = match l.get("type").and_then(Value::as_str) {
+    let commun = champs(&corps);
+    let mut crees: Vec<Value> = Vec::with_capacity(corps.lignes.len());
+    for (i, l) in corps.lignes.iter().enumerate() {
+        let sens = match l.r#type.as_deref() {
             Some(t @ ("inventaire_plus" | "inventaire_moins")) if genre == "inventaire" => t,
             _ if genre == "inventaire" => return Err(Erreur::invalide("Ligne d'inventaire sans son sens (en plus ou en moins)")),
             _ => genre,
         };
+        let mut m = commun.clone();
+        m.extend(champs(l));
         m.insert("type".into(), sens.into());
-        for (source, cles) in [(&corps, BON), (l, LIGNE_BON)] {
-            for k in cles {
-                if let Some(v) = source.get(*k).map(valeur).filter(|v| !v.is_null()) {
-                    m.insert((*k).to_string(), v);
-                }
-            }
-        }
         // Le premier mouvement ouvre le bon, les suivants s'y ajoutent.
         if let Some(bon) = crees.first().and_then(|p| p.get("bon_id")) {
             m.insert("bon_id".into(), bon.clone());
@@ -419,6 +520,11 @@ pub async fn preparer(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps):
 /// `GET /api/reception/lots?article_id=…[&magasin_id=…][&fournisseur_id=…]` : lots déjà connus de l'article, pour ne pas
 /// retaper lot et péremption à chaque colis. Les périmés sont écartés. En tête, ceux encore en stock dans le magasin
 /// d'arrivée, puis ceux déjà livrés par ce fournisseur, puis les derniers reçus.
+#[utoipa::path(
+    get, path = "/api/reception/lots", tag = "Mouvements",
+    params(("article_id" = i64, Query), ("magasin_id" = Option<i64>, Query), ("fournisseur_id" = Option<i64>, Query)),
+    responses((status = 200, body = Vec<formes::LotConnu>)),
+)]
 pub async fn lots_connus(
     State(etat): State<Arc<Etat>>,
     params: Params,

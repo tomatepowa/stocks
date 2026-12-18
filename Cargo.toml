@@ -11,7 +11,12 @@ clap = { version = "4", features = ["derive", "env"] }
 deadpool-postgres = "0.14"
 # Sources en ligne : TLS en Rust, certificats du système (autorité interne d'un établissement reconnue).
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+serde_path_to_error = "0.1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "io-util", "sync"] }
 tokio-postgres = "0.7"
 tower-http = { version = "0.6", features = ["fs", "set-header"] }
+utoipa = "6"
+utoipa-axum = "0.3"
+utoipa-swagger-ui = { version = "10", default-features = false, features = ["axum", "vendored"] }

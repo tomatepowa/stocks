@@ -9,11 +9,14 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::Json;
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use tokio_postgres::types::ToSql;
+use utoipa::ToSchema;
 
-use crate::schema::{self, Champ, Entite, Genre};
-use crate::socle::{reponse, Contexte, Erreur, Params};
+use crate::schema::{self, Champ, Entite, Extra, Genre, GenreDecrit, Mode};
+use crate::formes;
+use crate::socle::{entier, reponse, Contexte, Corps, Erreur, Params, Saisie};
 use crate::Etat;
 
 fn introuvable() -> Erreur {
@@ -26,14 +29,15 @@ fn entite(nom: &str) -> Result<&'static Entite, Erreur> {
 
 /// Description des fichiers, avec les types de produits et les paramètres généraux du moment : la liste
 /// des natures (article, famille, référentiel utilisé) vient de la table des types.
-pub async fn schema_json(State(etat): State<Arc<Etat>>) -> Result<Json<Value>, Erreur> {
+#[utoipa::path(get, path = "/api/schema", tag = "Fichiers", responses((status = 200, body = schema::Description)))]
+pub async fn schema_json(State(etat): State<Arc<Etat>>) -> Result<Json<schema::Description>, Erreur> {
     let c = etat.pool.get().await?;
     let lire = |t: String| serde_json::from_str::<Value>(&t).unwrap_or(Value::Null);
     let natures = lire(c
         .query_one("select coalesce(json_agg(n order by n.ordre, n.libelle), '[]')::text from nature n", &[])
         .await?
         .get(0));
-    let roles = lire(c
+    let roles_magasin = lire(c
         .query_one("select coalesce(json_agg(r order by r.ordre, r.libelle), '[]')::text from role_magasin r", &[])
         .await?
         .get(0));
@@ -41,7 +45,7 @@ pub async fn schema_json(State(etat): State<Arc<Etat>>) -> Result<Json<Value>, E
         .query_one("select coalesce(json_agg(r order by r.ordre, r.libelle), '[]')::text from type_emplacement r", &[])
         .await?
         .get(0));
-    let statuts = lire(c
+    let statuts_article = lire(c
         .query_one("select coalesce(json_agg(r order by r.ordre, r.libelle), '[]')::text from statut_article r", &[])
         .await?
         .get(0));
@@ -60,52 +64,29 @@ pub async fn schema_json(State(etat): State<Arc<Etat>>) -> Result<Json<Value>, E
         .query_one("select coalesce(json_object_agg(cle, valeur), '{}')::text from parametre", &[])
         .await?
         .get(0));
-    let choix: Vec<Value> = natures
-        .as_array()
-        .map(|v| v.iter().filter(|n| n["actif"] == json!(true)).map(|n| json!([n["code"], n["libelle"]])).collect())
-        .unwrap_or_default();
-    // Tous les rôles (un inactif doit rester lisible sur les magasins qui le portent).
-    let choix_roles: Vec<Value> = roles
-        .as_array()
-        .map(|v| v.iter().map(|r| json!([r["code"], r["libelle"]])).collect())
-        .unwrap_or_default();
-    let choix_types: Vec<Value> = types_emplacement
-        .as_array()
-        .map(|v| v.iter().map(|r| json!([r["code"], r["libelle"]])).collect())
-        .unwrap_or_default();
-    let choix_statuts: Vec<Value> = statuts
-        .as_array()
-        .map(|v| v.iter().map(|r| json!([r["code"], r["libelle"]])).collect())
-        .unwrap_or_default();
-    let mut d = schema::description();
-    for e in d["entites"].as_array_mut().into_iter().flatten() {
-        let (magasin, emplacement) = (e["nom"] == "magasin" || e["nom"] == "metier_role", e["nom"] == "emplacement");
-        let article = e["nom"] == "article";
-        for champ in e["champs"].as_array_mut().into_iter().flatten() {
-            if champ["col"] == "nature" && champ["genre"] == "choix" {
-                champ["extra"] = json!(choix);
-            }
-            if magasin && champ["col"] == "role" {
-                champ["extra"] = json!(choix_roles);
-            }
-            if article && champ["col"] == "statut" {
-                champ["extra"] = json!(choix_statuts);
-            }
-            if emplacement && champ["col"] == "type" {
-                champ["extra"] = json!(choix_types);
+    // Choix réglés en base ; un rôle, un type ou un statut inactif reste lisible sur les fiches qui le portent.
+    let choix = |fiches: &Value, actifs: bool| {
+        let texte = |v: &Value| v.as_str().unwrap_or_default().to_string();
+        let l = fiches.as_array().into_iter().flatten().filter(|f| !actifs || f["actif"] == json!(true));
+        Some(Extra::Choix(l.map(|f| (texte(&f["code"]), texte(&f["libelle"]))).collect()))
+    };
+    let mut entites = schema::description();
+    for e in &mut entites {
+        for champ in &mut e.champs {
+            match (e.nom, champ.col) {
+                (_, "nature") if champ.genre == GenreDecrit::Choix => champ.extra = choix(&natures, true),
+                ("magasin" | "metier_role", "role") => champ.extra = choix(&roles_magasin, false),
+                ("article", "statut") => champ.extra = choix(&statuts_article, false),
+                ("emplacement", "type") => champ.extra = choix(&types_emplacement, false),
+                _ => {}
             }
         }
     }
-    d["natures"] = natures;
-    d["roles_magasin"] = roles;
-    d["types_emplacement"] = types_emplacement;
-    d["statuts_article"] = statuts;
-    d["metiers"] = metiers;
-    d["parametres"] = parametres;
-    Ok(Json(d))
+    Ok(Json(schema::Description { entites, natures, roles_magasin, types_emplacement, statuts_article, metiers, parametres }))
 }
 
 /// `GET /api/parametres` : les paramètres généraux, avec leur libellé et leur aide.
+#[utoipa::path(get, path = "/api/parametres", tag = "Réglages", responses((status = 200, body = Vec<formes::Parametre>)))]
 pub async fn parametres(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let texte: String = c
@@ -116,9 +97,13 @@ pub async fn parametres(State(etat): State<Arc<Etat>>) -> Result<Response, Erreu
 }
 
 /// `PUT /api/parametres` `{cle: valeur, …}` : chaque valeur est vérifiée selon son genre.
+#[utoipa::path(
+    put, path = "/api/parametres", tag = "Réglages", request_body = formes::ValeursParametres,
+    responses((status = 200, body = Vec<formes::Parametre>)),
+)]
 pub async fn modifier_parametres(
     State(etat): State<Arc<Etat>>,
-    Json(corps): Json<Map<String, Value>>,
+    Corps(corps): Corps<Map<String, Value>>,
 ) -> Result<Response, Erreur> {
     let mut c = etat.pool.get().await?;
     let tx = c.transaction().await?;
@@ -152,6 +137,11 @@ pub async fn modifier_parametres(
 
 /// `GET /api/e/{entite}/valeurs/{col}?q=texte` : valeurs déjà saisies d'un champ texte (laboratoire,
 /// forme…), les plus fréquentes d'abord, pour les proposer dans la recherche (`labo:zim` → ZIMMER…).
+#[utoipa::path(
+    get, path = "/api/e/{entite}/valeurs/{col}", tag = "Fichiers",
+    params(("entite" = String, Path), ("col" = String, Path), ("q" = Option<String>, Query)),
+    responses((status = 200, body = Vec<formes::ValeurSaisie>)),
+)]
 pub async fn valeurs(
     State(etat): State<Arc<Etat>>,
     Path((nom, col)): Path<(String, String)>,
@@ -276,6 +266,11 @@ fn nombre_sql(v: &str) -> Option<String> {
 /// `_cols=a,b.c` : colonnes affichées en plus (fiches liées, étiquettes des liens hors des colonnes d'origine).
 /// `tri=col` / `tri=-col` : ordre d'une colonne ; `offset=n` : page suivante (avec `limit`).
 /// En-tête `X-Total` : nombre de lignes sans la limite (`limit=0` : seulement ce nombre).
+#[utoipa::path(
+    get, path = "/api/e/{entite}", tag = "Fichiers",
+    params(("entite" = String, Path), ("q" = Option<String>, Query), ("limit" = Option<i64>, Query), ("offset" = Option<i64>, Query), ("tri" = Option<String>, Query), ("_cols" = Option<String>, Query)),
+    responses((status = 200, body = Vec<formes::Fiche>, headers(("x-total" = i64, description = "Nombre de lignes sans la limite")))),
+)]
 pub async fn lister(
     State(etat): State<Arc<Etat>>,
     Path(nom): Path<String>,
@@ -609,22 +604,27 @@ pub async fn lister(
     Ok(r)
 }
 
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct Referencement {
+    /// Type de produit ; absent : tous.
+    nature: Option<String>,
+    #[serde(deserialize_with = "entier")]
+    famille_id: Option<i64>,
+}
+
 /// `POST /api/etablissement/{id}/referencer` `{nature?, famille_id?}` : crée les articles-sites
 /// manquants pour les articles actifs des référentiels de l'établissement (les seuils de stock se règlent par magasin).
+#[utoipa::path(
+    post, path = "/api/etablissement/{id}/referencer", tag = "Articles", params(("id" = i64, Path)), request_body = Referencement,
+    responses((status = 200, body = formes::Crees)),
+)]
 pub async fn referencer(
     State(etat): State<Arc<Etat>>,
     ctx: Contexte,
     Path(id): Path<i64>,
-    Json(corps): Json<Value>,
+    Saisie(Referencement { nature, famille_id }): Saisie<Referencement>,
 ) -> Result<Response, Erreur> {
-    let texte = |k: &str| -> Option<String> {
-        match corps.get(k) {
-            Some(Value::String(s)) if !s.trim().is_empty() => Some(s.trim().to_string()),
-            Some(Value::Number(n)) => Some(n.to_string()),
-            _ => None,
-        }
-    };
-    let (nature, famille) = (texte("nature"), texte("famille_id"));
     let mut c = etat.pool.get().await?;
     let tx = ctx.transaction(&mut c).await?;
     let n = tx
@@ -636,9 +636,9 @@ pub async fn referencer(
                on er.referentiel_id = a.referentiel_id and er.nature = a.nature and er.etablissement_id = $1
              where a.actif
                and ($2::text is null or a.nature = $2)
-               and ($3::text is null or a.famille_id = $3::text::bigint)
+               and ($3::bigint is null or a.famille_id = $3)
                and not exists (select 1 from article_site s where s.article_id = a.id and s.etablissement_id = $1)",
-            &[&id, &nature, &famille],
+            &[&id, &nature, &famille_id],
         )
         .await?;
     tx.commit().await?;
@@ -686,6 +686,10 @@ async fn id_du_code(c: &deadpool_postgres::Object, e: &Entite, code: &str) -> Re
 }
 
 /// `GET /api/e/{entite}/{id}` : une fiche, par son identifiant ou son code, avec son étiquette.
+#[utoipa::path(
+    get, path = "/api/e/{entite}/{id}", tag = "Fichiers", params(("entite" = String, Path), ("id" = String, Path)),
+    responses((status = 200, body = formes::Fiche)),
+)]
 pub async fn lire(
     State(etat): State<Arc<Etat>>,
     Path((nom, cle)): Path<(String, String)>,
@@ -714,18 +718,30 @@ pub async fn lire(
     Ok(reponse::json(ligne.get::<_, String>(0)))
 }
 
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct ConditionnementTexte {
+    /// « boîte de 14 », « 14 », « carton de 10 »…
+    texte: String,
+    #[serde(deserialize_with = "entier")]
+    reference_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    article_id: Option<i64>,
+}
+
 /// `POST /api/conditionnement` `{ texte: "boîte de 14", reference_id | article_id }` (ou « 14 », « carton de 10 »,
 /// « carton de 10 boîtes de 14 ») : le niveau de conditionnement ainsi décrit du produit (sinon du produit retenu de
 /// l'article), retrouvé ou créé par la base, comme le rend `GET /api/e/conditionnement/{id}`.
-pub async fn conditionnement_texte(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
-    let texte = corps.get("texte").and_then(Value::as_str).unwrap_or("").to_string();
-    let nombre = |k: &str| corps.get(k).and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok())));
-    let (reference, article) = (nombre("reference_id"), nombre("article_id"));
+#[utoipa::path(
+    post, path = "/api/conditionnement", tag = "Articles", request_body = ConditionnementTexte,
+    responses((status = 200, body = formes::Fiche)),
+)]
+pub async fn conditionnement_texte(State(etat): State<Arc<Etat>>, Saisie(corps): Saisie<ConditionnementTexte>) -> Result<Response, Erreur> {
     let id: i64 = etat
         .pool
         .get()
         .await?
-        .query_one("select conditionnement_texte($1, coalesce($2, reference_retenue($3)))", &[&texte, &reference, &article])
+        .query_one("select conditionnement_texte($1, coalesce($2, reference_retenue($3)))", &[&corps.texte, &corps.reference_id, &corps.article_id])
         .await?
         .get(0);
     lire(State(etat), Path(("conditionnement".into(), id.to_string()))).await
@@ -774,14 +790,18 @@ async fn ecrire(etat: &Etat, ctx: &Contexte, sql: &str, corps: &Map<String, Valu
 }
 
 /// `POST /api/e/{entite}` : crée une ligne ; les champs absents prennent leur valeur par défaut.
+#[utoipa::path(
+    post, path = "/api/e/{entite}", tag = "Fichiers", params(("entite" = String, Path)), request_body = formes::SaisieFiche,
+    responses((status = 201, body = formes::Fiche)),
+)]
 pub async fn creer(
     State(etat): State<Arc<Etat>>,
     ctx: Contexte,
     Path(nom): Path<String>,
-    Json(corps): Json<Value>,
+    Corps(corps): Corps<Value>,
 ) -> Result<Response, Erreur> {
     let e = entite(&nom)?;
-    if schema::mode(e.nom) == "lecture" {
+    if schema::mode(e.nom) == Mode::Lecture {
         return Err(Erreur::non_permis("Ce fichier est calculé : il ne se saisit pas"));
     }
     let confirme = corps.get("_confirme") == Some(&json!(true));
@@ -805,14 +825,18 @@ pub async fn creer(
 
 /// `PUT /api/e/{entite}/{id}` : modifie les champs envoyés. `_prix_confirme` (tarif très différent de l'ancien) ou
 /// `_confirme` (ce que la base demande de confirmer) : vérifié.
+#[utoipa::path(
+    put, path = "/api/e/{entite}/{id}", tag = "Fichiers", params(("entite" = String, Path), ("id" = i64, Path)),
+    request_body = formes::SaisieFiche, responses((status = 200, body = formes::Fiche)),
+)]
 pub async fn modifier(
     State(etat): State<Arc<Etat>>,
     ctx: Contexte,
     Path((nom, id)): Path<(String, i64)>,
-    Json(corps): Json<Value>,
+    Corps(corps): Corps<Value>,
 ) -> Result<Response, Erreur> {
     let e = entite(&nom)?;
-    if schema::mode(e.nom) != "normal" {
+    if schema::mode(e.nom) != Mode::Normal {
         return Err(Erreur::non_permis("Ces fiches ne se modifient pas"));
     }
     let prix_confirme = corps.get("_prix_confirme") == Some(&json!(true)) || corps.get("_confirme") == Some(&json!(true));
@@ -830,13 +854,17 @@ pub async fn modifier(
 }
 
 /// `DELETE /api/e/{entite}/{id}` : refusé si d'autres fiches y sont liées (désactiver à la place).
+#[utoipa::path(
+    delete, path = "/api/e/{entite}/{id}", tag = "Fichiers", params(("entite" = String, Path), ("id" = i64, Path)),
+    responses((status = 204)),
+)]
 pub async fn supprimer(
     State(etat): State<Arc<Etat>>,
     ctx: Contexte,
     Path((nom, id)): Path<(String, i64)>,
 ) -> Result<StatusCode, Erreur> {
     let e = entite(&nom)?;
-    if schema::mode(e.nom) != "normal" {
+    if schema::mode(e.nom) != Mode::Normal {
         return Err(Erreur::non_permis("Ces fiches ne se suppriment pas"));
     }
     let mut c = etat.pool.get().await?;
@@ -850,6 +878,10 @@ pub async fn supprimer(
 }
 
 /// `GET /api/journal/{entite}/{id}` : historique d'une fiche, du plus récent au plus ancien.
+#[utoipa::path(
+    get, path = "/api/journal/{entite}/{id}", tag = "Fichiers", params(("entite" = String, Path), ("id" = i64, Path)),
+    responses((status = 200, body = Vec<formes::EvenementJournal>)),
+)]
 pub async fn journal(
     State(etat): State<Arc<Etat>>,
     Path((nom, id)): Path<(String, i64)>,

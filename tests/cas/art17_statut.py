@@ -27,7 +27,7 @@ def construire(S):
 
 
 def _commander(S, article, f):
-    return ok("/commandes", {"magasin_id": S["mag"]["PIN:RES"]["id"], "etablissement_id": S["etab"]["PIN"]["id"], "nouvelle": True,
+    return ok("/commandes", {"magasin_id": S["mag"]["PIN:RES"]["id"], "etablissement_id": S["etab"]["PIN"]["id"],
                              "lignes": [{"article_id": article, "fournisseur_id": f, "nombre": 1, "prix_unitaire": 1}]})[0]["id"]
 
 

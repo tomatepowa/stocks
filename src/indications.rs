@@ -5,10 +5,11 @@ use std::sync::Arc;
 
 use axum::extract::{Path, State};
 use axum::response::Response;
-use axum::Json;
-use serde_json::Value;
+use serde::Deserialize;
+use utoipa::ToSchema;
 
-use crate::socle::{reponse, Contexte, Erreur, Params};
+use crate::formes;
+use crate::socle::{reponse, Contexte, Erreur, Oui, Params, Saisie};
 use crate::Etat;
 
 /// `GET /api/indications?article_id=…&uf_id=…[&reference_id=…][&le=…]` : rien à demander (`demander` : faux), ou les
@@ -16,6 +17,11 @@ use crate::Etat;
 /// la sortie, sinon aujourd'hui), et celles de ses accès dérogatoires en cours. `en_sus` : l'indication est attendue (un
 /// produit qui n'a que des accès dérogatoires peut aussi se délivrer dans son AMM). `couteux` (coûteux de la HAD), `dmi`
 /// (DMI en sus) : sans indication, mais dont le séjour est nécessaire.
+#[utoipa::path(
+    get, path = "/api/indications", tag = "Produits en sus",
+    params(("article_id" = Option<i64>, Query), ("uf_id" = Option<i64>, Query), ("reference_id" = Option<i64>, Query), ("le" = Option<String>, Query)),
+    responses((status = 200, body = formes::IndicationsPossibles)),
+)]
 pub async fn possibles(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let t: String = c
@@ -46,9 +52,18 @@ pub async fn possibles(State(etat): State<Arc<Etat>>, params: Params) -> Result<
     Ok(reponse::json(t))
 }
 
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct IndicationNotee {
+    indication: String,
+}
+
 /// `PUT /api/mouvement/{id}/indication` `{"indication": "I000123"}` : complète ou corrige le code d'une sortie.
-pub async fn noter(State(etat): State<Arc<Etat>>, ctx: Contexte, Path(id): Path<i64>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
-    let code = corps["indication"].as_str().unwrap_or_default().trim().to_string();
+#[utoipa::path(
+    put, path = "/api/mouvement/{id}/indication", tag = "Produits en sus", params(("id" = i64, Path)), request_body = IndicationNotee,
+    responses((status = 200, body = formes::Indication)),
+)]
+pub async fn noter(State(etat): State<Arc<Etat>>, ctx: Contexte, Path(id): Path<i64>, Saisie(IndicationNotee { indication: code }): Saisie<IndicationNotee>) -> Result<Response, Erreur> {
     if code.is_empty() {
         return Err(Erreur::invalide("Indiquez le code de l'indication"));
     }
@@ -66,6 +81,11 @@ pub async fn noter(State(etat): State<Arc<Etat>>, ctx: Contexte, Path(id): Path<
 /// `GET /api/en_sus?du=…&au=…&magasin_id=…[&manquantes=oui][&compte=oui]` : sorties et retours de médicaments en sus de la
 /// PUI du magasin, avec les accès dérogatoires et les coûteux de la HAD. Une sortie est incomplète sans séjour, ou sans
 /// indication (un coûteux n'en a pas). `compte` : seulement leur nombre.
+#[utoipa::path(
+    get, path = "/api/en_sus", tag = "Produits en sus",
+    params(("du" = Option<String>, Query), ("au" = Option<String>, Query), ("magasin_id" = Option<i64>, Query), ("manquantes" = Option<Oui>, Query), ("compte" = Option<Oui>, Query)),
+    responses((status = 200, body = Value)),
+)]
 pub async fn delivres(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
     let date = |cle: &str| params.brut(cle).filter(|v| !v.is_empty());
     let c = etat.pool.get().await?;

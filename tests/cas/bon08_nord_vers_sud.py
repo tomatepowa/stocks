@@ -18,11 +18,11 @@ def construire(S):
     art = nouvel_article(S, CODE, "Amikacine 500 mg flacon", "flacon")
     recevoir(S, "NOR:RES", art["id"], 100, S["four"]["grossiste"]["id"], 4, f"{CODE} BL", lot=f"{CODE}-A", peremption=PEREMPTION)
 
-    def transferer(**bon):
+    def transferer(quantite, **bon):
         return ok("/bon", {"type": "transfert", "magasin_destination_id": S["mag"]["SUD:RES"]["id"], **bon, "lignes": [
-            {"article_id": art["id"], "quantite": bon.pop("_q"), "magasin_source_id": S["mag"]["NOR:RES"]["id"], "lot": f"{CODE}-A"}]})[0]
-    garde = transferer(_q=20)
-    cede = transferer(_q=30, proprietaire_destination_id=S["etab"]["SUD"]["id"])
+            {"article_id": art["id"], "quantite": quantite, "magasin_source_id": S["mag"]["NOR:RES"]["id"], "lot": f"{CODE}-A"}]})[0]
+    garde = transferer(20)
+    cede = transferer(30, proprietaire_destination_id=S["etab"]["SUD"]["id"])
     sortie = sortir(S, "SUD:RES", "SUD:MED", art["id"], 5, f"{CODE}-A", proprietaire_id=S["etab"]["NOR"]["id"])
     return {"article": art["id"], "garde": garde["id"], "cede": cede["id"], "sortie": sortie["id"],
             "_liens": [lien("bon", lire("bon", cede["bon_id"]))]}

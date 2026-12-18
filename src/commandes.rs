@@ -6,10 +6,11 @@ use std::sync::Arc;
 
 use axum::extract::{Path, State};
 use axum::response::Response;
-use axum::Json;
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
-use crate::socle::{reponse, Contexte, Erreur, Params};
+use crate::formes;
+use crate::socle::{entier, reponse, Contexte, Erreur, Nombre, Oui, Params, Saisie};
 use crate::Etat;
 
 /// `GET /api/achats?magasin_id=…&etablissement_id=…[&fournisseur_id=…][&q=…][&catalogue=oui][&compte=oui][&jours=…][&periode=…]` :
@@ -28,6 +29,11 @@ use crate::Etat;
 /// consommation, il garde ses seuils.
 ///
 /// `compte` : seulement leur nombre. `panier=1,2,3` : articles déjà dans le panier, toujours montrés (sauf recherche).
+#[utoipa::path(
+    get, path = "/api/achats", tag = "Achats",
+    params(("magasin_id" = i64, Query), ("etablissement_id" = i64, Query), ("fournisseur_id" = Option<i64>, Query), ("q" = Option<String>, Query), ("catalogue" = Option<Oui>, Query), ("compte" = Option<Oui>, Query), ("jours" = Option<i64>, Query), ("periode" = Option<i64>, Query), ("panier" = Option<String>, Query)),
+    responses((status = 200, body = Value)),
+)]
 pub async fn a_commander(
     State(etat): State<Arc<Etat>>,
     params: Params,
@@ -187,19 +193,51 @@ pub async fn a_commander(
     Ok(reponse::json(t))
 }
 
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct Commandes {
+    #[serde(deserialize_with = "entier")]
+    magasin_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    etablissement_id: Option<i64>,
+    /// Commande en préparation à compléter, au lieu d'en créer.
+    #[serde(deserialize_with = "entier")]
+    commande_id: Option<i64>,
+    valider: bool,
+    /// Fournisseur → sa commande en préparation, à compléter.
+    ajouter: BTreeMap<String, i64>,
+    lignes: Vec<LigneCommandee>,
+}
+
+#[derive(Default, Deserialize, Serialize, ToSchema)]
+#[serde(default)]
+pub struct LigneCommandee {
+    #[serde(deserialize_with = "entier")]
+    article_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    fournisseur_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    conditionnement_id: Option<i64>,
+    /// De conditionnements (sans conditionnement : d'unités de stock).
+    nombre: Option<Nombre>,
+    /// Par unité de stock ; absent : le tarif du fournisseur.
+    prix_unitaire: Option<Nombre>,
+}
+
 /// `POST /api/commandes` `{ magasin_id, etablissement_id, valider, lignes: [{ article_id, fournisseur_id,
 /// conditionnement_id, nombre, prix_unitaire }] }` (prix vide : celui du fournisseur) : une commande par fournisseur (stupéfiants à part si c'est le réglage).
 /// `commande_id` : complète cette commande en préparation au lieu d'en créer ; un article déjà présent voit sa
 /// quantité augmentée. `ajouter: { "<fournisseur_id>": commande_id }` : les lignes de ce fournisseur complètent sa
 /// commande en préparation (franco, minimum) au lieu d'en ouvrir une autre. Tout passe ou rien.
-pub async fn creer(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps): Json<Value>) -> Result<Response, Erreur> {
-    let id = |v: &Value, k: &str| v.get(k).and_then(Value::as_i64);
-    let lignes = corps.get("lignes").and_then(Value::as_array).cloned().unwrap_or_default();
-    if lignes.is_empty() {
+#[utoipa::path(
+    post, path = "/api/commandes", tag = "Achats", request_body = Commandes,
+    responses((status = 201, body = Vec<formes::CommandeCreee>)),
+)]
+pub async fn creer(State(etat): State<Arc<Etat>>, ctx: Contexte, Saisie(corps): Saisie<Commandes>) -> Result<Response, Erreur> {
+    if corps.lignes.is_empty() {
         return Err(Erreur::invalide("Aucun article à commander"));
     }
-    let existante = id(&corps, "commande_id");
-    let valider = corps.get("valider").and_then(Value::as_bool).unwrap_or(false);
+    let existante = corps.commande_id;
 
     let mut c = etat.pool.get().await?;
     let tx = ctx.transaction(&mut c).await?;
@@ -207,13 +245,13 @@ pub async fn creer(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps): Js
         .query_one("select coalesce(parametre_texte('commande_stupefiants_a_part'), 'non') = 'oui'", &[])
         .await?
         .get(0);
-    let mut groupes: BTreeMap<(i64, bool), Vec<&Value>> = BTreeMap::new();
-    for l in &lignes {
-        let article = id(l, "article_id").ok_or_else(|| Erreur::invalide("Article manquant sur une ligne"))?;
+    let mut groupes: BTreeMap<(i64, bool), Vec<&LigneCommandee>> = BTreeMap::new();
+    for l in &corps.lignes {
+        let article = l.article_id.ok_or_else(|| Erreur::invalide("Article manquant sur une ligne"))?;
         let cle = match existante {
             Some(_) => (0, false),
             None => {
-                let f = id(l, "fournisseur_id").ok_or_else(|| Erreur::invalide("Fournisseur manquant sur une ligne"))?;
+                let f = l.fournisseur_id.ok_or_else(|| Erreur::invalide("Fournisseur manquant sur une ligne"))?;
                 let stup: bool = tx
                     .query_one("select coalesce(bool_or(liste in ('stupefiant', 'assimile_stupefiant')), false) from article where id = $1", &[&article])
                     .await?
@@ -223,14 +261,11 @@ pub async fn creer(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps): Js
         };
         groupes.entry(cle).or_default().push(l);
     }
-    let ajouter = corps.get("ajouter").and_then(Value::as_object);
     let mut crees = Vec::new();
     for ((fournisseur, stup), lignes) in groupes {
         // Commande en préparation de ce fournisseur à compléter (stupéfiants à part : seulement si elle est du même genre).
-        let jointe: Option<i64> = match ajouter.and_then(|m| m.get(&fournisseur.to_string())).and_then(Value::as_i64) {
+        let jointe: Option<i64> = match corps.ajouter.get(&fournisseur.to_string()).copied() {
             Some(k) if existante.is_none() => {
-                let magasin = id(&corps, "magasin_id");
-                let etab = id(&corps, "etablissement_id");
                 let r = tx
                     .query_opt(
                         "select k.code, k.statut = 'brouillon',
@@ -240,7 +275,7 @@ pub async fn creer(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps): Js
                                          where x.commande_id = k.id and y.liste is distinct from 'stupefiant' and y.liste is distinct from 'assimile_stupefiant')
                            from commande k where k.id = $1 and k.fournisseur_id = $2 and k.magasin_id = $3 and k.etablissement_id = $4
                             for update",
-                        &[&k, &fournisseur, &magasin, &etab],
+                        &[&k, &fournisseur, &corps.magasin_id, &corps.etablissement_id],
                     )
                     .await?
                     .ok_or_else(|| Erreur::invalide("Commande à compléter introuvable chez ce fournisseur pour ce magasin"))?;
@@ -255,8 +290,8 @@ pub async fn creer(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps): Js
         let commande: i64 = match existante.or(jointe) {
             Some(k) => k,
             None => {
-                let magasin = id(&corps, "magasin_id").ok_or_else(|| Erreur::invalide("Choisissez le magasin à livrer"))?;
-                let etab = id(&corps, "etablissement_id").ok_or_else(|| Erreur::invalide("Choisissez l'établissement qui commande"))?;
+                let magasin = corps.magasin_id.ok_or_else(|| Erreur::invalide("Choisissez le magasin à livrer"))?;
+                let etab = corps.etablissement_id.ok_or_else(|| Erreur::invalide("Choisissez l'établissement qui commande"))?;
                 tx.query_one(
                     "insert into commande (fournisseur_id, etablissement_id, magasin_id) values ($1, $2, $3) returning id",
                     &[&fournisseur, &etab, &magasin],
@@ -266,19 +301,8 @@ pub async fn creer(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps): Js
             }
         };
         for l in lignes {
-            let decimal = |cle: &str| match l.get(cle) {
-                Some(Value::Number(n)) => Some(n.to_string()),
-                Some(Value::String(s)) if !s.trim().is_empty() => Some(s.trim().replace(',', ".")),
-                _ => None,
-            };
-            let nombre = decimal("nombre").ok_or_else(|| Erreur::invalide("Quantité manquante sur une ligne"))?;
-            if nombre.parse::<f64>().is_err() {
-                return Err(Erreur::invalide(format!("Quantité illisible : {nombre}")));
-            }
-            let prix = decimal("prix_unitaire");
-            if let Some(p) = prix.as_ref().filter(|p| p.parse::<f64>().is_err()) {
-                return Err(Erreur::invalide(format!("Prix illisible : {p}")));
-            }
+            let nombre = l.nombre.as_ref().ok_or_else(|| Erreur::invalide("Quantité manquante sur une ligne"))?.to_string();
+            let prix = l.prix_unitaire.as_ref().map(Nombre::to_string);
             tx.execute(
                 "insert into commande_ligne (commande_id, article_id, conditionnement_id, nombre, prix_unitaire)
                  values ($1, $2, $3, $4::text::numeric, $5::text::numeric)
@@ -289,11 +313,11 @@ pub async fn creer(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps): Js
                                                        or excluded.reference_id is distinct from commande_ligne.reference_id  -- autre produit : refusé
                                                   then excluded.conditionnement_id else commande_ligne.conditionnement_id end,
                         prix_unitaire = coalesce($5::text::numeric, commande_ligne.prix_unitaire)",
-                &[&commande, &id(l, "article_id"), &id(l, "conditionnement_id"), &nombre, &prix],
+                &[&commande, &l.article_id, &l.conditionnement_id, &nombre, &prix],
             )
             .await?;
         }
-        if valider {
+        if corps.valider {
             tx.execute("update commande set statut = 'validee' where id = $1", &[&commande]).await?;
         }
         crees.push(commande);
@@ -384,6 +408,7 @@ const COMMANDE_JSON: &str = "json_build_object(
         where l.commande_id = c.id))";
 
 /// `GET /api/commandes/{id}` : la commande avec ses lignes, ce qui est reçu et ce qui reste à livrer.
+#[utoipa::path(get, path = "/api/commandes/{id}", tag = "Achats", params(("id" = i64, Path)), responses((status = 200, body = Value)))]
 pub async fn detail(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let l = c
@@ -395,6 +420,7 @@ pub async fn detail(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Resul
 
 /// `GET /api/commandes/attendues` : commandes validées dont il reste à livrer, de la plus ancienne à la plus
 /// récente.
+#[utoipa::path(get, path = "/api/commandes/attendues", tag = "Achats", responses((status = 200, body = Vec<Value>)))]
 pub async fn attendues(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let t: String = c
@@ -412,6 +438,10 @@ pub async fn attendues(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur
 
 /// `GET /api/chaine/{document}/{id}` (`commande`, `reception` ou `bon`) : les documents liés entre eux, de la
 /// commande à ses réceptions, aux retours au fournisseur et aux réceptions qui les remplacent.
+#[utoipa::path(
+    get, path = "/api/chaine/{document}/{id}", tag = "Achats", params(("document" = String, Path), ("id" = i64, Path)),
+    responses((status = 200, body = Value)),
+)]
 pub async fn chaine(
     State(etat): State<Arc<Etat>>,
     Path((document, id)): Path<(String, i64)>,
@@ -461,8 +491,12 @@ pub async fn chaine(
     Ok(reponse::json(t))
 }
 
-/// `POST /api/commandes/{id}/{action}` : `valider`, `reprendre` (remettre en préparation), `annuler`, `solder`
+/// `POST /api/commandes/{id}/{action}` : fait avancer une commande. `valider`, `reprendre` (remettre en préparation), `annuler`, `solder`
 /// (ne plus attendre ce qui reste à livrer), `envoyer` (bon parti chez le fournisseur), `pas_envoyee` (pas encore).
+#[utoipa::path(
+    post, path = "/api/commandes/{id}/{action}", tag = "Achats", params(("id" = i64, Path), ("action" = String, Path)),
+    responses((status = 200, body = formes::Fait)),
+)]
 pub async fn agir(
     State(etat): State<Arc<Etat>>,
     ctx: Contexte,
@@ -496,6 +530,11 @@ pub async fn agir(
 /// nombre de jours que tient le stock (avec ce qui est commandé), et les articles du livret que la BDPM dit
 /// équivalents et qui restent disponibles. `sans_stock` : aussi les articles suivis ici dont il ne reste rien, sans
 /// fiche de l'ANSM. Les plus urgents d'abord : tous les produits touchés par une rupture ou un arrêt, puis le moins de jours.
+#[utoipa::path(
+    get, path = "/api/ruptures", tag = "Achats",
+    params(("magasin_id" = i64, Query), ("etablissement_id" = i64, Query), ("sans_stock" = Option<Oui>, Query), ("tous" = Option<Oui>, Query), ("periode" = Option<i64>, Query)),
+    responses((status = 200, body = Value)),
+)]
 pub async fn ruptures(
     State(etat): State<Arc<Etat>>,
     params: Params,

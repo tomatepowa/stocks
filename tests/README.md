@@ -27,6 +27,7 @@ python -X utf8 -m pytest tests           # vérifie chaque cas (pip install pyte
 | `produits.py` | Produits réels de la base d'essai (CIP, LPP) et leur rôle dans les cas |
 | `socle.py` | Le groupe d'essai : PUI propres et PUI centrale, établissements, structure, référentiels partagés ou propres, articles, fournisseurs, prix, seuils |
 | `cas/` | Un fichier par cas d'usage (`cmd01_….py`) : `construire` le crée, `verifier` le contrôle |
+| `contrat.py` | Compare chaque appel accepté à la description de l'API (`/api/openapi.json`) : forme de la réponse, paramètres et champs connus. Un écart fait échouer l'appel ; `test_contrat.py` vérifie qu'il les voit |
 | `test_cas.py` | Lance la vérification de chaque cas |
 | `test_ecrans.py` | Chaque écran lit la base sans erreur |
 | `front.py` | Exécute dans Node des fonctions de `web/` (alertes, lots proposés, lots attendus) contre l'API, sans navigateur |

@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use axum::response::Response;
-use axum::Json;
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
-use crate::socle::{reponse, Erreur, Params};
+use crate::socle::{entier, reponse, Erreur, Oui, Params, Saisie};
 use crate::Etat;
 
 /// Dix ans au plus.
@@ -15,16 +15,46 @@ fn duree(v: Option<i64>) -> i32 {
     v.unwrap_or(90).clamp(1, 3660) as i32
 }
 
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct Evolution {
+    /// 90 par défaut, dix ans au plus.
+    #[serde(deserialize_with = "entier")]
+    jours: Option<i64>,
+    /// 500 au plus.
+    series: Vec<Serie>,
+}
+
+/// Un article, dans un magasin, un lieu (magasins commandés ensemble) ou un établissement.
+#[derive(Default, Deserialize, Serialize, ToSchema)]
+#[serde(default)]
+pub struct Serie {
+    #[serde(deserialize_with = "entier")]
+    article_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    magasin_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    lieu_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    etablissement_id: Option<i64>,
+}
+
+impl Evolution {
+    /// Les séries, en JSON pour la base.
+    fn series(&self) -> Result<String, Erreur> {
+        if self.series.len() > 500 {
+            return Err(Erreur::invalide("Trop de courbes demandées à la fois"));
+        }
+        Ok(serde_json::to_string(&self.series).unwrap_or_default())
+    }
+}
+
 /// `POST /api/evolution` `{ jours, series: [{ article_id, magasin_id | lieu_id | etablissement_id }] }` : pour chaque
 /// série, le stock actuel, les entrées et sorties de chaque journée de la période, et les seuils du magasin ou du
 /// lieu. Un transfert entre deux magasins de la série ne compte pas.
-pub async fn quantites(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
-    let jours = duree(corps.get("jours").and_then(Value::as_i64));
-    let series = corps.get("series").and_then(Value::as_array).cloned().unwrap_or_default();
-    if series.len() > 500 {
-        return Err(Erreur::invalide("Trop de courbes demandées à la fois"));
-    }
-    let series = Value::Array(series).to_string();
+#[utoipa::path(post, path = "/api/evolution", tag = "Rapports", request_body = Evolution, responses((status = 200, body = Value)))]
+pub async fn quantites(State(etat): State<Arc<Etat>>, Saisie(corps): Saisie<Evolution>) -> Result<Response, Erreur> {
+    let (jours, series) = (duree(corps.jours), corps.series()?);
     let c = etat.pool.get().await?;
     let json: String = c
         .query_one(
@@ -63,13 +93,9 @@ pub async fn quantites(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) 
 /// `POST /api/evolution/pump` `{ jours, series: [{ article_id, etablissement_id }] }` : pour chaque série, le PUMP actuel
 /// de l'établissement propriétaire, celui d'avant la période, et le dernier PUMP de chaque journée où il a changé
 /// (réception, cession reçue ; noté sur le mouvement par `noter_pump`).
-pub async fn pump(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
-    let jours = duree(corps.get("jours").and_then(Value::as_i64));
-    let series = corps.get("series").and_then(Value::as_array).cloned().unwrap_or_default();
-    if series.len() > 500 {
-        return Err(Erreur::invalide("Trop de courbes demandées à la fois"));
-    }
-    let series = Value::Array(series).to_string();
+#[utoipa::path(post, path = "/api/evolution/pump", tag = "Rapports", request_body = Evolution, responses((status = 200, body = Value)))]
+pub async fn pump(State(etat): State<Arc<Etat>>, Saisie(corps): Saisie<Evolution>) -> Result<Response, Erreur> {
+    let (jours, series) = (duree(corps.jours), corps.series()?);
     let c = etat.pool.get().await?;
     let json: String = c
         .query_one(
@@ -99,6 +125,11 @@ pub async fn pump(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Re
 /// ses variations, par tranches de `pas` jours comptées depuis aujourd'hui (0 : la plus récente). Chaque date est
 /// valorisée au PUMP qu'avait alors le propriétaire (`pump_apres` des mouvements), à défaut d'historique au PUMP actuel :
 /// la valeur varie avec les entrées et sorties, et avec le PUMP.
+#[utoipa::path(
+    get, path = "/api/evolution/valeur", tag = "Rapports",
+    params(("jours" = Option<i64>, Query), ("nature" = Option<String>, Query), ("proprietaire_id" = Option<i64>, Query), ("stup" = Option<Oui>, Query)),
+    responses((status = 200, body = Value)),
+)]
 pub async fn valeur(
     State(etat): State<Arc<Etat>>,
     params: Params,

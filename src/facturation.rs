@@ -7,13 +7,15 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use axum::response::Response;
-use axum::Json;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio_postgres::GenericClient;
+use utoipa::ToSchema;
 
 use crate::fichcomp::{lire_periode, motifs, Delivrance, Periode};
 use crate::hl7::{echapper, envoyer_en_attente};
-use crate::socle::{reponse, Erreur};
+use crate::formes;
+use crate::socle::{entier, reponse, Erreur, Saisie};
 use crate::Etat;
 
 /// Une ligne à envoyer : quantité en millièmes, négative pour un crédit ; prix TTC en millionièmes d'euro.
@@ -162,10 +164,23 @@ fn segments(n: usize, l: &Ligne) -> String {
     segment("FT1", &ft1) + &segment("ZFT", &zft)
 }
 
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct PeriodeAEnvoyer {
+    #[serde(deserialize_with = "entier")]
+    etablissement_id: Option<i64>,
+    du: String,
+    au: String,
+}
+
 /// `POST /api/facturation/envoyer` `{"etablissement_id", "du", "au"}` : met les messages en file et les envoie.
-pub async fn envoyer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
-    let etab = corps["etablissement_id"].as_i64().ok_or_else(|| Erreur::invalide("Choisissez un établissement"))?;
-    let (du, au) = (corps["du"].as_str().unwrap_or_default(), corps["au"].as_str().unwrap_or_default());
+#[utoipa::path(
+    post, path = "/api/facturation/envoyer", tag = "Produits en sus", request_body = PeriodeAEnvoyer,
+    responses((status = 200, body = formes::EnvoiFait)),
+)]
+pub async fn envoyer(State(etat): State<Arc<Etat>>, Saisie(corps): Saisie<PeriodeAEnvoyer>) -> Result<Response, Erreur> {
+    let etab = corps.etablissement_id.ok_or_else(|| Erreur::invalide("Choisissez un établissement"))?;
+    let (du, au) = (corps.du.as_str(), corps.au.as_str());
     let mut c = etat.pool.get().await?;
     let tx = c.transaction().await?;
     // Deux demandes à la fois ne facturent pas deux fois : la seconde attend, puis ne trouve plus rien à envoyer.

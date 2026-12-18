@@ -8,11 +8,13 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use axum::response::Response;
-use axum::Json;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio_postgres::GenericClient;
+use utoipa::ToSchema;
 
-use crate::socle::{reponse, Erreur, Params};
+use crate::formes;
+use crate::socle::{entier, reponse, Erreur, Params, Saisie};
 use crate::Etat;
 
 /// Unités de stock qui ne comptent pas des UCD.
@@ -330,7 +332,13 @@ pub fn motifs(d: &Delivrance, f: Option<&Value>) -> Vec<String> {
     motifs
 }
 
-/// `GET /api/fichcomp?etablissement_id=…&du=…&au=…[&regroupement=administration|sejour]`
+/// `GET /api/fichcomp?etablissement_id=…&du=…&au=…[&regroupement=administration|sejour]` : fichiers FICHCOMP, lignes pour les
+/// factures et délivrances écartées d'un établissement sur une période.
+#[utoipa::path(
+    get, path = "/api/fichcomp", tag = "Produits en sus",
+    params(("etablissement_id" = i64, Query), ("du" = String, Query), ("au" = String, Query), ("regroupement" = Option<String>, Query)),
+    responses((status = 200, body = Value)),
+)]
 pub async fn produire(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
     let etab: i64 = params.entier("etablissement_id").ok_or_else(|| Erreur::invalide("Choisissez un établissement"))?;
     let jour = |cle: &str| params.brut(cle).filter(|v| est_date(v)).map(String::from).ok_or_else(|| Erreur::invalide("Indiquez la période (du, au)"));
@@ -462,12 +470,27 @@ pub async fn produire(State(etat): State<Arc<Etat>>, params: Params) -> Result<R
     Ok(reponse::json(t))
 }
 
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct FactureSejour {
+    #[serde(deserialize_with = "entier")]
+    etablissement_id: Option<i64>,
+    sejour: String,
+    du: String,
+    au: String,
+    /// 9 chiffres au plus ; vide : retiré.
+    facture: String,
+}
+
 /// `PUT /api/fichcomp/facture` `{"etablissement_id", "sejour", "du", "au", "facture"}` : n° de facture des délivrances du
 /// séjour sur ces jours ; vide : retiré.
-pub async fn noter_facture(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
-    let t = |cle: &str| corps[cle].as_str().unwrap_or_default().trim().to_string();
-    let etab = corps["etablissement_id"].as_i64().ok_or_else(|| Erreur::invalide("Établissement manquant"))?;
-    let (sejour, du, au, facture) = (t("sejour"), t("du"), t("au"), t("facture"));
+#[utoipa::path(
+    put, path = "/api/fichcomp/facture", tag = "Produits en sus", request_body = FactureSejour,
+    responses((status = 200, body = formes::Fait)),
+)]
+pub async fn noter_facture(State(etat): State<Arc<Etat>>, Saisie(corps): Saisie<FactureSejour>) -> Result<Response, Erreur> {
+    let FactureSejour { etablissement_id, sejour, du, au, facture } = corps;
+    let etab = etablissement_id.ok_or_else(|| Erreur::invalide("Établissement manquant"))?;
     if sejour.is_empty() || !est_date(&du) || !est_date(&au) {
         return Err(Erreur::invalide("Séjour et période obligatoires"));
     }

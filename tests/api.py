@@ -8,6 +8,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import contrat
+
 RACINE = os.environ.get("STOCKS_API", "http://127.0.0.1:8090").rstrip("/")
 BASE = RACINE + "/api"
 
@@ -21,14 +23,15 @@ class Refus(Exception):
 
 
 def appeler(chemin, corps=None, methode=None):
-    """Rend (statut, réponse) ; la réponse d'un refus est le message d'erreur."""
+    """Rend (statut, réponse) ; la réponse d'un refus est le message d'erreur. Un appel accepté doit suivre la description
+    de l'API (contrat.py)."""
     donnees = None if corps is None else json.dumps(corps).encode("utf-8")
     req = urllib.request.Request(BASE + chemin, data=donnees, method=methode or ("GET" if corps is None else "POST"),
                                  headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=300) as r:
             texte = r.read().decode("utf-8")
-            return r.status, json.loads(texte) if texte else None
+            reponse = json.loads(texte) if texte else None
     except urllib.error.HTTPError as e:
         texte = e.read().decode("utf-8")
         try:
@@ -36,6 +39,8 @@ def appeler(chemin, corps=None, methode=None):
         except (ValueError, AttributeError):
             pass
         return e.code, texte
+    contrat.verifier(RACINE, "/api" + chemin, req.method, corps, r.status, reponse)
+    return r.status, reponse
 
 
 def ok(chemin, corps=None, methode=None):

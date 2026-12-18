@@ -7,12 +7,14 @@ use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use deadpool_postgres::{GenericClient, Object, Transaction};
-use serde_json::{json, Value};
+use serde::Deserialize;
+use serde_json::json;
+use utoipa::ToSchema;
 
-use crate::officiel;
-use crate::socle::{reponse, Contexte, Erreur, Params};
+use crate::formes;
+use crate::officiel::{self, Import};
+use crate::socle::{entier, reponse, Contexte, Erreur, Oui, Params, Saisie};
 use crate::Etat;
 
 /// Table où attendent les lignes d'une version à valider.
@@ -300,9 +302,9 @@ async fn lister_ecarts(tx: &Transaction<'_>, table: &str, total: i64) -> Result<
 
 /// Dernier paquet reçu du collecteur : la version est comparée à celle en place, puis appliquée d'office (rien de
 /// changé, ou référentiel réglé ainsi) ou mise en attente.
-pub async fn cloturer(c: &mut Object, table: &str, recu: &str, corps: &Value) -> Result<Response, Erreur> {
-    let libelle = corps["libelle"].as_str().unwrap_or(table);
-    let (version, fichier, empreinte) = (corps["version"].as_str(), corps["fichier"].as_str(), corps["empreinte"].as_str());
+pub async fn cloturer(c: &mut Object, table: &str, recu: &str, import: &Import) -> Result<Response, Erreur> {
+    let libelle = import.libelle.as_deref().unwrap_or(table);
+    let Import { version, fichier, empreinte, .. } = import;
     let neuve = attente(table);
     let tx = c.transaction().await?;
     verrouiller(&tx, table).await?;
@@ -441,6 +443,10 @@ const A_FAIRE: &str = "(s.en_cours_depuis is null or s.en_cours_depuis < now() -
 
 /// `GET /api/collecte` : le collecteur, chaque source, ses fichiers et ses référentiels (version en place, version en
 /// attente), les dernières décisions. `?compte=oui` : seulement le nombre de versions à valider.
+#[utoipa::path(
+    get, path = "/api/collecte", tag = "Mises à jour des référentiels", params(("compte" = Option<Oui>, Query)),
+    responses((status = 200, body = Value)),
+)]
 pub async fn lire(State(etat): State<Arc<Etat>>, p: Params) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     if p.brut("compte").is_some() {
@@ -494,6 +500,10 @@ pub async fn lire(State(etat): State<Arc<Etat>>, p: Params) -> Result<Response, 
 }
 
 /// `GET /api/collecte/version/{id}` : la version et ce qu'elle change pour nos produits.
+#[utoipa::path(
+    get, path = "/api/collecte/version/{id}", tag = "Mises à jour des référentiels", params(("id" = i64, Path)),
+    responses((status = 200, body = Value)),
+)]
 pub async fn version(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let t: Option<String> = c
@@ -514,6 +524,11 @@ pub async fn version(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Resu
 
 /// `GET /api/collecte/version/{id}/lignes?genre=modifiee&q=…&depart=0` : les lignes qu'une version en attente ajoute,
 /// modifie ou retire, par cent ; `total` : celles qui répondent à la recherche, dans chaque genre.
+#[utoipa::path(
+    get, path = "/api/collecte/version/{id}/lignes", tag = "Mises à jour des référentiels",
+    params(("id" = i64, Path), ("genre" = Option<String>, Query), ("q" = Option<String>, Query), ("depart" = Option<i64>, Query)),
+    responses((status = 200, body = Value)),
+)]
 pub async fn lignes(
     State(etat): State<Arc<Etat>>, Path(id): Path<i64>, p: Params,
 ) -> Result<Response, Erreur> {
@@ -556,9 +571,20 @@ pub async fn lignes(
     Ok(reponse::json(t))
 }
 
-/// `POST /api/collecte/version/{id}/{action}` : `appliquer` (confirmer si le fichier a anormalement baissé) ou `ecarter`.
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct Decision {
+    /// Baisse anormale du fichier vérifiée.
+    _confirme: bool,
+}
+
+/// `POST /api/collecte/version/{id}/{action}` : décide d'une version en attente. `appliquer` (confirmer si le fichier a anormalement baissé) ou `ecarter`.
+#[utoipa::path(
+    post, path = "/api/collecte/version/{id}/{action}", tag = "Mises à jour des référentiels",
+    params(("id" = i64, Path), ("action" = String, Path)), request_body = Decision, responses((status = 200, body = formes::Fait)),
+)]
 pub async fn decider(
-    State(etat): State<Arc<Etat>>, ctx: Contexte, Path((id, action)): Path<(i64, String)>, Json(corps): Json<Value>,
+    State(etat): State<Arc<Etat>>, ctx: Contexte, Path((id, action)): Path<(i64, String)>, Saisie(corps): Saisie<Decision>,
 ) -> Result<Response, Erreur> {
     let mut c = etat.pool.get().await?;
     match action.as_str() {
@@ -567,7 +593,7 @@ pub async fn decider(
                 .query_opt("select alerte from collecte_version where id = $1 and statut = 'en_attente'", &[&id])
                 .await?
                 .and_then(|l| l.get(0));
-            if let (Some(a), false) = (alerte, corps["_confirme"] == true) {
+            if let (Some(a), false) = (alerte, corps._confirme) {
                 return Err(Erreur::conflit(format!("À confirmer : {a}. Appliquer quand même cette version ?")));
             }
             appliquer_version(&mut c, id, ctx.auteur()).await?;
@@ -593,24 +619,48 @@ pub async fn decider(
     Ok(reponse::fait())
 }
 
-/// `PUT /api/collecte/source/{source}` `{"actif", "rythme_jours"}`.
-pub async fn regler_source(State(etat): State<Arc<Etat>>, Path(source): Path<String>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct ReglageSource {
+    actif: Option<bool>,
+    /// De 1 à 366.
+    #[serde(deserialize_with = "entier")]
+    rythme_jours: Option<i64>,
+}
+
+/// `PUT /api/collecte/source/{source}` `{"actif", "rythme_jours"}` : source suivie ou non, et à quel rythme.
+#[utoipa::path(
+    put, path = "/api/collecte/source/{source}", tag = "Mises à jour des référentiels", params(("source" = String, Path)),
+    request_body = ReglageSource, responses((status = 200, body = formes::Fait)),
+)]
+pub async fn regler_source(State(etat): State<Arc<Etat>>, Path(source): Path<String>, Saisie(corps): Saisie<ReglageSource>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
-    let rythme = corps["rythme_jours"].as_i64().map(|n| n.clamp(1, 366) as i16);
+    let rythme = corps.rythme_jours.map(|n| n.clamp(1, 366) as i16);
     let n = c
         .execute(
             "update collecte_source set actif = coalesce($2, actif),
                     rythme_jours = case when rythme_jours is null then null else coalesce($3, rythme_jours) end where source = $1",
-            &[&source, &corps["actif"].as_bool(), &rythme],
+            &[&source, &corps.actif, &rythme],
         )
         .await?;
     if n == 0 { Err(Erreur::invalide("Source inconnue")) } else { Ok(reponse::fait()) }
 }
 
-/// `PUT /api/collecte/referentiel/{table}` `{"application": "validation" | "auto"}`.
-pub async fn regler_referentiel(State(etat): State<Arc<Etat>>, Path(table): Path<String>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
-    let mode = corps["application"].as_str().unwrap_or_default();
-    if !["validation", "auto"].contains(&mode) {
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct ReglageReferentiel {
+    /// `validation` ou `auto`.
+    application: String,
+}
+
+/// `PUT /api/collecte/referentiel/{table}` `{"application": "validation" | "auto"}` : nouvelles versions de ce référentiel
+/// à valider, ou appliquées d'office.
+#[utoipa::path(
+    put, path = "/api/collecte/referentiel/{table}", tag = "Mises à jour des référentiels", params(("table" = String, Path)),
+    request_body = ReglageReferentiel, responses((status = 200, body = formes::Fait)),
+)]
+pub async fn regler_referentiel(State(etat): State<Arc<Etat>>, Path(table): Path<String>, Saisie(ReglageReferentiel { application: mode }): Saisie<ReglageReferentiel>) -> Result<Response, Erreur> {
+    if !["validation", "auto"].contains(&mode.as_str()) {
         return Err(Erreur::invalide("Application : « validation » ou « auto »"));
     }
     let c = etat.pool.get().await?;
@@ -618,18 +668,33 @@ pub async fn regler_referentiel(State(etat): State<Arc<Etat>>, Path(table): Path
     if n == 0 { Err(Erreur::invalide("Référentiel inconnu")) } else { Ok(reponse::fait()) }
 }
 
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct Verification {
+    /// Absente : toutes les sources actives.
+    source: Option<String>,
+}
+
 /// `POST /api/collecte/verifier` `{"source"}` (sans source : toutes) : à vérifier au prochain passage du collecteur.
-pub async fn verifier(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
+#[utoipa::path(
+    post, path = "/api/collecte/verifier", tag = "Mises à jour des référentiels", request_body = Verification,
+    responses((status = 200, body = formes::Fait)),
+)]
+pub async fn verifier(State(etat): State<Arc<Etat>>, Saisie(Verification { source }): Saisie<Verification>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     c.execute(
         "update collecte_source set demandee_le = now() where source = $1 or ($1 is null and actif and rythme_jours is not null)",
-        &[&corps["source"].as_str()],
+        &[&source],
     )
     .await?;
     Ok(reponse::fait())
 }
 
 /// `POST /api/collecte/depot?nom=…` (le fichier en corps) : fichier déposé à la main, reconnu à son nom.
+#[utoipa::path(
+    post, path = "/api/collecte/depot", tag = "Mises à jour des référentiels", params(("nom" = String, Query)),
+    request_body(content = Vec<u8>, content_type = "application/octet-stream"), responses((status = 200, body = formes::Fait)),
+)]
 pub async fn deposer(State(etat): State<Arc<Etat>>, p: Params, contenu: Bytes) -> Result<Response, Erreur> {
     let nom = p.brut("nom").map(str::trim).unwrap_or_default();
     if contenu.is_empty() {
@@ -655,13 +720,21 @@ pub async fn deposer(State(etat): State<Arc<Etat>>, p: Params, contenu: Bytes) -
 
 // ------------------------------------------------------------------ Côté collecteur
 
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct Presence {
+    /// Rien en cours chez le collecteur.
+    libre: bool,
+}
+
 /// `POST /api/collecte/travail` : le collecteur signale sa présence, et reçoit les fichiers déposés et les sources à
 /// vérifier, avec les fichiers dont vient chaque version en place. `{"libre": true}` : il n'a rien en cours ; une
 /// vérification encore notée en cours a été interrompue (collecteur ou serveur relancé), elle est à refaire.
-pub async fn travail(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
+#[utoipa::path(post, path = "/api/collecte/travail", tag = "Collecteur", request_body = Presence, responses((status = 200, body = Value)))]
+pub async fn travail(State(etat): State<Arc<Etat>>, Saisie(Presence { libre }): Saisie<Presence>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     c.execute("update collecte_etat set vu_le = now()", &[]).await?;
-    if corps["libre"] == true {
+    if libre {
         c.execute(
             "update collecte_source set en_cours_depuis = null, etape = null, demandee_le = coalesce(demandee_le, now())
               where en_cours_depuis is not null",
@@ -686,6 +759,10 @@ pub async fn travail(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) ->
 }
 
 /// `GET /api/collecte/depot/{id}` : le fichier déposé ; `DELETE` : le collecteur l'a rangé.
+#[utoipa::path(
+    get, path = "/api/collecte/depot/{id}", tag = "Collecteur", params(("id" = i64, Path)),
+    responses((status = 200, body = Vec<u8>, content_type = "application/octet-stream")),
+)]
 pub async fn depot(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let l = c
@@ -695,22 +772,41 @@ pub async fn depot(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result
     Ok(([(header::CONTENT_TYPE, "application/octet-stream")], l.get::<_, Vec<u8>>(0)).into_response())
 }
 
+/// `DELETE /api/collecte/depot/{id}` : fichier déposé traité, à oublier.
+#[utoipa::path(
+    delete, path = "/api/collecte/depot/{id}", tag = "Collecteur", params(("id" = i64, Path)),
+    responses((status = 200, body = formes::Fait)),
+)]
 pub async fn depot_range(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
     etat.pool.get().await?.execute("delete from collecte_depot where id = $1", &[&id]).await?;
     Ok(reponse::fait())
 }
 
-/// `POST /api/collecte/source/{source}/etat` `{"etape": "debut" | "fin", "erreur", "bilan"}`.
-pub async fn suivre(State(etat): State<Arc<Etat>>, Path(source): Path<String>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct EtatVerification {
+    /// `debut` ou `fin`.
+    etape: String,
+    erreur: Option<String>,
+    bilan: Option<String>,
+}
+
+/// `POST /api/collecte/source/{source}/etat` `{"etape": "debut" | "fin", "erreur", "bilan"}` : début ou fin de la vérification
+/// d'une source.
+#[utoipa::path(
+    post, path = "/api/collecte/source/{source}/etat", tag = "Collecteur", params(("source" = String, Path)),
+    request_body = EtatVerification, responses((status = 200, body = formes::Fait)),
+)]
+pub async fn suivre(State(etat): State<Arc<Etat>>, Path(source): Path<String>, Saisie(corps): Saisie<EtatVerification>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
-    match corps["etape"].as_str() {
-        Some("debut") => {
+    match corps.etape.as_str() {
+        "debut" => {
             c.execute("update collecte_source set en_cours_depuis = now(), demandee_le = null, etape = null where source = $1", &[&source]).await?
         }
-        Some("fin") => {
+        "fin" => {
             c.execute(
                 "update collecte_source set en_cours_depuis = null, etape = null, verifiee_le = now(), erreur = $2, bilan = $3 where source = $1",
-                &[&source, &corps["erreur"].as_str(), &corps["bilan"].as_str()],
+                &[&source, &corps.erreur, &corps.bilan],
             )
             .await?
         }
@@ -727,10 +823,28 @@ const AVANCER: &str = "update collecte_source s
         etape = $2, etape_detail = $3, fait = $4, total = $5, lignes_envoyees = $6
   where s.source = $1 and s.en_cours_depuis is not null";
 
-/// `POST /api/collecte/source/{source}/avancement` `{"etape", "detail", "fait", "total", "lignes"}`.
-pub async fn avancer(State(etat): State<Arc<Etat>>, Path(source): Path<String>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
-    let etape = corps["etape"].as_str().unwrap_or_default();
-    if !["telechargement", "lecture", "envoi", "comparaison", "mise_en_place"].contains(&etape) {
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct Avancement {
+    /// `telechargement`, `lecture`, `envoi`, `comparaison` ou `mise_en_place`.
+    etape: String,
+    detail: Option<String>,
+    #[serde(deserialize_with = "entier")]
+    fait: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    total: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    lignes: Option<i64>,
+}
+
+/// `POST /api/collecte/source/{source}/avancement` `{"etape", "detail", "fait", "total", "lignes"}` : où en est la vérification
+/// d'une source.
+#[utoipa::path(
+    post, path = "/api/collecte/source/{source}/avancement", tag = "Collecteur", params(("source" = String, Path)),
+    request_body = Avancement, responses((status = 200, body = formes::Fait)),
+)]
+pub async fn avancer(State(etat): State<Arc<Etat>>, Path(source): Path<String>, Saisie(corps): Saisie<Avancement>) -> Result<Response, Erreur> {
+    if !["telechargement", "lecture", "envoi", "comparaison", "mise_en_place"].contains(&corps.etape.as_str()) {
         return Err(Erreur::invalide("Étape : « telechargement », « lecture », « envoi », « comparaison » ou « mise_en_place »"));
     }
     etat.pool
@@ -738,7 +852,7 @@ pub async fn avancer(State(etat): State<Arc<Etat>>, Path(source): Path<String>, 
         .await?
         .execute(
             AVANCER,
-            &[&source, &etape, &corps["detail"].as_str(), &corps["fait"].as_i64(), &corps["total"].as_i64(), &corps["lignes"].as_i64()],
+            &[&source, &corps.etape, &corps.detail, &corps.fait, &corps.total, &corps.lignes],
         )
         .await?;
     Ok(reponse::fait())
@@ -754,6 +868,10 @@ pub async fn noter_travail(c: &impl GenericClient, table: &str, travail: &str) -
 
 /// `GET /api/collecte/connue?referentiel=…&empreinte=…` : ce contenu est-il celui de la dernière version reçue (en
 /// attente, appliquée ou écartée) ? Il n'est alors pas renvoyé.
+#[utoipa::path(
+    get, path = "/api/collecte/connue", tag = "Collecteur", params(("referentiel" = String, Query), ("empreinte" = String, Query)),
+    responses((status = 200, body = formes::Connue)),
+)]
 pub async fn connue(State(etat): State<Arc<Etat>>, p: Params) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let oui: bool = c

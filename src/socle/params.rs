@@ -8,6 +8,14 @@ use axum::http::request::Parts;
 
 pub struct Params(HashMap<String, String>);
 
+/// Case cochée dans une adresse (`cle=oui`), pour la décrire dans la documentation de l'API.
+#[allow(dead_code)]
+#[derive(utoipa::ToSchema)]
+pub enum Oui {
+    #[schema(rename = "oui")]
+    Oui,
+}
+
 impl Params {
     /// Tel qu'il a été envoyé, même vide.
     pub fn brut(&self, cle: &str) -> Option<&str> {

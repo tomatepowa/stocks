@@ -19,7 +19,7 @@ Une règle vit à un seul endroit. L'écran peut l'anticiper (griser un bouton, 
 | Étape | Contenu | État |
 |---|---|---|
 | 0. Outils | Node, Vite, Vue, TypeScript, tests de navigateur, intégration à Docker et à GitHub | **fait** |
-| 1. Socle Rust | Erreurs, réponses et lecture des paramètres hors de `crud.rs` ; structures serde ; **OpenAPI** (utoipa à essayer) pour en tirer les types TypeScript et la documentation de l'API ; **contexte de requête** (qui agit, quels droits, quel périmètre) à la place du « poste local » | **en cours** : erreurs, réponses, paramètres et contexte faits (`src/socle/`) ; restent les structures serde et OpenAPI |
+| 1. Socle Rust | Erreurs, réponses et lecture des paramètres hors de `crud.rs` ; structures serde ; **OpenAPI** (utoipa à essayer) pour en tirer les types TypeScript et la documentation de l'API ; **contexte de requête** (qui agit, quels droits, quel périmètre) à la place du « poste local » | **fait** (`src/socle/`, `src/api.rs`, `src/formes.rs`) |
 | 2. Opérations | Routes et opérations séparées, un droit déclaré sur chacune ; `crud::lister` découpé ; `appliquer_mouvement` découpé en étapes | à faire |
 | 3. Connexion et profils | Comptes, sessions, profils paramétrables ; connexion par **OIDC** (Keycloak ou annuaire du client, Pro Santé Connect possible) et LDAP, compte de secours local | à faire |
 | 4. Essai Vue | Un seul écran, la préparation d'un bon (`web/preparer.js`) ; on compare taille, confort et anomalies, puis on confirme ou on arrête | à faire |
@@ -38,10 +38,28 @@ Nettoyage et nouvelle fonction ne vont pas dans le même envoi.
   code HTTP n'est choisi qu'à la réponse. Une erreur SQL devient une `Erreur` par `?`.
 - **`reponse`** : `json` (200), `cree` (201), `fait` (`{"ok": true}`).
 - **`Params`** : paramètres d'une adresse, lus partout de la même façon ; vide ou illisible compte pour absent.
+- **`Saisie<T>`** et **`Corps<T>`** : corps d'une demande, lu dans une structure serde. `Saisie` pour ce qui vient d'un écran (textes rognés,
+  champ vide compté pour absent, « 12 » et « 2,5 » compris par `entier` et `Nombre`), `Corps` pour un import, tel quel. Un corps illisible est refusé en
+  français, en nommant le champ (cas API02).
 - **`Contexte`** : qui agit. Une route qui écrit au nom de quelqu'un le demande et ouvre sa transaction par `ctx.transaction(&mut c)`. L'auteur
   est encore toujours le « poste local » ; les droits et leur périmètre s'y ajouteront à l'étape 2, la session à l'étape 3.
 - **Une seule connexion à la base par demande** : en demander une deuxième en gardant la première bloque tout le serveur dès que les
   16 connexions sont prises en même temps (cas REC11, PAR04 et DPI06) ; la rendre (`drop(c)`) avant d'appeler une fonction qui en prend une.
+
+## La description de l'API (OpenAPI)
+
+utoipa convient : une route ne s'ajoute que par `routes!` (`src/api.rs`), qui exige sa description (`#[utoipa::path]`). Aucune ne peut donc être
+oubliée. La description est servie par `/api/openapi.json`, et se lit et s'essaie sur `/documentation`.
+
+- **L'API générique** n'a que cinq chemins, que utoipa décrit comme les autres. La forme de chaque fichier (`FicheArticle`, `SaisieArticle`…) est tirée
+  de `schema.rs`, à la volée : un champ ajouté là est décrit sans rien écrire de plus. `Fichiers` et `Saisies` les rassemblent par nom de fichier.
+- **Les corps** viennent des structures que le serveur lit vraiment : ils ne peuvent pas mentir.
+- **Les réponses** sont écrites en JSON par PostgreSQL : leur forme est décrite à part (`src/formes.rs`). Pour qu'elle ne mente pas, `tests/contrat.py`
+  compare chaque réponse reçue par les tests à sa forme, et refuse un paramètre ou un champ envoyé que la route ne lit pas.
+- **Une réponse reçoit sa forme quand un écran Vue s'en sert.** C'est fait pour la préparation d'un bon (étape 4) ; les autres annoncent `Value`,
+  « unknown » en TypeScript : l'écran ne peut pas s'en servir sans la décrire d'abord.
+- **Types des écrans** : `front/openapi.json` est la copie de la description, suivie par git (`npm run openapi` la refait, un test Rust échoue si elle
+  a vieilli) ; les types TypeScript en sont tirés à chaque vérification.
 
 ## Préparer les droits
 
@@ -84,4 +102,3 @@ Nettoyage et nouvelle fonction ne vont pas dans le même envoi.
 
 - **Cohabitation** pendant la conversion : comment une page de `web/` laisse sa place à un écran Vue (menu, adresses, tunnels, saisie en
   cours). À régler pendant l'essai de l'étape 4 ; rien n'est encore écrit.
-- **OpenAPI** : utoipa convient-il à l'API générique `/api/e/…`, dont les champs viennent de `schema.rs` ? À voir à l'étape 1.

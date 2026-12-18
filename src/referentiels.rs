@@ -6,11 +6,13 @@ use std::sync::Arc;
 
 use axum::extract::{Path, State};
 use axum::response::Response;
-use axum::Json;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
+use utoipa::ToSchema;
 
 use crate::schema;
-use crate::socle::{reponse, Contexte, Erreur, Params};
+use crate::formes;
+use crate::socle::{entier, reponse, Contexte, Corps, Erreur, Params, Saisie};
 use crate::Etat;
 
 fn champs_externes() -> Vec<&'static str> {
@@ -19,6 +21,7 @@ fn champs_externes() -> Vec<&'static str> {
 
 /// `GET /api/article/{id}/sources` : pour chaque source active, le code de l'article chez elle et
 /// sa fiche du catalogue ; la provenance des champs déjà repris.
+#[utoipa::path(get, path = "/api/article/{id}/sources", tag = "Centrales", params(("id" = i64, Path)), responses((status = 200, body = Value)))]
 pub async fn sources(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let texte: String = c
@@ -45,16 +48,26 @@ pub async fn sources(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Resu
     Ok(reponse::json(texte))
 }
 
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct Reprise {
+    /// Champ de l'article → source où le prendre.
+    choix: BTreeMap<String, i64>,
+}
+
 /// `POST /api/article/{id}/reprendre` `{"choix": {"champ": source_id, …}}` : copie dans l'article
 /// la valeur de chaque champ chez la source choisie, et note la provenance.
+#[utoipa::path(
+    post, path = "/api/article/{id}/reprendre", tag = "Centrales", params(("id" = i64, Path)), request_body = Reprise,
+    responses((status = 200, body = formes::Fiche)),
+)]
 pub async fn reprendre(
     State(etat): State<Arc<Etat>>,
     ctx: Contexte,
     Path(id): Path<i64>,
-    Json(corps): Json<Value>,
+    Saisie(Reprise { choix }): Saisie<Reprise>,
 ) -> Result<Response, Erreur> {
     let externes = champs_externes();
-    let choix = corps.get("choix").and_then(Value::as_object).ok_or_else(|| Erreur::invalide("« choix » attendu"))?;
     if choix.is_empty() {
         return Err(Erreur::invalide("Aucun champ choisi"));
     }
@@ -63,8 +76,7 @@ pub async fn reprendre(
         if !externes.contains(&champ.as_str()) {
             return Err(Erreur::invalide(format!("Le champ « {champ} » ne se reprend pas d'une source")));
         }
-        let source = source.as_i64().ok_or_else(|| Erreur::invalide("Source invalide"))?;
-        par_source.entry(source).or_default().push(champ.clone());
+        par_source.entry(source).or_default().push(champ);
     }
 
     let mut c = etat.pool.get().await?;
@@ -123,6 +135,10 @@ pub async fn reprendre(
 
 /// `GET /api/catalogue?source_id=…&q=…` : 20 fiches du catalogue d'une source dont le code, la
 /// désignation ou un code produit (UCD, CIP, GTIN, LPP) correspond.
+#[utoipa::path(
+    get, path = "/api/catalogue", tag = "Centrales", params(("source_id" = i64, Query), ("q" = Option<String>, Query)),
+    responses((status = 200, body = Vec<Value>)),
+)]
 pub async fn rechercher(
     State(etat): State<Arc<Etat>>,
     params: Params,
@@ -150,44 +166,57 @@ pub async fn rechercher(
     Ok(reponse::json(texte))
 }
 
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct Catalogue {
+    #[serde(deserialize_with = "entier")]
+    source_id: Option<i64>,
+    fichier: String,
+    lignes: Vec<ProduitCatalogue>,
+}
+
+/// Fiche du catalogue d'une source.
+#[derive(Default, Deserialize, Serialize, ToSchema)]
+#[serde(default)]
+pub struct ProduitCatalogue {
+    code_externe: String,
+    designation: Option<String>,
+    /// Champs d'article et codes produit (CIP, UCD, LPP, GTIN) ; les autres clés sont ignorées.
+    donnees: Map<String, Value>,
+    /// Ligne du fichier, gardée telle quelle.
+    brut: Value,
+}
+
 /// `POST /api/catalogue/import` `{"source_id", "fichier", "lignes": [{code_externe, designation, donnees, brut}]}` :
 /// ajoute ou remplace les fiches du catalogue de la source (par code article de la source).
-pub async fn importer(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps): Json<Value>) -> Result<Response, Erreur> {
-    let source = corps.get("source_id").and_then(Value::as_i64).ok_or_else(|| Erreur::invalide("source_id attendu"))?;
-    let fichier = corps.get("fichier").and_then(Value::as_str).unwrap_or("").to_string();
-    let lignes = corps.get("lignes").and_then(Value::as_array).ok_or_else(|| Erreur::invalide("« lignes » attendu"))?;
+#[utoipa::path(
+    post, path = "/api/catalogue/import", tag = "Centrales", request_body = Catalogue,
+    responses((status = 200, body = formes::Lignes)),
+)]
+pub async fn importer(State(etat): State<Arc<Etat>>, ctx: Contexte, Corps(Catalogue { source_id, fichier, lignes }): Corps<Catalogue>) -> Result<Response, Erreur> {
+    let source = source_id.ok_or_else(|| Erreur::invalide("source_id attendu"))?;
     let externes = champs_externes();
     // Seuls les champs d'article reprenables sont gardés dans `donnees`.
     let mut propres = Vec::with_capacity(lignes.len());
-    for l in lignes {
-        let code = l.get("code_externe").and_then(Value::as_str).map(str::trim).unwrap_or("");
-        if code.is_empty() {
+    for mut l in lignes {
+        l.code_externe = l.code_externe.trim().to_string();
+        if l.code_externe.is_empty() {
             continue;
         }
-        let mut donnees = Map::new();
-        if let Some(d) = l.get("donnees").and_then(Value::as_object) {
-            for (k, v) in d {
-                let vide = v.is_null() || v.as_str().is_some_and(|s| s.trim().is_empty());
-                // Les codes produits restent pour retrouver la fiche (ils se reprennent sur une référence, pas sur l'article).
-                let code = matches!(k.as_str(), "cip13" | "cip7" | "ucd13" | "ucd7" | "lpp" | "gtin");
-                if (externes.contains(&k.as_str()) || code) && !vide {
-                    donnees.insert(k.clone(), v.clone());
-                }
-            }
-        }
-        propres.push(json!({
-            "code_externe": code,
-            "designation": l.get("designation").cloned().unwrap_or(Value::Null),
-            "donnees": donnees,
-            "brut": l.get("brut").cloned().unwrap_or(Value::Null),
-        }));
+        l.donnees.retain(|k, v| {
+            let vide = v.is_null() || v.as_str().is_some_and(|s| s.trim().is_empty());
+            // Les codes produits restent pour retrouver la fiche (ils se reprennent sur une référence, pas sur l'article).
+            let code = matches!(k.as_str(), "cip13" | "cip7" | "ucd13" | "ucd7" | "lpp" | "gtin");
+            (externes.contains(&k.as_str()) || code) && !vide
+        });
+        propres.push(l);
     }
     if propres.is_empty() {
         return Err(Erreur::invalide("Aucune ligne avec un code article de la source"));
     }
     let mut c = etat.pool.get().await?;
     let tx = ctx.transaction(&mut c).await?;
-    let lot = Value::Array(propres).to_string();
+    let lot = serde_json::to_string(&propres).unwrap_or_default();
     let n = tx
         .execute(
             "insert into catalogue_produit (source_id, code_externe, designation, donnees, brut)
@@ -208,6 +237,7 @@ pub async fn importer(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps):
 }
 
 /// `GET /api/catalogue/imports` : derniers imports, avec la taille de chaque catalogue.
+#[utoipa::path(get, path = "/api/catalogue/imports", tag = "Centrales", responses((status = 200, body = Vec<Value>)))]
 pub async fn imports(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let texte: String = c

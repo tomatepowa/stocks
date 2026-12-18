@@ -5,14 +5,21 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use axum::response::Response;
-use axum::Json;
-use serde_json::{json, Value};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use utoipa::ToSchema;
 
-use crate::socle::{reponse, Contexte, Erreur, Params};
+use crate::formes;
+use crate::socle::{entier, reponse, Contexte, Erreur, Nombre, Oui, Params, Saisie};
 use crate::Etat;
 
-/// `GET /api/tarifs?fournisseur_id=…` : ses tarifs actifs. `ecarts=oui[&magasin_id=…]` : seulement ceux dont le dernier
+/// `GET /api/tarifs?fournisseur_id=…` : tarifs actifs d'un fournisseur. `ecarts=oui[&magasin_id=…]` : seulement ceux dont le dernier
 /// prix payé (dans ce lieu) diffère, tous fournisseurs confondus si aucun n'est donné. `compte=oui` : leur nombre.
+#[utoipa::path(
+    get, path = "/api/tarifs", tag = "Achats",
+    params(("fournisseur_id" = Option<i64>, Query), ("magasin_id" = Option<i64>, Query), ("ecarts" = Option<Oui>, Query), ("compte" = Option<Oui>, Query)),
+    responses((status = 200, body = Value)),
+)]
 pub async fn lister(
     State(etat): State<Arc<Etat>>,
     params: Params,
@@ -63,26 +70,52 @@ pub async fn lister(
     Ok(reponse::json(t))
 }
 
-/// `POST /api/tarifs` `{ lignes: […] }`, tout ou rien. Une ligne : `{ id, avant, prix, confirme }` change un tarif (`avant` :
+/// Tarifs à changer, à garder ou à ajouter.
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct Tarifs {
+    lignes: Vec<LigneTarif>,
+}
+
+#[derive(Default, Deserialize, Serialize, ToSchema)]
+#[serde(default)]
+pub struct LigneTarif {
+    /// Tarif à changer ou à garder ; absent : article ajouté au fournisseur.
+    #[serde(deserialize_with = "entier")]
+    id: Option<i64>,
+    /// Prix affiché : le changement est refusé si le tarif n'est plus celui-là.
+    avant: Option<Nombre>,
+    /// Par unité de stock.
+    prix: Option<Nombre>,
+    /// Écart inhabituel vérifié.
+    confirme: bool,
+    /// Garde le tarif malgré le prix payé.
+    garder: bool,
+    #[serde(deserialize_with = "entier")]
+    article_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    fournisseur_id: Option<i64>,
+    #[serde(deserialize_with = "entier")]
+    conditionnement_id: Option<i64>,
+}
+
+/// `POST /api/tarifs` `{ lignes: […] }` : applique des tarifs, tout ou rien. Une ligne : `{ id, avant, prix, confirme }` change un tarif (`avant` :
 /// prix affiché, refusé s'il a changé entre-temps) ; `{ id, garder: true }` garde le tarif malgré le prix payé ;
 /// `{ article_id, fournisseur_id, conditionnement_id, prix }` ajoute un article au fournisseur. Prix par unité de stock.
-pub async fn appliquer(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps): Json<Value>) -> Result<Response, Erreur> {
-    let lignes = corps.get("lignes").and_then(Value::as_array).cloned().unwrap_or_default();
+#[utoipa::path(post, path = "/api/tarifs", tag = "Achats", request_body = Tarifs, responses((status = 200, body = formes::Lignes)))]
+pub async fn appliquer(State(etat): State<Arc<Etat>>, ctx: Contexte, Saisie(Tarifs { lignes }): Saisie<Tarifs>) -> Result<Response, Erreur> {
     if lignes.is_empty() {
         return Err(Erreur::invalide("Aucun tarif à changer"));
     }
     let mut c = etat.pool.get().await?;
     let tx = ctx.transaction(&mut c).await?;
     for l in &lignes {
-        let id = |k: &str| l.get(k).and_then(Value::as_i64);
-        let vrai = |k: &str| l.get(k).and_then(Value::as_bool).unwrap_or(false);
-        let prix = |k: &str| l.get(k).and_then(Value::as_f64).map(|n| format!("{n:.4}"));
+        let prix = |n: &Option<Nombre>| n.as_ref().map(|n| format!("{:.4}", n.valeur()));
         let refus = |nom: Option<String>, msg: String| {
             Erreur::invalide(format!("{}{msg}. Rien n'a été enregistré.", nom.map(|n| format!("{n} : ")).unwrap_or_default()))
         };
-        let Some(tarif) = id("id") else {
-            let prix = prix("prix").ok_or_else(|| refus(None, "Prix manquant".into()))?;
-            let (article, fournisseur) = (id("article_id"), id("fournisseur_id"));
+        let Some(tarif) = l.id else {
+            let prix = prix(&l.prix).ok_or_else(|| refus(None, "Prix manquant".into()))?;
             let n = tx
                 .execute(
                     "insert into article_fournisseur (article_id, fournisseur_id, conditionnement_id, prix_unitaire_ht, rang)
@@ -90,7 +123,7 @@ pub async fn appliquer(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps)
                              where article_id = $1 and etablissement_id is null and rang = 1 and actif) then 2 else 1 end
                       where not exists (select 1 from article_fournisseur
                              where article_id = $1 and fournisseur_id = $2 and etablissement_id is null and actif)",
-                    &[&article, &fournisseur, &id("conditionnement_id"), &prix],
+                    &[&l.article_id, &l.fournisseur_id, &l.conditionnement_id, &prix],
                 )
                 .await?;
             if n == 0 {
@@ -98,7 +131,7 @@ pub async fn appliquer(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps)
             }
             continue;
         };
-        if vrai("garder") {
+        if l.garder {
             tx.execute("update article_fournisseur set verifie_le = now() where id = $1", &[&tarif]).await?;
             continue;
         }
@@ -106,13 +139,13 @@ pub async fn appliquer(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps)
             .query_opt("select a.code || ' ' || a.designation from article_fournisseur f join article a on a.id = f.article_id where f.id = $1", &[&tarif])
             .await?
             .map(|r| r.get(0));
-        let nouveau = prix("prix").ok_or_else(|| refus(nom.clone(), "prix manquant".into()))?;
-        tx.execute("select set_config('stocks.prix_confirme', $1, true)", &[&if vrai("confirme") { "oui" } else { "" }]).await?;
+        let nouveau = prix(&l.prix).ok_or_else(|| refus(nom.clone(), "prix manquant".into()))?;
+        tx.execute("select set_config('stocks.prix_confirme', $1, true)", &[&if l.confirme { "oui" } else { "" }]).await?;
         match tx
             .execute(
                 "update article_fournisseur set prix_unitaire_ht = $2::text::numeric
                   where id = $1 and prix_unitaire_ht is not distinct from $3::text::numeric",
-                &[&tarif, &nouveau, &prix("avant")],
+                &[&tarif, &nouveau, &prix(&l.avant)],
             )
             .await
         {

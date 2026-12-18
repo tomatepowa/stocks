@@ -13,6 +13,7 @@ use axum::Json;
 use serde_json::{json, Value};
 use tokio_postgres::types::ToSql;
 
+use crate::formes;
 use crate::socle::{reponse, Erreur};
 use crate::Etat;
 
@@ -391,6 +392,10 @@ pub async fn servir(State(etat): State<Arc<Etat>>, methode: Method, uri: Uri, Ra
 }
 
 /// `POST /api/connexion/{id}/jeton` : nouveau jeton de la connexion, rendu cette seule fois ; l'ancien ne vaut plus rien.
+#[utoipa::path(
+    post, path = "/api/connexion/{id}/jeton", tag = "Dossier patient", params(("id" = i64, Path)),
+    responses((status = 201, body = formes::Jeton)),
+)]
 pub async fn creer_jeton(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     // Deux tirages du générateur cryptographique de la base : 244 bits.
@@ -405,6 +410,10 @@ pub async fn creer_jeton(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> 
 }
 
 /// `DELETE /api/connexion/{id}/jeton` : l'API FHIR ne répond plus à cette connexion.
+#[utoipa::path(
+    delete, path = "/api/connexion/{id}/jeton", tag = "Dossier patient", params(("id" = i64, Path)),
+    responses((status = 200, body = formes::Retires)),
+)]
 pub async fn retirer_jeton(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Json<Value>, Erreur> {
     let n = etat.pool.get().await?.execute("delete from connexion_jeton where connexion_id = $1", &[&id]).await?;
     Ok(Json(json!({ "retires": n })))

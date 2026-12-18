@@ -3,15 +3,15 @@
 // disparaîtra quand un premier vrai écran la remplacera.
 import { computed, onMounted, ref } from "vue";
 import { appeler } from "./api/client";
-import type { Schema } from "./api/schema";
+import type { Reponse } from "./api/types";
 
-const schema = ref<Schema | null>(null);
+const schema = ref<Reponse<"/api/schema"> | null>(null);
 const erreur = ref("");
 const installation = computed(() => schema.value?.parametres.nom_installation ?? "");
 
 onMounted(async () => {
   try {
-    schema.value = await appeler<Schema>("/api/schema");
+    schema.value = await appeler<Reponse<"/api/schema">>("/api/schema");
   } catch (e) {
     erreur.value = e instanceof Error ? e.message : String(e);
   }

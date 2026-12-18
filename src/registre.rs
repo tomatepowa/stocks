@@ -15,7 +15,12 @@ use crate::socle::{reponse, Erreur, Params};
 use crate::Etat;
 
 /// `GET /api/registre?pui_id=…|magasin_id=…|etablissement_id=…&du=AAAA-MM-JJ&au=AAAA-MM-JJ[&article_id=…]` :
-/// en-tête du périmètre, balance par article, lignes de la période avec le solde après chaque mouvement.
+/// registre des stupéfiants : en-tête du périmètre, balance par article, lignes de la période avec le solde après chaque mouvement.
+#[utoipa::path(
+    get, path = "/api/registre", tag = "Rapports",
+    params(("pui_id" = Option<i64>, Query), ("magasin_id" = Option<i64>, Query), ("etablissement_id" = Option<i64>, Query), ("du" = String, Query), ("au" = String, Query), ("article_id" = Option<i64>, Query)),
+    responses((status = 200, body = Value)),
+)]
 pub async fn registre(
     State(etat): State<Arc<Etat>>,
     params: Params,

@@ -3,6 +3,7 @@
 //! Au démarrage, applique les migrations de `migrations/` qui manquent, puis sert l'API
 //! (`/api/…`) et les pages de `web/`.
 
+mod api;
 mod assistant;
 mod collecte;
 mod commandes;
@@ -12,6 +13,7 @@ mod evolution;
 mod facturation;
 mod fhir;
 mod fichcomp;
+mod formes;
 mod gs1;
 mod hl7;
 mod indications;
@@ -29,9 +31,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use axum::extract::DefaultBodyLimit;
-use axum::routing::{any, get, post, put};
-use axum::Router;
+use axum::routing::any;
 use clap::Parser;
 use deadpool_postgres::{Manager, Pool};
 use tokio_postgres::NoTls;
@@ -69,6 +69,10 @@ struct Cli {
     /// Dossier des écrans Vue construits (`npm run construire` dans `front/`), servis sous `/ecrans` ; absent : 404.
     #[arg(long, default_value = concat!(env!("CARGO_MANIFEST_DIR"), "/front/dist"))]
     ecrans: PathBuf,
+
+    /// Écrit la description OpenAPI de l'API et s'arrête, sans base (copie des écrans : `front/openapi.json`).
+    #[arg(long)]
+    openapi: bool,
 }
 
 pub struct Etat {
@@ -146,6 +150,10 @@ fn sans_cache<S>(service: S) -> SetResponseHeader<S, HeaderValue> {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
+    if cli.openapi {
+        println!("{}", serde_json::to_string_pretty(&api::description())?);
+        return Ok(());
+    }
     let mut config: tokio_postgres::Config = cli.db.parse().context("chaîne de connexion")?;
     // Journées du registre et des exports : celles de Paris, quel que soit le fuseau du serveur.
     // Sans compilation JIT : sur les listes (beaucoup de sous-requêtes, peu de lignes), elle coûtait
@@ -162,91 +170,7 @@ async fn main() -> Result<()> {
         tokio::spawn(hl7::ecouter(etat.clone(), ecoute));
     }
     tokio::spawn(hl7::entretenir(etat.clone()));
-    let app = Router::new()
-        .route("/api/schema", get(crud::schema_json))
-        .route("/api/parametres", get(crud::parametres).put(crud::modifier_parametres))
-        .route("/api/e/{entite}", get(crud::lister).post(crud::creer))
-        .route("/api/e/{entite}/{id}", get(crud::lire).put(crud::modifier).delete(crud::supprimer))
-        .route("/api/e/{entite}/valeurs/{col}", get(crud::valeurs))
-        .route("/api/journal/{entite}/{id}", get(crud::journal))
-        .route("/api/conditionnement", post(crud::conditionnement_texte))
-        .route("/api/etablissement/{id}/referencer", post(crud::referencer))
-        .route("/api/article/{id}/sources", get(referentiels::sources))
-        .route("/api/article/{id}/reprendre", post(referentiels::reprendre))
-        .route("/api/reception", post(reception::recevoir))
-        .route("/api/reception/lots", get(reception::lots_connus))
-        .route("/api/conventions", get(reception::conventions))
-        .route("/api/bon", post(reception::preparer))
-        .route("/api/pose_pret", post(reception::poser_pret))
-        .route("/api/indications", get(indications::possibles))
-        .route("/api/mouvement/{id}/indication", put(indications::noter))
-        .route("/api/en_sus", get(indications::delivres))
-        .route("/api/fichcomp", get(fichcomp::produire))
-        .route("/api/fichcomp/facture", put(fichcomp::noter_facture))
-        .route("/api/facturation/envoyer", post(facturation::envoyer))
-        .route("/api/hl7", post(hl7::poster))
-        .route("/api/sejours", get(hl7::sejours))
-        .route("/api/echanges", get(hl7::etat_des_echanges))
-        .route("/api/echanges/messages", get(hl7::messages))
-        .route("/api/echanges/message/{id}", get(hl7::message))
-        .route("/api/echanges/rejouer", post(hl7::rejouer))
-        .route("/api/tarifs", get(tarifs::lister).post(tarifs::appliquer))
-        .route("/api/achats", get(commandes::a_commander))
-        .route("/api/commandes", post(commandes::creer))
-        .route("/api/commandes/attendues", get(commandes::attendues))
-        .route("/api/commandes/{id}", get(commandes::detail))
-        .route("/api/commandes/{id}/{action}", post(commandes::agir))
-        .route("/api/ruptures", get(commandes::ruptures))
-        .route("/api/chaine/{document}/{id}", get(commandes::chaine))
-        .route("/api/registre", get(registre::registre))
-        .route("/api/rappel", get(rapports::rappel))
-        .route("/api/cessions", get(rapports::cessions))
-        .route("/api/vue_stock", get(rapports::vue_stock))
-        .route("/api/magasin/{id}/synthese", get(rapports::synthese_magasin))
-        .route("/api/evolution", post(evolution::quantites))
-        .route("/api/evolution/valeur", get(evolution::valeur))
-        .route("/api/evolution/pump", post(evolution::pump))
-        .route("/api/officiel", get(officiel::imports))
-        .route(
-            "/api/officiel/import",
-            // Le référentiel CIP complet pèse quelques dizaines de Mo en JSON ; EUDAMED arrive par paquets.
-            post(officiel::importer).layer(DefaultBodyLimit::max(200 * 1024 * 1024)),
-        )
-        .route("/api/officiel/carte", get(officiel::carte))
-        .route("/api/officiel/article/{id}", get(officiel::article))
-        .route("/api/officiel/reference/{id}", get(officiel::reference))
-        .route("/api/officiel/equivalents", get(officiel::equivalents))
-        .route("/api/officiel/recherche", get(officiel::rechercher))
-        .route("/api/officiel/societes", get(officiel::societes))
-        .route("/api/collecte", get(collecte::lire))
-        .route("/api/collecte/verifier", post(collecte::verifier))
-        .route("/api/collecte/travail", post(collecte::travail))
-        .route("/api/collecte/connue", get(collecte::connue))
-        .route("/api/collecte/source/{source}", put(collecte::regler_source))
-        .route("/api/collecte/source/{source}/etat", post(collecte::suivre))
-        .route("/api/collecte/source/{source}/avancement", post(collecte::avancer))
-        .route("/api/collecte/referentiel/{table}", put(collecte::regler_referentiel))
-        .route("/api/collecte/version/{id}", get(collecte::version))
-        .route("/api/collecte/version/{id}/lignes", get(collecte::lignes))
-        .route("/api/collecte/version/{id}/{action}", post(collecte::decider))
-        .route("/api/collecte/depot", post(collecte::deposer).layer(DefaultBodyLimit::max(200 * 1024 * 1024)))
-        .route("/api/collecte/depot/{id}", get(collecte::depot).delete(collecte::depot_range))
-        .route("/api/codes/trouver", get(officiel::trouver))
-        .route("/api/identifier", get(en_ligne::identifier))
-        .route("/api/en_ligne/entreprises", get(en_ligne::entreprises))
-        .route("/api/codes_unifies", get(officiel::unifies))
-        .route("/api/assistant/medicaments", get(assistant::medicaments))
-        .route("/api/assistant/medicament", get(assistant::medicament))
-        .route("/api/assistant/dispositif", get(assistant::dispositif))
-        .route("/api/assistant/creer", post(assistant::creer))
-        .route("/api/catalogue", get(referentiels::rechercher))
-        .route("/api/catalogue/imports", get(referentiels::imports))
-        .route(
-            "/api/catalogue/import",
-            // Un catalogue complet peut peser plusieurs dizaines de Mo.
-            post(referentiels::importer).layer(DefaultBodyLimit::max(200 * 1024 * 1024)),
-        )
-        .route("/api/connexion/{id}/jeton", post(fhir::creer_jeton).delete(fhir::retirer_jeton))
+    let app = api::routes()
         .route("/fhir", any(fhir::servir))
         .route("/fhir/", any(fhir::servir))
         .route("/fhir/{*chemin}", any(fhir::servir))

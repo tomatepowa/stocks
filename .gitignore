@@ -5,3 +5,5 @@ __pycache__/
 # Base d'essai et état des tests, produits localement par tests/base.py
 /tests/.etat/
 /web/cas_essai.json
+# Types tirés de front/openapi.json (npm run generer)
+/front/src/api/genere.ts

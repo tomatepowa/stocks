@@ -221,6 +221,11 @@ Chaque cas porte son code dans tout ce qu'il crée.
   - rien sans jeton, avec un jeton retiré ou remplacé, une connexion inactive, ou celui d'un autre établissement ;
   - critère inconnu refusé, jamais ignoré ; aucune écriture possible.
 
+## API
+
+- ✅ API02 Demande illisible : refusée en français, en nommant le champ ; nombres et textes tels qu'un formulaire les envoie compris.
+- ✅ Chaque appel des tests suit la description de l'API (`contrat.py`, `test_contrat.py`).
+
 ## Dotations de service : DOT
 
 - ✅ DOT01 Dotation d'un service dont le stock n'est pas suivi :

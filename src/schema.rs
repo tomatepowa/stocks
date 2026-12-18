@@ -1,7 +1,11 @@
 //! Description des fichiers de base : sert à la fois à construire le SQL de l'API générique
 //! (seules les tables et colonnes décrites ici sont accessibles) et à dessiner les pages.
 
-use serde_json::{json, Value};
+use serde::Serialize;
+use serde_json::Value;
+use utoipa::openapi::schema::{AllOfBuilder, ArrayBuilder, ObjectBuilder, Type};
+use utoipa::openapi::Ref as UtoipaRef;
+use utoipa::ToSchema;
 
 pub enum Genre {
     Texte,
@@ -1190,13 +1194,22 @@ pub static ENTITES: &[Entite] = &[
     },
 ];
 
-/// Ce que les pages et l'API permettent : « normal », « lecture » (stock, valorisation : calculés
-/// par la base) ou « ajout » (mouvements : on en saisit, on ne les modifie ni ne les supprime).
-pub fn mode(nom: &str) -> &'static str {
+/// Ce que les pages et l'API permettent.
+#[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    Normal,
+    /// Calculé par la base (stock, valorisation).
+    Lecture,
+    /// On en saisit, on ne les modifie ni ne les supprime (mouvements).
+    Ajout,
+}
+
+pub fn mode(nom: &str) -> Mode {
     match nom {
-        "stock" | "suivi_depot" | "valorisation" | "lot" | "reception" | "bon" | "patient" | "sejour" | "sejour_mouvement" => "lecture",
-        "mouvement" => "ajout",
-        _ => "normal",
+        "stock" | "suivi_depot" | "valorisation" | "lot" | "reception" | "bon" | "patient" | "sejour" | "sejour_mouvement" => Mode::Lecture,
+        "mouvement" => Mode::Ajout,
+        _ => Mode::Normal,
     }
 }
 
@@ -1242,35 +1255,144 @@ impl Entite {
     }
 }
 
-/// Description envoyée à la page.
-pub fn description() -> Value {
-    let entites: Vec<Value> = ENTITES
+/// Ce que `GET /api/schema` dit aux pages : les fichiers et leurs champs, puis les réglages du moment.
+#[derive(Serialize, ToSchema)]
+pub struct Description {
+    pub entites: Vec<EntiteDecrite>,
+    /// Types de produits.
+    #[schema(schema_with = fiches::<Natures>)]
+    pub natures: Value,
+    #[schema(schema_with = fiches::<RolesMagasin>)]
+    pub roles_magasin: Value,
+    #[schema(schema_with = fiches::<TypesEmplacement>)]
+    pub types_emplacement: Value,
+    #[schema(schema_with = fiches::<StatutsArticle>)]
+    pub statuts_article: Value,
+    /// Métiers actifs, avec leurs types de produits (`natures`) et les rôles de leurs lieux de travail (`roles`).
+    #[schema(schema_with = metiers)]
+    pub metiers: Value,
+    /// Paramètres généraux : clé → valeur.
+    #[schema(value_type = BTreeMap<String, String>)]
+    pub parametres: Value,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct EntiteDecrite {
+    pub nom: &'static str,
+    pub libelle: &'static str,
+    pub pluriel: &'static str,
+    pub groupe: &'static str,
+    pub mode: Mode,
+    pub champs: Vec<ChampDecrit>,
+}
+
+/// Les propriétés d'un champ : voir `Champ`.
+#[derive(Serialize, ToSchema)]
+pub struct ChampDecrit {
+    pub col: &'static str,
+    pub libelle: &'static str,
+    pub genre: GenreDecrit,
+    #[schema(required = true)]
+    pub extra: Option<Extra>,
+    pub requis: bool,
+    pub liste: bool,
+    pub aide: &'static str,
+    pub section: &'static str,
+    #[schema(required = true)]
+    pub quand: Option<Quand>,
+    pub badge: &'static str,
+    pub parent: u8,
+    pub externe: bool,
+    pub calcule: bool,
+    pub derive: bool,
+    pub herite: bool,
+}
+
+#[derive(Serialize, ToSchema, Clone, Copy, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum GenreDecrit {
+    Texte,
+    TexteLong,
+    Entier,
+    Decimal,
+    Booleen,
+    Date,
+    Horodatage,
+    Choix,
+    Ref,
+}
+
+/// Ce que le genre ne dit pas.
+#[derive(Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum Extra {
+    /// Choix possibles : valeur et libellé.
+    Choix(Vec<(String, String)>),
+    /// Fichier que désigne un lien.
+    Fichier(&'static str),
+}
+
+/// Champ affiché seulement quand un autre prend l'une de ces valeurs.
+#[derive(Serialize, ToSchema)]
+pub struct Quand {
+    pub col: &'static str,
+    pub valeurs: &'static [&'static str],
+}
+
+/// Nom du composant qui décrit une fiche (`FicheArticle`) ou sa saisie (`SaisieArticle`).
+pub fn composant(prefixe: &str, nom: &str) -> String {
+    let mots = nom.split('_').map(|m| m[..1].to_uppercase() + &m[1..]);
+    std::iter::once(prefixe.to_string()).chain(mots).collect()
+}
+
+trait Fichier {
+    const NOM: &'static str;
+}
+macro_rules! fichiers {
+    ($($type:ident = $nom:literal),*) => { $(struct $type; impl Fichier for $type { const NOM: &'static str = $nom; })* };
+}
+fichiers!(Natures = "nature", RolesMagasin = "role_magasin", TypesEmplacement = "type_emplacement", StatutsArticle = "statut_article");
+
+/// Les fiches d'un fichier, décrites par `api.rs`.
+fn fiches<F: Fichier>() -> ArrayBuilder {
+    ArrayBuilder::new().items(UtoipaRef::from_schema_name(composant("Fiche", F::NOM)))
+}
+
+fn metiers() -> ArrayBuilder {
+    let textes = || ArrayBuilder::new().items(ObjectBuilder::new().schema_type(Type::String));
+    ArrayBuilder::new().items(
+        AllOfBuilder::new().item(UtoipaRef::from_schema_name(composant("Fiche", "metier"))).item(
+            ObjectBuilder::new().property("natures", textes()).required("natures").property("roles", textes()).required("roles"),
+        ),
+    )
+}
+
+/// Description des fichiers, telle que le code la donne ; `crud::schema_json` y met les choix réglés en base.
+pub fn description() -> Vec<EntiteDecrite> {
+    let champ = |c: &Champ| {
+        let (genre, extra) = match &c.genre {
+            Texte => (GenreDecrit::Texte, None),
+            TexteLong => (GenreDecrit::TexteLong, None),
+            Entier => (GenreDecrit::Entier, None),
+            Decimal => (GenreDecrit::Decimal, None),
+            Booleen => (GenreDecrit::Booleen, None),
+            Date => (GenreDecrit::Date, None),
+            Horodatage => (GenreDecrit::Horodatage, None),
+            Choix(v) => (GenreDecrit::Choix, Some(Extra::Choix(v.iter().map(|(k, l)| (k.to_string(), l.to_string())).collect()))),
+            Ref(cible) => (GenreDecrit::Ref, Some(Extra::Fichier(cible))),
+        };
+        ChampDecrit {
+            col: c.col, libelle: c.libelle, genre, extra, requis: c.requis, liste: c.liste, aide: c.aide,
+            section: if c.section.is_empty() { "Général" } else { c.section },
+            quand: c.quand.map(|(col, valeurs)| Quand { col, valeurs }),
+            badge: c.badge, parent: c.parent, externe: c.externe, calcule: c.calcule, derive: !c.derive.is_empty(), herite: c.herite,
+        }
+    };
+    ENTITES
         .iter()
-        .map(|e| {
-            let champs: Vec<Value> = e
-                .champs
-                .iter()
-                .map(|c| {
-                    let (genre, extra) = match &c.genre {
-                        Texte => ("texte", Value::Null),
-                        TexteLong => ("texte_long", Value::Null),
-                        Entier => ("entier", Value::Null),
-                        Decimal => ("decimal", Value::Null),
-                        Booleen => ("booleen", Value::Null),
-                        Date => ("date", Value::Null),
-                        Horodatage => ("horodatage", Value::Null),
-                        Choix(v) => ("choix", json!(v.iter().map(|(k, l)| json!([k, l])).collect::<Vec<_>>())),
-                        Ref(cible) => ("ref", json!(cible)),
-                    };
-                    json!({"col": c.col, "libelle": c.libelle, "genre": genre, "extra": extra,
-                           "requis": c.requis, "liste": c.liste, "aide": c.aide,
-                           "section": if c.section.is_empty() { "Général" } else { c.section },
-                           "quand": c.quand.map(|(col, v)| json!({"col": col, "valeurs": v})),
-                           "badge": c.badge, "parent": c.parent, "externe": c.externe, "calcule": c.calcule, "derive": !c.derive.is_empty(), "herite": c.herite})
-                })
-                .collect();
-            json!({"nom": e.nom, "libelle": e.libelle, "pluriel": e.pluriel, "groupe": e.groupe, "mode": mode(e.nom), "champs": champs})
+        .map(|e| EntiteDecrite {
+            nom: e.nom, libelle: e.libelle, pluriel: e.pluriel, groupe: e.groupe, mode: mode(e.nom),
+            champs: e.champs.iter().map(champ).collect(),
         })
-        .collect();
-    json!({ "entites": entites })
+        .collect()
 }

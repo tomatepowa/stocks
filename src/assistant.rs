@@ -9,11 +9,12 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use axum::response::Response;
-use axum::Json;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
+use utoipa::ToSchema;
 
 use crate::crud::nettoyer;
-use crate::socle::{reponse, Contexte, Erreur, Params};
+use crate::socle::{reponse, Contexte, entier, Erreur, Params, Saisie};
 use crate::{schema, Etat};
 
 /// Mots cherchés, normalisés une seule fois (comme la recherche des référentiels).
@@ -24,6 +25,10 @@ const MOTS: &str = r"mots as (select coalesce(array_agg(m), '{}') as a from rege
 /// `GET /api/assistant/medicaments?q=…[&referentiel_id=…]` : spécialités de la BDPM (une ligne par CIS) dont le nom,
 /// le titulaire, la DCI de l'UCD ou un code (CIP 7 ou 13, UCD 7 ou 13) correspond ; avec leurs présentations
 /// commercialisées et les articles du référentiel qui en portent déjà une.
+#[utoipa::path(
+    get, path = "/api/assistant/medicaments", tag = "Assistants",
+    params(("q" = String, Query), ("referentiel_id" = Option<i64>, Query)), responses((status = 200, body = Vec<Value>)),
+)]
 pub async fn medicaments(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
     let q = params.texte("q").unwrap_or_default();
     if q.chars().count() < 2 {
@@ -185,6 +190,11 @@ fn proposer_medicament(cip: &Value, compo: &[Value], ucd: &Value, bdpm: &Value) 
 /// `GET /api/assistant/medicament?cis=…|cip13=…[&referentiel_id=…]` : une spécialité de la BDPM, ses présentations (et
 /// l'article qui porte déjà chacune), sa composition, l'UCD, et la proposition d'article ; les articles du référentiel
 /// qui ont déjà un produit de la même spécialité, du même groupe générique ou de même composition (`apparentes`).
+#[utoipa::path(
+    get, path = "/api/assistant/medicament", tag = "Assistants",
+    params(("cis" = Option<String>, Query), ("cip13" = Option<String>, Query), ("referentiel_id" = Option<i64>, Query)),
+    responses((status = 200, body = Value)),
+)]
 pub async fn medicament(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
     let referentiel = params.entier("referentiel_id");
     let c = etat.pool.get().await?;
@@ -293,6 +303,11 @@ pub async fn medicament(State(etat): State<Arc<Etat>>, params: Params) -> Result
 /// niveau), sa gamme (même IUD-ID de base : les tailles d'un implant…), l'article qui porte déjà chacun, et les codes
 /// LPP dont le fabricant est le sien. `?lpp=…` : un code de la LPP, son fabricant (fin du libellé d'une ligne de
 /// marque) et les articles qui le portent déjà.
+#[utoipa::path(
+    get, path = "/api/assistant/dispositif", tag = "Assistants",
+    params(("di" = Option<String>, Query), ("lpp" = Option<String>, Query), ("referentiel_id" = Option<i64>, Query)),
+    responses((status = 200, body = Value)),
+)]
 pub async fn dispositif(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
     let referentiel = params.entier("referentiel_id");
     let c = etat.pool.get().await?;
@@ -392,24 +407,59 @@ async fn inserer(tx: &deadpool_postgres::Transaction<'_>, nom: &str, corps: &Val
 const TYPE: &[&str] =
     &["lot_entree", "lot_sortie", "serie_entree", "serie_sortie", "peremption_entree", "peremption_sortie", "conservation", "compte_comptable"];
 
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct Creation {
+    articles: Vec<ArticleACreer>,
+    /// Produit que la BDPM ne dit pas équivalent, vérifié.
+    _confirme: bool,
+}
+
+#[derive(Default, Deserialize, Serialize, ToSchema)]
+#[serde(default)]
+pub struct ArticleACreer {
+    /// Champs de l'article (voir `SaisieArticle`).
+    article: Map<String, Value>,
+    produits: Vec<ProduitACreer>,
+    /// Établissement où le référencer aussitôt.
+    #[serde(deserialize_with = "entier")]
+    etablissement_id: Option<i64>,
+}
+
+#[derive(Default, Deserialize, Serialize, ToSchema)]
+#[serde(default)]
+pub struct ProduitACreer {
+    /// Champs du produit (voir `SaisieReference`) ; aucun : le produit vierge créé avec l'article suffit.
+    reference: Map<String, Value>,
+    codes_barres: Vec<CodeBarre>,
+}
+
+#[derive(Default, Deserialize, Serialize, ToSchema)]
+#[serde(default)]
+pub struct CodeBarre {
+    /// `gtin` par défaut.
+    r#type: Option<String>,
+    valeur: String,
+}
+
 /// `POST /api/assistant/creer` `{"articles": [{"article": {…}, "produits": [{"reference": {…}, "codes_barres":
 /// [{"type", "valeur"}]}], "etablissement_id"?}], "_confirme"?}` : crée les articles, leurs produits et leurs
 /// codes-barres, et, avec `etablissement_id`, les référence dans cet établissement (s'il utilise ce référentiel pour
 /// cette nature). Tout passe ou rien. Une question de la base (« À confirmer : … ») revient telle quelle.
-pub async fn creer(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps): Json<Value>) -> Result<Response, Erreur> {
-    let articles = corps["articles"].as_array().cloned().unwrap_or_default();
+#[utoipa::path(post, path = "/api/assistant/creer", tag = "Assistants", request_body = Creation, responses((status = 201, body = Value)))]
+pub async fn creer(State(etat): State<Arc<Etat>>, ctx: Contexte, Saisie(Creation { articles, _confirme }): Saisie<Creation>) -> Result<Response, Erreur> {
     if articles.is_empty() {
         return Err(Erreur::invalide("Aucun article à créer"));
     }
     let mut c = etat.pool.get().await?;
     let tx = ctx.transaction(&mut c).await?;
-    if corps["_confirme"] == json!(true) {
+    if _confirme {
         tx.execute("select set_config('stocks.confirme', 'oui', true)", &[]).await?;
     }
     let plusieurs = articles.len() > 1;
     let mut crees = Vec::new();
-    for (n, x) in articles.iter().enumerate() {
-        let nom = x["article"]["designation"].as_str().unwrap_or("").to_string();
+    for (n, x) in articles.into_iter().enumerate() {
+        let nom = x.article.get("designation").and_then(Value::as_str).unwrap_or("").to_string();
         let echec = |e: tokio_postgres::Error| {
             let e = Erreur::from(e);
             if e.message.starts_with("À confirmer") || !plusieurs {
@@ -419,22 +469,20 @@ pub async fn creer(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps): Js
             }
         };
         // Comme la fiche saisie à la main : la traçabilité, la conservation et le compte non précisés sont ceux du type.
-        let mut article = x["article"].as_object().cloned().unwrap_or_default();
+        let mut article = x.article;
         let nature = article.get("nature").and_then(Value::as_str).unwrap_or("").to_string();
         if let Some(r) = tx.query_opt("select to_jsonb(n)::text from nature n where n.code = $1", &[&nature]).await.map_err(echec)? {
             let n: Value = serde_json::from_str(&r.get::<_, String>(0)).unwrap_or_default();
             for col in TYPE {
-                let vide = article.get(*col).is_none_or(|v| v.is_null() || v.as_str() == Some(""));
-                if vide && !n[*col].is_null() {
+                if !article.contains_key(*col) && !n[*col].is_null() {
                     article.insert((*col).into(), n[*col].clone());
                 }
             }
         }
         let a = inserer(&tx, "article", &Value::Object(article)).await.map_err(echec)?;
         let id = a["id"].as_i64().unwrap_or_default();
-        for p in x["produits"].as_array().into_iter().flatten() {
-            let mut r = p["reference"].as_object().cloned().unwrap_or_default();
-            r.retain(|_, v| !v.is_null() && v.as_str() != Some(""));
+        for p in x.produits {
+            let mut r = p.reference;
             // Sans aucun champ, le produit vierge créé avec l'article suffit.
             let reference = if r.is_empty() {
                 tx.query_one("select reference_retenue($1)", &[&id]).await.map_err(echec)?.get::<_, i64>(0)
@@ -442,24 +490,23 @@ pub async fn creer(State(etat): State<Arc<Etat>>, ctx: Contexte, Json(corps): Js
                 r.insert("article_id".into(), json!(id));
                 inserer(&tx, "reference", &Value::Object(r)).await.map_err(echec)?["id"].as_i64().unwrap_or_default()
             };
-            for b in p["codes_barres"].as_array().into_iter().flatten() {
-                let valeur = b["valeur"].as_str().unwrap_or("").trim().to_string();
-                if valeur.is_empty() {
+            for b in p.codes_barres {
+                if b.valeur.is_empty() {
                     continue;
                 }
                 let deja: bool = tx
-                    .query_one("select exists (select 1 from code_barre where article_id = $1 and valeur = $2)", &[&id, &valeur])
+                    .query_one("select exists (select 1 from code_barre where article_id = $1 and valeur = $2)", &[&id, &b.valeur])
                     .await
                     .map_err(echec)?
                     .get(0);
                 if !deja {
-                    let ty = b["type"].as_str().unwrap_or("gtin");
-                    inserer(&tx, "code_barre", &json!({"reference_id": reference, "type": ty, "valeur": valeur})).await.map_err(echec)?;
+                    let ty = b.r#type.as_deref().unwrap_or("gtin");
+                    inserer(&tx, "code_barre", &json!({"reference_id": reference, "type": ty, "valeur": b.valeur})).await.map_err(echec)?;
                 }
             }
         }
         let mut reference_site = false;
-        if let Some(etab) = x["etablissement_id"].as_i64() {
+        if let Some(etab) = x.etablissement_id {
             reference_site = tx
                 .execute(
                     "insert into article_site (article_id, etablissement_id)

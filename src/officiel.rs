@@ -5,11 +5,12 @@ use std::sync::Arc;
 
 use axum::extract::{Path, State};
 use axum::response::Response;
-use axum::Json;
+use serde::Deserialize;
 use serde_json::{json, Value};
+use utoipa::ToSchema;
 
 use crate::collecte;
-use crate::socle::{reponse, Erreur, Params};
+use crate::socle::{reponse, Corps, Erreur, Params};
 use crate::Etat;
 
 /// Tables des référentiels officiels : seules celles-ci s'importent.
@@ -19,33 +20,61 @@ const TABLES: &[&str] = &[
     "ref_acces_derogatoire", "ref_couteux_had",
 ];
 
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct Import {
+    /// Table du référentiel (`ref_cip`, `ref_lpp`…).
+    pub table: String,
+    pub libelle: Option<String>,
+    pub version: Option<String>,
+    /// Fichiers dont viennent les lignes.
+    pub fichier: Option<String>,
+    /// Import par paquets : `debut`, `suite` ou `fin`.
+    pub etape: Option<String>,
+    /// Envoyé par le collecteur : la version peut attendre une validation.
+    pub attente: bool,
+    /// Empreinte du contenu, pour ne pas recevoir deux fois le même.
+    pub empreinte: Option<String>,
+    /// Lignes du référentiel, aux noms de ses colonnes.
+    pub lignes: Vec<Value>,
+}
+
+impl Import {
+    fn lignes_json(&self) -> String {
+        serde_json::to_string(&self.lignes).unwrap_or_default()
+    }
+}
+
 /// `POST /api/officiel/import` `{"table", "libelle", "version", "fichier", "lignes": [...]}` :
 /// remplace tout le contenu de la table par les lignes (colonnes de même nom), et note la version.
 ///
 /// Un référentiel trop gros pour un seul envoi (EUDAMED : plusieurs millions de dispositifs) arrive par paquets :
 /// `"etape": "debut"` puis `"suite"` les mettent de côté, `"fin"` (avec ou sans lignes) met la table à jour par différence
 /// avec tout ce qui a été reçu : la version précédente reste consultable pendant ce temps.
-pub async fn importer(State(etat): State<Arc<Etat>>, Json(corps): Json<Value>) -> Result<Response, Erreur> {
-    let table = corps["table"].as_str().unwrap_or_default();
+#[utoipa::path(
+    post, path = "/api/officiel/import", tag = "Référentiels officiels", request_body = Import,
+    responses((status = 200, body = Value)),
+)]
+pub async fn importer(State(etat): State<Arc<Etat>>, Corps(import): Corps<Import>) -> Result<Response, Erreur> {
+    let table = import.table.as_str();
     if !TABLES.contains(&table) {
         return Err(Erreur::invalide(format!("Référentiel inconnu : {table}")));
     }
-    if let Some(etape) = corps["etape"].as_str() {
-        return importer_par_paquets(etat, table, etape, &corps).await;
+    if let Some(etape) = &import.etape {
+        return importer_par_paquets(etat, table, etape, &import).await;
     }
-    let lignes = corps["lignes"].as_array().map(|l| l.len()).unwrap_or(0) as i32;
+    let lignes = import.lignes.len() as i32;
     if lignes == 0 {
         return Err(Erreur::invalide("Aucune ligne à importer"));
     }
-    let json = corps["lignes"].to_string();
-    let libelle = corps["libelle"].as_str().unwrap_or(table).to_string();
-    let version = corps["version"].as_str().map(str::to_string);
-    let fichier = corps["fichier"].as_str().map(str::to_string);
+    let json = import.lignes_json();
+    let libelle = import.libelle.as_deref().unwrap_or(table);
+    let Import { version, fichier, .. } = &import;
     let mut c = etat.pool.get().await?;
     let tx = c.transaction().await?;
     remplacer(&tx, table, &format!("from json_populate_recordset(null::{table}, $1::text::json)"), &[&json]).await?;
-    noter_import(&tx, table, &libelle, &version, &fichier, lignes as i64, None, None, None).await?;
-    collecte::noter_import_direct(&tx, table, &libelle, &version, &fichier, lignes).await?;
+    noter_import(&tx, table, libelle, version, fichier, lignes as i64, None, None, None).await?;
+    collecte::noter_import_direct(&tx, table, libelle, version, fichier, lignes).await?;
     tx.commit().await?;
     drop(c); // rendue avant d'en demander une autre
     imports(State(etat)).await
@@ -118,8 +147,8 @@ async fn colonnes(c: &impl deadpool_postgres::GenericClient, table: &str) -> Res
 
 /// Import par paquets : table de côté `_import_{table}`, comparée au référentiel à l'étape « fin ». Envoyée par le
 /// collecteur (`"attente": true`), la version passe par `collecte::cloturer`, qui l'applique ou la fait attendre.
-async fn importer_par_paquets(etat: Arc<Etat>, table: &str, etape: &str, corps: &Value) -> Result<Response, Erreur> {
-    let collectee = corps["attente"] == true;
+async fn importer_par_paquets(etat: Arc<Etat>, table: &str, etape: &str, import: &Import) -> Result<Response, Erreur> {
+    let collectee = import.attente;
     let attente = format!("{}{table}", if collectee { "_recu_" } else { "_import_" });
     let mut c = etat.pool.get().await?;
     let cols = colonnes(&c, table).await?;
@@ -136,10 +165,10 @@ async fn importer_par_paquets(etat: Arc<Etat>, table: &str, etape: &str, corps: 
     if !existe {
         return Err(Erreur::conflit("Import par paquets non commencé (étape « debut » manquante)"));
     }
-    if corps["lignes"].as_array().is_some_and(|l| !l.is_empty()) {
+    if !import.lignes.is_empty() {
         c.execute(
             &format!("insert into {attente} ({cols}) select {cols} from json_populate_recordset(null::{attente}, $1::text::json)"),
-            &[&corps["lignes"].to_string()],
+            &[&import.lignes_json()],
         )
         .await?;
     }
@@ -147,19 +176,18 @@ async fn importer_par_paquets(etat: Arc<Etat>, table: &str, etape: &str, corps: 
         let n: i64 = c.query_one(&format!("select count(*) from {attente}"), &[]).await?.get(0);
         return Ok(reponse::json(json!({"table": table, "recues": n})));
     }
-    let libelle = corps["libelle"].as_str().unwrap_or(table).to_string();
-    let version = corps["version"].as_str().map(str::to_string);
-    let fichier = corps["fichier"].as_str().map(str::to_string);
+    let libelle = import.libelle.as_deref().unwrap_or(table);
+    let Import { version, fichier, .. } = import;
     let n: i64 = c.query_one(&format!("select count(*) from {attente}"), &[]).await?.get(0);
     if n == 0 {
         return Err(Erreur::invalide("Aucune ligne à importer"));
     }
     if collectee {
-        return collecte::cloturer(&mut c, table, &attente, corps).await;
+        return collecte::cloturer(&mut c, table, &attente, import).await;
     }
-    appliquer_differences(&mut c, table, &attente, &libelle, &version, &fichier).await?;
+    appliquer_differences(&mut c, table, &attente, libelle, version, fichier).await?;
     let tx = c.transaction().await?;
-    collecte::noter_import_direct(&tx, table, &libelle, &version, &fichier, n as i32).await?;
+    collecte::noter_import_direct(&tx, table, libelle, version, fichier, n as i32).await?;
     tx.commit().await?;
     drop(c); // rendue avant d'en demander une autre
     imports(State(etat)).await
@@ -315,6 +343,7 @@ pub async fn noter_import(
 }
 
 /// `GET /api/officiel` : chaque référentiel officiel importé, sa version et sa date.
+#[utoipa::path(get, path = "/api/officiel", tag = "Référentiels officiels", responses((status = 200, body = Vec<Value>)))]
 pub async fn imports(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let t: String = c
@@ -324,9 +353,10 @@ pub async fn imports(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> 
     Ok(reponse::json(t))
 }
 
-/// `GET /api/officiel/carte` : qui utilise quoi. Les référentiels officiels et les catalogues des centrales, les
+/// `GET /api/officiel/carte` : carte des référentiels, qui utilise quoi. Les référentiels officiels et les catalogues des centrales, les
 /// référentiels articles (avec, pour chaque source, le nombre de leurs produits qu'elle reconnaît), et les
 /// établissements qui utilisent chaque référentiel articles.
+#[utoipa::path(get, path = "/api/officiel/carte", tag = "Référentiels officiels", responses((status = 200, body = Value)))]
 pub async fn carte(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
     let mut c = etat.pool.get().await?;
     let c = c.transaction().await?;
@@ -406,6 +436,10 @@ pub async fn carte(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
 
 /// `GET /api/officiel/article/{id}` : la classe ATC de l'article et ses niveaux ; d'après la BDPM, pour ses produits
 /// actifs : ruptures et tensions en cours, classement (listes, stupéfiants), intérêt thérapeutique majeur.
+#[utoipa::path(
+    get, path = "/api/officiel/article/{id}", tag = "Référentiels officiels", params(("id" = i64, Path)),
+    responses((status = 200, body = Value)),
+)]
 pub async fn article(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let t: String = c
@@ -434,6 +468,10 @@ pub async fn article(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Resu
 /// `GET /api/officiel/reference/{id}` : ce que disent les référentiels officiels des codes d'une référence
 /// (ligne LPP et son chapitre, UCD, présentation CIP, groupe générique ; et pour la spécialité : conditions de
 /// prescription et de délivrance, classement qui s'en déduit, disponibilité en cours, derniers SMR et ASMR, MITM).
+#[utoipa::path(
+    get, path = "/api/officiel/reference/{id}", tag = "Référentiels officiels", params(("id" = i64, Path)),
+    responses((status = 200, body = Value)),
+)]
 pub async fn reference(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let t: String = c
@@ -486,6 +524,11 @@ fn filtre_eudamed(mots: &[String]) -> (String, Vec<String>) {
 
 /// `GET /api/officiel/recherche?type=cip|ucd|lpp|atc|eudamed&q=…` : 25 lignes du référentiel dont le code
 /// commence par la recherche ou dont le libellé la contient.
+#[utoipa::path(
+    get, path = "/api/officiel/recherche", tag = "Référentiels officiels",
+    params(("type" = String, Query), ("q" = Option<String>, Query), ("limite" = Option<i64>, Query)),
+    responses((status = 200, body = Vec<Value>)),
+)]
 pub async fn rechercher(
     State(etat): State<Arc<Etat>>,
     params: Params,
@@ -559,6 +602,10 @@ pub async fn rechercher(
 
 /// `GET /api/codes/trouver?code=…[&magasin_id=…]` : articles qui portent ce code (GTIN, EAN, CIP,
 /// UCD, IUD-ID, code-barres), limités à ceux qu'utilise le magasin s'il est donné.
+#[utoipa::path(
+    get, path = "/api/codes/trouver", tag = "Codes", params(("code" = String, Query), ("magasin_id" = Option<i64>, Query)),
+    responses((status = 200, body = Vec<Value>)),
+)]
 pub async fn trouver(
     State(etat): State<Arc<Etat>>,
     params: Params,
@@ -596,6 +643,10 @@ pub async fn trouver(
 /// `GET /api/codes_unifies[?q=…]` : les codes portés par des articles de plusieurs référentiels
 /// (ou, avec une recherche, ceux dont le code ou l'article correspond), avec chaque article, son
 /// référentiel, son stock et ce qu'en dit le référentiel officiel.
+#[utoipa::path(
+    get, path = "/api/codes_unifies", tag = "Codes", params(("q" = Option<String>, Query)),
+    responses((status = 200, body = Vec<Value>)),
+)]
 pub async fn unifies(
     State(etat): State<Arc<Etat>>,
     params: Params,
@@ -640,6 +691,10 @@ pub async fn unifies(
 /// quand le début est exactement le libellé d'un code générique), regroupées par nom normalisé, avec
 /// leur poids (présentations commercialisées, codes LPP, dont en sus) et la fiche fournisseur qui
 /// porte déjà ce nom, s'il y en a une.
+#[utoipa::path(
+    get, path = "/api/officiel/societes", tag = "Référentiels officiels",
+    params(("q" = Option<String>, Query), ("limite" = Option<i64>, Query)), responses((status = 200, body = Vec<Value>)),
+)]
 pub async fn societes(
     State(etat): State<Arc<Etat>>,
     params: Params,
@@ -695,6 +750,11 @@ pub async fn societes(
 /// références de l'article (ou avec ce CIP) : même spécialité (autre boîte), même groupe du répertoire des génériques,
 /// ou mêmes substances, dosages et forme. Les présentations déjà références d'un article du même référentiel sont
 /// signalées ; l'unité de la boîte est comparée à l'unité de stock de l'article.
+#[utoipa::path(
+    get, path = "/api/officiel/equivalents", tag = "Référentiels officiels",
+    params(("article_id" = Option<i64>, Query), ("cip13" = Option<String>, Query), ("limite" = Option<i64>, Query)),
+    responses((status = 200, body = Vec<Value>)),
+)]
 pub async fn equivalents(
     State(etat): State<Arc<Etat>>,
     params: Params,

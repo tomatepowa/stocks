@@ -67,10 +67,12 @@ référentiels officiels dans [README.md](README.md).
 
 | Fichier | Rôle |
 |---|---|
-| `src/main.rs` | CLI, liste `MIGRATIONS` (include_str!), routes, fuseau `Europe/Paris` |
+| `src/main.rs` | CLI, liste `MIGRATIONS` (include_str!), fuseau `Europe/Paris` |
+| `src/api.rs` | Liste des routes (`routes!`) et description OpenAPI qui en est tirée (`/api/openapi.json`, `/documentation`), fiches de `schema.rs` comprises ; copie pour les écrans : `front/openapi.json` (`npm run openapi`) |
+| `src/formes.rs` | Formes des réponses que la base écrit en JSON, vérifiées par `tests/contrat.py` ; une réponse reçoit la sienne quand un écran Vue s'en sert |
 | `src/schema.rs` | Métadonnées des entités : tables et colonnes exposées, et dessin des pages |
 | `src/crud.rs` | API générique `/api/e/{entite}`, filtres par colonne (`%` contient, `^` commence, `!` sauf, `:` bornes ou vide ; colonnes liées `article_id.designation`, `_cols`), filtres spéciaux, journal |
-| `src/socle/` | Commun à toutes les routes : `Erreur` (un motif et un message ; traduction des erreurs SQL en français), `reponse` (`json`, `cree`, `fait`), `Params` (paramètres d'une adresse : `texte`, `entier`, `oui`, `brut`), `Contexte` (qui agit ; `ctx.transaction` signe ce qui s'écrit) |
+| `src/socle/` | Commun à toutes les routes : `Erreur` (un motif et un message ; traduction des erreurs SQL en français), `reponse` (`json`, `cree`, `fait`), `Params` (paramètres d'une adresse : `texte`, `entier`, `oui`, `brut`), `Saisie` et `Corps` (corps lu dans une structure serde ; `entier`, `Nombre`), `Contexte` (qui agit ; `ctx.transaction` signe ce qui s'écrit) |
 | `src/reception.rs` | Réception d'un colis et bons multi-articles (sortie, transfert, retour, destruction), en une seule transaction |
 | `src/commandes.rs` | Commandes fournisseurs : plan de réapprovisionnement (consommation ou seuils), création (une par fournisseur), envoi, livraisons attendues ; articles en rupture (ANSM) |
 | `src/tarifs.rs` | Tarifs d'un fournisseur : lecture, application en une fois, tarifs payés à un autre prix |
@@ -112,7 +114,7 @@ référentiels officiels dans [README.md](README.md).
 | `web/sejours.js` | Choix du séjour d'une sortie ou d'un retour, identité affichée, délivrances sur la fiche d'un séjour |
 | `web/echanges.js` | Échanges avec le dossier patient (`#echanges`) : connexions, UF à faire correspondre, messages, rejeu ; jeton FHIR sur la fiche d'une connexion |
 | `web/dupliquer.js` | Dupliquer : toute fiche (`#fichier/nouveau?copie=ID`, fiches liées au choix), commande (`#achats?copie=`), réception (`#receptionner?copie=`), bon (`#preparer?type=…&copie=`, `&ligne=ID`) |
-| `front/src/`, `front/parcours/` | Écrans Vue (pour l'instant une page technique, `/ecrans/`) et leurs appels à l'API (`api/client.ts`) ; parcours Playwright |
+| `front/src/`, `front/parcours/` | Écrans Vue (pour l'instant une page technique, `/ecrans/`) et leurs appels à l'API (`api/client.ts` ; types tirés du Rust, `api/types.ts`, jamais écrits à la main) ; parcours Playwright |
 | `outils/groupe_test.py` | Groupe de cliniques de test (un seul), chargé par l'API, puis un an d'historique |
 | `outils/produits_reels.py` | Produits réels tirés des référentiels importés, pour le générateur |
 | `outils/seuils_test.py` | Articles suivis dans les magasins, avec ou sans seuils (lancé par `groupe_test.py`) |
@@ -132,6 +134,11 @@ référentiels officiels dans [README.md](README.md).
    français de la contrainte dans `src/socle/erreur.rs`.
 4. Une colonne nommée `code` est ignorée en écriture par `crud::nettoyer` (codes attribués par la base) :
    ne pas appeler ainsi une colonne saisissable.
+
+### Ajouter une route
+
+`#[utoipa::path(…)]` devant la fonction (première phrase du commentaire : son résumé), structure serde pour son corps (`Saisie<T>`), ajout dans `src/api.rs`,
+puis `npm run openapi` dans `front/` (aussi après tout changement de `schema.rs`) : un test Rust échoue si la copie a vieilli.
 
 ### Migrations
 

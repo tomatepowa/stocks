@@ -9,6 +9,7 @@ Il faut Node 24 ou plus, et le serveur lancé (`docker compose up -d --build`, �
 cd front
 npm ci
 npm run dev          # http://127.0.0.1:5173/ecrans/ : la page suit chaque modification, l'API vient du serveur
+npm run openapi      # après un changement de l'API : refait openapi.json, la description tirée du Rust (cargo)
 npm run verifier     # types, tests, construction : à lancer avant d'envoyer
 npm run parcours     # parcours dans Chrome, sur la base d'essai (python -I -X utf8 tests/base.py)
 ```
@@ -18,10 +19,18 @@ le client.
 
 | Dossier | Contenu |
 |---|---|
-| `src/api/` | Appels au serveur (`client.ts`, seul à connaître `fetch`) et formes de ses réponses |
+| `src/api/` | Appels au serveur (`client.ts`, seul à connaître `fetch`) ; `types.ts` : formes de ses demandes et réponses, tirées de `openapi.json` |
 | `src/*.test.ts` | Tests sans navigateur, à côté de ce qu'ils vérifient |
 | `parcours/` | Parcours dans le navigateur ; `base.ts` règle le poste et fait échouer un test à la moindre erreur JavaScript |
 | `resultats/` | Traces des échecs : `npx playwright show-trace resultats/…/trace.zip` |
+
+## Types de l'API
+
+Aucun type de l'API ne s'écrit à la main : `Reponse<"/api/bon", "post">`, `Corps<"/api/reception">`, `Fiche<"article">`, `Saisie<"article">` viennent de
+`openapi.json`, par `src/api/genere.ts` (refait par `npm run types`, non suivi par git).
+
+Une réponse « unknown » n'est pas encore décrite. Quand un écran en a besoin : écrire sa forme dans `src/formes.rs` (côté Rust), l'annoncer dans le
+`#[utoipa::path]` de la route, `npm run openapi`. Les tests de `tests/` vérifient ensuite que le serveur rend bien cela.
 
 ## Écrire un parcours
 

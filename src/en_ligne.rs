@@ -207,6 +207,10 @@ fn ean(code: &str) -> Option<String> {
 /// lot, péremption, série) ; `cip` : la présentation de la BDPM ; `eudamed` : le dispositif (et le niveau qui porte le
 /// code) ; `en_ligne` : chaque source interrogée ; `proposition` : de quoi préremplir un article et sa référence.
 /// En ligne « auto » : seulement si les référentiels importés ne connaissent pas le code.
+#[utoipa::path(
+    get, path = "/api/identifier", tag = "Codes", params(("code" = String, Query), ("en_ligne" = Option<String>, Query)),
+    responses((status = 200, body = Value)),
+)]
 pub async fn identifier(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
     let brut = params.texte("code")
         .ok_or_else(|| Erreur::invalide("Code à identifier"))?;
@@ -363,6 +367,7 @@ fn extraire_entreprises(v: &Value) -> Option<Value> {
 /// `GET /api/en_ligne/entreprises?q=nom, SIREN ou SIRET` : sociétés du répertoire des entreprises (INSEE), avec leur
 /// siège (SIRET, adresse), leur activité et si elles sont en activité. Ni les dirigeants ni les entrepreneurs individuels
 /// (des personnes) ne sont repris.
+#[utoipa::path(get, path = "/api/en_ligne/entreprises", tag = "Codes", params(("q" = String, Query)), responses((status = 200, body = Value)))]
 pub async fn entreprises(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
     let q = params.brut("q").map(|q| q.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
     if q.chars().count() < 3 {

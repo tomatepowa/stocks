@@ -4,7 +4,6 @@
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use serde_json::json;
 use tokio_postgres::error::SqlState;
 
 use crate::schema;
@@ -38,6 +37,13 @@ impl Motif {
             Motif::Interne => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
+}
+
+/// Corps de tout refus.
+#[derive(serde::Serialize, utoipa::ToSchema)]
+pub struct Refus {
+    /// Message en français, montré tel quel. « À confirmer : … » : renvoyer la même demande avec `_confirme`.
+    pub erreur: String,
 }
 
 #[derive(Debug)]
@@ -79,7 +85,7 @@ impl Erreur {
 
 impl IntoResponse for Erreur {
     fn into_response(self) -> Response {
-        (self.motif.statut(), Json(json!({ "erreur": self.message }))).into_response()
+        (self.motif.statut(), Json(Refus { erreur: self.message })).into_response()
     }
 }
 

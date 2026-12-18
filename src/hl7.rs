@@ -12,13 +12,16 @@ use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
 use tokio_postgres::Transaction;
+use utoipa::ToSchema;
 
-use crate::socle::{reponse, Erreur, Params};
+use crate::formes;
+use crate::socle::{entier, reponse, Erreur, Oui, Params, Saisie};
 use crate::Etat;
 
 const DEBUT: u8 = 0x0b;
@@ -441,7 +444,11 @@ async fn traiter(tx: &mut Transaction<'_>, id: i64, m: &Message, c: &Connexion) 
     Ok(r.err())
 }
 
-/// `POST /api/hl7` : un message dans le corps ; l'acquittement en réponse. Pour un EAI qui préfère HTTP à MLLP.
+/// `POST /api/hl7` : reçoit le message HL7 du corps ; l'acquittement en réponse. Pour un EAI qui préfère HTTP à MLLP.
+#[utoipa::path(
+    post, path = "/api/hl7", tag = "Dossier patient", request_body(content = String, content_type = "x-application/hl7-v2+er7"),
+    responses((status = 200, body = String, content_type = "x-application/hl7-v2+er7")),
+)]
 pub async fn poster(State(etat): State<Arc<Etat>>, corps: Bytes) -> Result<Response, Erreur> {
     let ack = recevoir(&etat, &corps).await?;
     Ok(([(header::CONTENT_TYPE, "application/hl7-v2")], ack).into_response())
@@ -595,6 +602,7 @@ pub async fn entretenir(etat: Arc<Etat>) {
 // ------------------------------------------------------------------ Écrans
 
 /// `GET /api/echanges` : connexions (dernier message, erreurs, envois en attente), codes d'UF sans correspondance.
+#[utoipa::path(get, path = "/api/echanges", tag = "Dossier patient", responses((status = 200, body = Value)))]
 pub async fn etat_des_echanges(State(etat): State<Arc<Etat>>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let mut t: Value = serde_json::from_str(
@@ -625,6 +633,11 @@ pub async fn etat_des_echanges(State(etat): State<Arc<Etat>>) -> Result<Response
 }
 
 /// `GET /api/echanges/messages?[connexion_id][&statut][&avant=id]` : les 100 derniers, sans leur contenu.
+#[utoipa::path(
+    get, path = "/api/echanges/messages", tag = "Dossier patient",
+    params(("connexion_id" = Option<i64>, Query), ("statut" = Option<String>, Query), ("avant" = Option<i64>, Query)),
+    responses((status = 200, body = Vec<Value>)),
+)]
 pub async fn messages(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let t: String = c
@@ -642,6 +655,10 @@ pub async fn messages(State(etat): State<Arc<Etat>>, params: Params) -> Result<R
 }
 
 /// `GET /api/echanges/message/{id}` : contenu d'un message, un segment par ligne.
+#[utoipa::path(
+    get, path = "/api/echanges/message/{id}", tag = "Dossier patient", params(("id" = i64, Path)),
+    responses((status = 200, body = formes::Message)),
+)]
 pub async fn message(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let l = c
@@ -652,9 +669,21 @@ pub async fn message(State(etat): State<Arc<Etat>>, Path(id): Path<i64>) -> Resu
     Ok(reponse::json(json!({ "segments": segments })))
 }
 
-/// `POST /api/echanges/rejouer` `{ "id" }` ou `{}` (toutes les erreurs, de la plus ancienne à la plus récente).
-pub async fn rejouer(State(etat): State<Arc<Etat>>, axum::Json(corps): axum::Json<Value>) -> Result<Response, Erreur> {
-    let seul = corps["id"].as_i64();
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct Rejeu {
+    /// Absent : toutes les erreurs.
+    #[serde(deserialize_with = "entier")]
+    id: Option<i64>,
+}
+
+/// `POST /api/echanges/rejouer` `{ "id" }` ou `{}` : traite de nouveau un message, ou toutes les erreurs (de la plus
+/// ancienne à la plus récente).
+#[utoipa::path(
+    post, path = "/api/echanges/rejouer", tag = "Dossier patient", request_body = Rejeu,
+    responses((status = 200, body = formes::RejeuFait)),
+)]
+pub async fn rejouer(State(etat): State<Arc<Etat>>, Saisie(Rejeu { id: seul }): Saisie<Rejeu>) -> Result<Response, Erreur> {
     let mut c = etat.pool.get().await?;
     let lignes = c
         .query(
@@ -706,6 +735,11 @@ pub async fn rejouer(State(etat): State<Arc<Etat>>, axum::Json(corps): axum::Jso
 /// `GET /api/sejours?q=…&magasin_id=…|uf_id=…[&ouverts=oui]` : séjours d'un texte (n°, IPP, nom, prénom, date de naissance) que
 /// ce magasin peut servir, les présents d'abord. `relie` : l'établissement reçoit ses séjours du dossier patient ; sinon la
 /// saisie reste libre et il n'y a rien à proposer. `ecart` : pourquoi une sortie d'aujourd'hui serait hors des dates du séjour.
+#[utoipa::path(
+    get, path = "/api/sejours", tag = "Dossier patient",
+    params(("q" = Option<String>, Query), ("magasin_id" = Option<i64>, Query), ("uf_id" = Option<i64>, Query), ("ouverts" = Option<Oui>, Query)),
+    responses((status = 200, body = formes::SejoursProposes)),
+)]
 pub async fn sejours(State(etat): State<Arc<Etat>>, params: Params) -> Result<Response, Erreur> {
     let c = etat.pool.get().await?;
     let q = params.texte("q").unwrap_or_default();
