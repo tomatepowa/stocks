@@ -17,9 +17,9 @@ const MENUS = {
   pharmacie: { retirer: [] },
   economat: { retirer: ["recevoir_depot", "convention_depot", "suivi_depot", "depots", "rendre_depot", "recevoir_pret", "prets", "pose_pret", "rendre_pret", "hybrides", "poses", "ruptures", "registre", "admin_pui", "rappel", "en_sus", "fichcomp", "sejour", "risque_service",
     "carte_referentiels", "referentiel", "source_externe", "mises_a_jour", "import", "codes", "societes", "echanges", "connexion", "uf_externe"] },
-  bloc: { garder: ["receptionner", "retour_fournisseur", "convention_depot", "suivi_depot", "recevoir_depot", "depots", "rendre_depot", "recevoir_pret", "prets", "pose_pret", "rendre_pret", "reception", "vue_stock", "stock", "lot", "mouvement", "inventaire", "deplacement", "destruction",
+  bloc: { garder: ["achats", "commande", "article_magasin", "attendues", "receptionner", "retour_fournisseur", "convention_depot", "suivi_depot", "recevoir_depot", "depots", "rendre_depot", "recevoir_pret", "prets", "pose_pret", "rendre_pret", "reception", "vue_stock", "stock", "lot", "mouvement", "inventaire", "deplacement", "destruction",
     "sortie", "retour_service", "transfert", "distributions", "sejour", "rappel", "article", "reference", "fournisseur"] },
-  comptabilite: { garder: ["commande", "tarifs", "reception", "vue_stock", "stock", "convention_depot", "suivi_depot", "depots", "prets", "hybrides", "poses", "mouvement", "distributions", "valorisation", "cessions",
+  comptabilite: { garder: ["commande", "tarifs", "prix_modifie", "reception", "vue_stock", "stock", "convention_depot", "suivi_depot", "depots", "prets", "hybrides", "poses", "mouvement", "distributions", "valorisation", "cessions",
     "article", "famille", "fournisseur", "etablissement", "entite_juridique", "compte_entite"] },
 };
 
@@ -32,7 +32,7 @@ function groupesMetier(tout) {
 }
 
 /** Listes ouvertes sur les types de produits du métier (filtre « Métier », à retirer d'un clic). */
-const LISTES_DU_METIER = new Set(["article", "reference", "stock", "lot", "mouvement", "article_magasin", "dotation", "suivi_depot"]);
+const LISTES_DU_METIER = new Set(["article", "reference", "stock", "lot", "mouvement", "article_magasin", "dotation", "suivi_depot", "prix_modifie"]);
 const naturesMetier = () => {
   const n = (etat.metier && etat.metier.natures) || [];
   return n.length && etat.natures.some((x) => x.actif && !n.includes(x.code)) ? n : [];
@@ -119,6 +119,9 @@ function dessinerLieu() {
 /** Filtres qui ne sont pas des champs de la fiche : libellé de leur pastille. */
 const FILTRES_SPECIAUX = {
   _lieu: (v) => `Lieu : ${(lieuDuMagasin(v) || {}).nom || v}`,
+  _livree: (v) => `Livrée à : ${(lieuDuMagasin(v) || {}).nom || v}`,
+  _service: () => "Commandes du bloc et des services",
+  _gros: () => "Gros écarts",
   _attendue: (v) => (v === "retard" ? "Livraison en retard" : "À livrer"),
   _a_envoyer: () => "Bon à envoyer",
   _rupture: (v) => `En rupture : ${(lieuDuMagasin(v) || {}).nom || v}`,
@@ -128,9 +131,13 @@ const FILTRES_SPECIAUX = {
   _natures: (v) => `Métier : ${v.split(",").map((c) => (etat.natures.find((n) => n.code === c) || {}).libelle || c).join(", ")}`,
 };
 
+/** Période d'office d'une liste, à changer d'un clic. */
+const PERIODES_LISTES = { prix_modifie: { ":le": "mois" } };
+
 /** Filtres d'une liste ouverte par une adresse. Le lieu de travail s'ajoute, sauf « _lieu= » vide. */
 function filtresAdresse(nom, requete = "") {
   const f = LISTES_DU_LIEU.has(nom) && etat.lieu ? { _lieu: String(etat.lieu.id) } : {};
+  Object.assign(f, PERIODES_LISTES[nom]);
   if (LISTES_DU_METIER.has(nom) && naturesMetier().length) f._natures = naturesMetier().join(",");
   Object.assign(f, Object.fromEntries(new URLSearchParams(requete)));
   delete f.etape; delete f.q; delete f.tri; delete f._voir;
@@ -188,7 +195,7 @@ function actionListe(nom, f) {
  *  fournisseur tant que ce n'est pas posé). Chacun a son espace de menu, sa voie à l'accueil, son bandeau et sa couleur. */
 const DEPOT = "Dépôt et prêt";
 const CIRCUITS = { achats: "Circuit achats", depot: "Circuit dépôt et prêt" };
-const PAGES_ACHATS = ["achats", "tarifs", "bon_commande", "commande", "commande_ligne"];
+const PAGES_ACHATS = ["achats", "tarifs", "prix_modifie", "bon_commande", "commande", "commande_ligne"];
 const FICHES_DEPOT = ["convention_depot", "convention_depot_ligne", "suivi_depot"];
 
 /** Circuit d'une page : d'après son nom, et ce que montrent ses filtres ou sa fiche (`regime`). */
@@ -206,7 +213,7 @@ function marquerCircuit(c) {
 /** Étapes du parcours, puis ce qui est à côté (référentiels, réglages) : rubrique → fichiers et outils. Une étape
  *  courte n'a qu'une rubrique sans titre. Une nouvelle page se range ici ; un fichier oublié va dans « Autres ». */
 const ETAPES = {
-  Commander: { "": ["achats", "commande", "ruptures", "tarifs", "article_magasin"] },
+  Commander: { "": ["achats", "commande", "ruptures", "tarifs", "prix_modifie", "article_magasin"] },
   Recevoir: { "": ["receptionner", "attendues", "reception", "retour_fournisseur"] },
   Stocker: {
     "Voir le stock": ["vue_stock", "stock", "lot", "mouvement"],
@@ -252,7 +259,8 @@ const HORS_MENU = { bon: null, convention_depot_ligne: DEPOT, commande_ligne: "C
   conditionnement: "Référentiels", code_barre: "Référentiels", article_code_externe: "Référentiels" };
 
 /** Pages que leur droit ouvre ; les autres se masqueront à leur conversion. */
-const pageOuverte = (nom) => nom !== "comptes" || peut("ComptesGerer") || peut("ProfilsGerer");
+const DROITS_PAGES = { achats: "CommandesLire", commande: "CommandesLire", attendues: "CommandesLire", prix_modifie: "PrixLire" };
+const pageOuverte = (nom) => (nom === "comptes" ? peut("ComptesGerer") || peut("ProfilsGerer") : !DROITS_PAGES[nom] || peut(DROITS_PAGES[nom]));
 
 /** Menu complet : toutes les pages, rangées par espace. */
 function groupesMenu() {
@@ -296,21 +304,24 @@ function travailDuLieu(l) {
 }
 
 function travailComplet(l) {
-  // Un arsenal reçoit et garde des dépôts comme la pharmacie ; les commandes, elles, se livrent à la pharmacie.
+  // Un arsenal commande, reçoit et garde des dépôts comme la pharmacie. Les tarifs se tiennent à la pharmacie ou à l'économat.
   const pui = l.type === "pui", service = l.type === "service", depots = l.recoit && l.type !== "economat";
+  // À recevoir : ce qui arrive ici, même commandé pour un autre (bloc livré à la pharmacie).
+  const ici = "etape=Recevoir&_lieu=&_livree=lieu", commandes = peut("CommandesLire");
   return {
-    Commander: {
+    ...(l.recoit && commandes ? { Commander: {
       compteurs: [["article à commander", "articles à commander", "#achats"],
         ...(pui ? [["article en rupture ou en tension (ANSM)", "articles en rupture ou en tension (ANSM)", "#ruptures", true]] : []),
         ["commande à valider", "commandes à valider", "#commande?etape=Commander&statut=brouillon"],
         ...(suivreEnvoi() ? [["bon de commande à envoyer", "bons de commande à envoyer", "#commande?etape=Commander&_a_envoyer=oui", true]] : []),
-        ["tarif à vérifier", "tarifs à vérifier", "#tarifs?ecarts=oui"]],
+        ...(service || !peut("PrixLire") ? [] : [["tarif à vérifier", "tarifs à vérifier", "#tarifs?ecarts=oui"],
+          ["prix modifié ce mois-ci", "prix modifiés ce mois-ci", "#prix_modifie?etape=Commander"]])],
       actions: [["Réapprovisionner", "#achats"]],
-    },
+    } } : {}),
     ...(l.recoit ? { Recevoir: {
-      compteurs: service ? [] : [["commande à recevoir", "commandes à recevoir", "#commande?etape=Recevoir&_attendue=oui"],
-        ["commande en retard", "commandes en retard", "#commande?etape=Recevoir&_attendue=retard", true],
-        ["commande reçue en partie", "commandes reçues en partie", "#commande?etape=Recevoir&statut=partielle"]],
+      compteurs: !commandes ? [] : [["commande à recevoir", "commandes à recevoir", `#commande?${ici}&_attendue=oui`],
+        ["commande en retard", "commandes en retard", `#commande?${ici}&_attendue=retard`, true],
+        ["commande reçue en partie", "commandes reçues en partie", `#commande?${ici}&statut=partielle`]],
       actions: [["Réceptionner un colis", "#receptionner"], ...(service ? [["Retour au fournisseur", OUTILS.retour_fournisseur[3]]] : [])],
     } } : {}),
     Stocker: {

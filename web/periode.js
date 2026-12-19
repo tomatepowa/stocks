@@ -7,7 +7,7 @@
 
 /** Dates que règle le bouton d'une liste, la première d'office ; « > » : une date à venir (péremption, livraison). */
 const DATES_LISTES = {
-  mouvement: ["le"], reception: ["le"], bon: ["le"], commande: ["cree_le", ">livraison_prevue"], commande_ligne: [">livraison_prevue"],
+  mouvement: ["le"], reception: ["le"], bon: ["le"], commande: ["cree_le", ">livraison_prevue"], commande_ligne: [">livraison_prevue"], prix_modifie: ["le"],
   stock: [">peremption"], lot: [">peremption", "cree_le"],
 };
 

@@ -133,6 +133,7 @@ async function dessinerReception(r) {
       <a class="bouton" href="#receptionner?copie=${r.code}" title="Nouveau colis avec le même fournisseur, les mêmes articles et quantités, à modifier avant d'enregistrer">Réceptionner la même chose</a>
       ${!toutRenvoye ? `<a class="bouton" href="#preparer?type=retour_fournisseur&amp;reception=${r.code}" title="Reprend tout ce qui a été reçu et se trouve encore en stock">${achat ? "Renvoyer" : "Rendre"} au fournisseur</a>
         ${r.regime === "pret" ? `<a class="bouton" href="#receptionner?regime=pose">Poser une pièce</a>` : ""}
+        ${commandes.filter((c) => pourAutreMagasin(c) && c.magasin_id !== r.magasin_id).map(lienDestination).join("")}
         <a class="bouton" href="#preparer?type=transfert&amp;reception=${r.code}" title="Envoyer tout ce colis vers un autre magasin ou un autre site">Transférer</a>` : `<span class="badge petit gris">Entièrement renvoyée</span>`}</div>
     ${fil}${restent.map((c) => `<div class="rc-commande" data-commande="${c.id}"><span>${codeHtml(c.code)} : il reste ${pluriel(resteALivrer(c), "article")} à livrer</span><span class="espace"></span>
       <a class="bouton petit" href="#receptionner/${c.code}">Réceptionner le reste</a><button type="button" class="petit">Le reste n'arrivera pas</button></div>`).join("")}

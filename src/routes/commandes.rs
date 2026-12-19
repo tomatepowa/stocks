@@ -2,7 +2,7 @@ use axum::extract::Path;
 use axum::response::Response;
 
 use crate::formes;
-use crate::commandes::{self, Commandes};
+use crate::commandes::{self, Commandes, Report};
 use crate::socle::{reponse, Contexte, Erreur, Oui, Params, Saisie};
 
 /// `GET /api/achats?magasin_id=…&etablissement_id=…[&fournisseur_id=…][&q=…][&catalogue=oui][&compte=oui][&jours=…][&periode=…]` :
@@ -35,6 +35,8 @@ pub async fn a_commander(ctx: Contexte, params: Params) -> Result<Response, Erre
 /// `commande_id` : complète cette commande en préparation au lieu d'en créer ; un article déjà présent voit sa
 /// quantité augmentée. `ajouter: { "<fournisseur_id>": commande_id }` : les lignes de ce fournisseur complètent sa
 /// commande en préparation (franco, minimum) au lieu d'en ouvrir une autre. Tout passe ou rien.
+/// `livraison_id` : où le colis arrive (magasin de service : lui-même, ou la pharmacie qui le remplit). `au_tarif` sur une ligne :
+/// son prix devient aussi le tarif de l'établissement ; très différent de l'ancien, il se confirme (`confirme`).
 #[utoipa::path(
     post, path = "/api/commandes", tag = "Achats", request_body = Commandes,
     responses((status = 201, body = Vec<formes::CommandeCreee>)),
@@ -74,6 +76,17 @@ pub async fn chaine(ctx: Contexte, Path((document, id)): Path<(String, i64)>) ->
 )]
 pub async fn agir(ctx: Contexte, Path((id, action)): Path<(i64, String)>) -> Result<Response, Erreur> {
     commandes::agir(&ctx, id, &action).await?;
+    Ok(reponse::fait())
+}
+
+/// `POST /api/commandes/ligne/{id}/tarif` `{ confirme }` : reporte le prix de cette ligne dans le tarif de l'établissement qui commande
+/// (le prix du groupe ne change pas). Très différent de l'ancien, il est refusé sans `confirme`.
+#[utoipa::path(
+    post, path = "/api/commandes/ligne/{id}/tarif", tag = "Achats", params(("id" = i64, Path)), request_body = Report,
+    responses((status = 200, body = formes::Fait)),
+)]
+pub async fn reporter(ctx: Contexte, Path(id): Path<i64>, Saisie(corps): Saisie<Report>) -> Result<Response, Erreur> {
+    commandes::reporter(&ctx, id, corps.confirme).await?;
     Ok(reponse::fait())
 }
 

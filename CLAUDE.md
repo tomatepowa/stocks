@@ -202,9 +202,14 @@ sans rien de HTTP. Puis la route, dans `src/routes/` : `#[utoipa::path(…)]` de
   sans connexion active garde la saisie libre. L'état d'un séjour se recalcule de ses mouvements (`recalculer_sejour`), quel que soit leur ordre d'arrivée. Réglage `sejour_connu` : signaler (défaut), obligatoire, non.
   Une sortie doit tomber dans les dates du séjour, au jour près (`ecart_dates_sejour`) ; réglage `sejour_dates` : signaler (défaut), bloquer, non. Les retours n'y sont pas soumis.
   Jamais d'identité de patient dans l'adresse d'une page, ni gardée par le navigateur.
+- **Commander au bloc** (cas CMD11, PRX06) : un magasin de service qui reçoit des fournisseurs (l'arsenal) commande aussi, seul et sans la pharmacie, des dispositifs médicaux
+  seulement. `commande.magasin_id` : pour qui ; `commande.livraison_id` : où le colis arrive, sur place ou à la pharmacie qui le remplit (préférence `magasin.livraison_commandes`,
+  à changer tant que la commande est en préparation). La destination est recopiée sur chaque ligne (`commande_ligne.magasin_id`) ; reçue à la pharmacie, la marchandise est « en route »
+  jusqu'à son transfert. Un prix changé passe, au choix, dans le tarif de l'établissement qui commande (droit `TarifsCommander`, `reporter_tarif`), jamais dans celui du groupe ; un gros écart se confirme.
+  « Prix modifiés » (`prix_modifie`, écrite par la base seule) : qui, quand, ancien et nouveau prix, écart ; pour information, rien n'est bloqué.
 - **Retours fournisseur** : une réception ou une commande entière se renvoie d'un coup ; chaque ligne désigne la ligne reçue (`retour_de_id`).
   Liée aussi à la ligne de commande, elle attend un remplacement. Le fournisseur n'est jamais mémorisé d'une réception à l'autre.
-- **Tarifs** : un prix saisi en commande ou en réception ne change jamais le tarif. Le tarif se change dans « Tarifs des fournisseurs »
+- **Tarifs** : un prix saisi en commande ou en réception ne change jamais le tarif de lui-même. Le tarif se change dans « Tarifs des fournisseurs »
   (ou la fiche du prix) ; au-delà de l'écart `ecart_prix_alerte`, la base le refuse sans confirmation.
 - **Réceptions** : chaque colis a un numéro (`reception`, REC…) attribué par la base, même saisi comme simple mouvement. Les autres mouvements
   ont un **bon** (`bon` : SOR, RSV, TRF, DEP, RTF, DES, INV), qui regroupe les lignes d'un même jour et d'un même destinataire.
@@ -277,7 +282,7 @@ sans rien de HTTP. Puis la route, dans `src/routes/` : `#[utoipa::path(…)]` de
   rôle obligatoire ; son `type` donne celui du magasin (un seul choix à faire). Approvisionnement en un champ
   (`approvisionnement` : fournisseurs, un autre magasin, les deux ; `reception_directe` en est déduit).
   **Réception au bloc** : un magasin de service dont le rôle le permet (`role_magasin.recoit_fournisseurs`, l'arsenal) reçoit aussi des fournisseurs, d'office, mais
-  seulement des dispositifs médicaux (`type_recoit`) ; la ligne y reste. Les commandes se livrent toujours à la pharmacie. Qui ne voit pas les prix reçoit au prix de la
+  seulement des dispositifs médicaux (`type_recoit`) ; la ligne y reste. Qui ne voit pas les prix reçoit au prix de la
   commande, sinon au tarif ; sans tarif, refusé. Convention de l'arsenal, sinon de la pharmacie qui le remplit : `conventions_du_magasin` (cas REC12).
 - **Emplacements spéciaux** (frigo, congélateur, coffre des stupéfiants, réserve des DMI) : ce sont des emplacements d'un
   magasin, plus des magasins (table `type_emplacement`, paramétrable, `emplacement.type`). Les règles suivent leurs propriétés

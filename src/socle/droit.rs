@@ -76,6 +76,8 @@ droits! {
     "Achats" {
         PrixLire => "consulter les prix d'achat",
         TarifsGerer => "changer les tarifs",
+        /// Sans tenir tous les tarifs : seulement celui de l'établissement qui commande, depuis la ligne de la commande.
+        TarifsCommander => "reporter un prix de commande dans le tarif de son établissement",
         FournisseursGerer => "gérer les fournisseurs",
         CommandesLire => "consulter les commandes",
         CommandesPreparer => "préparer une commande",

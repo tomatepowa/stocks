@@ -44,7 +44,7 @@ function typeDuRole(form) {
   }
   const { type = "", recoit_fournisseurs: permis } = roleMagasin(role.value) || {};
   const service = type === "service", change = form.dataset.role !== undefined && form.dataset.role !== role.value;
-  Object.assign(form.dataset, { type, role: role.value, recoit: type && (!service || permis) ? "oui" : "" });
+  Object.assign(form.dataset, { type, role: role.value, recoit: type && (!service || permis) ? "oui" : "", commande: service && permis ? "oui" : "" });
   // Le type se lit dès le choix du rôle ; les emplacements spéciaux n'existent qu'une fois le magasin créé.
   const champType = form.querySelector('.champ[data-col="type"] input');
   const choixType = (etat.entites.magasin.champs.find((c) => c.col === "type") || {}).extra || [];

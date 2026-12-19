@@ -176,15 +176,21 @@ async function copierReception(form, { doc, lignes }) {
 
 const commandesChargees = (form) => new Set($$("tbody tr", form).filter((tr) => tr._cde).map((tr) => tr._cde.id));
 
-/** Commandes à recevoir ; aucune pour qui ne voit pas les commandes (bloc, magasinier). */
+/** Commandes à recevoir ; aucune pour qui ne voit pas les commandes (magasinier). */
 const lireAttendues = async () => (peut("CommandesLire") ? api("/api/commandes/attendues") : []);
+
+/** Commande qui arrive dans ce lieu, ou qu'il a passée : prévue à la pharmacie, elle peut arriver quand même au bloc. */
+const arriveIci = (c, lieu) => !lieu || lieu.magasins.has(c.livraison_id) || lieu.magasins.has(c.magasin_id);
+
+/** Magasin à qui va une commande reçue pour lui ailleurs. */
+const destinationHtml = (c) => (pourAutreMagasin(c) ? ` <span class="badge petit attention" title="Commandé pour ce magasin : à lui transférer après la réception">pour ${esc(decouper(c.magasin)[1])}</span>` : "");
 
 /** Commandes qui peuvent rejoindre ce colis : du même fournisseur, pour le même établissement et le lieu où l'on reçoit. */
 function commandesPossibles(form) {
   const f = form.elements.fournisseur_id.value, deja = $$("tbody tr", form).find((tr) => tr._cde);
   const lieu = lieuDuMagasin(form.elements.magasin_destination_id.value);
   return (form._attendues || []).filter((c) => (!f || String(c.fournisseur_id) === f) && (!deja || deja._cde.etablissement_id === c.etablissement_id)
-    && (!lieu || lieu.magasins.has(c.magasin_id) || (deja && deja._cde.id === c.id)));
+    && (arriveIci(c, lieu) || (deja && deja._cde.id === c.id)));
 }
 
 /** Commandes du colis, avec ce qu'on peut en faire, puis celles qui peuvent le rejoindre. */
@@ -193,13 +199,13 @@ function dessinerAttendues(form) {
   const ici = (form._attendues || []).filter((c) => chargees.has(c.id)), autres = possibles.filter((c) => !chargees.has(c.id));
   const n = (c) => pluriel(resteALivrer(c), "article");
   zone.hidden = !ici.length && (!autres.length || regimeReception(form) !== "propre");  // une commande est un achat
-  zone.innerHTML = ici.map((c) => `<div class="rc-commande" data-commande="${c.id}"><a href="#commande/${c.code}" data-tunnel="1" title="Voir la commande">${codeHtml(c.code)}</a>
+  zone.innerHTML = ici.map((c) => `<div class="rc-commande" data-commande="${c.id}"><a href="#commande/${c.code}" data-tunnel="1" title="Voir la commande">${codeHtml(c.code)}</a>${destinationHtml(c)}
       <span>${esc(c.fournisseur.raison_sociale)} · ${n(c)} à livrer${c.livraison_prevue ? `, prévu${resteALivrer(c) > 1 ? "s" : ""} le ${dateFr(c.livraison_prevue)}` : ""}</span><span class="espace"></span>
       <button type="button" class="petit" data-faire="tout" title="Quantités commandées reprises sur les lignes encore vides ; corrigez ensuite les écarts">Tout est conforme</button>
       <button type="button" class="petit" data-faire="solder" title="Ce qui manque ne sera plus attendu sur cette commande, une fois le colis enregistré">Le reste n'arrivera pas</button>
       <button type="button" class="petit discret" data-faire="retirer">Retirer du colis</button></div>`).join("")
     + (autres.length ? `<span>${ici.length ? "Ajouter au colis" : "Commandes attendues"}</span>${autres.slice(0, 12).map((c) => `<button type="button" class="petit" data-ajouter="${c.id}" title="Ajouter au colis · ${esc(c.magasin)}">
-      ${codeHtml(c.code)} ${form.elements.fournisseur_id.value ? "" : esc(c.fournisseur.raison_sociale)} · ${n(c)}${c.livraison_prevue ? ` · ${dateFr(c.livraison_prevue)}` : ""}</button>`).join("")}${
+      ${codeHtml(c.code)}${destinationHtml(c)} ${form.elements.fournisseur_id.value ? "" : esc(c.fournisseur.raison_sociale)} · ${n(c)}${c.livraison_prevue ? ` · ${dateFr(c.livraison_prevue)}` : ""}</button>`).join("")}${
       autres.length > 12 ? `<span class="discret">et ${autres.length - 12} autres dans « Sélection… »</span>` : ""}` : "");
   for (const b of $$("[data-ajouter]", zone)) {
     b.addEventListener("click", async () => { b.disabled = true; await chargerCommande(form, autres.find((c) => String(c.id) === b.dataset.ajouter)); dessinerAttendues(form); });
@@ -290,9 +296,10 @@ async function chargerCommande(form, c, voulues = null) {
   if (String(form.elements.fournisseur_id.value) !== String(c.fournisseur_id)) {
     poserFournisseur(form, c.fournisseur_id, await etiquette("fournisseur", c.fournisseur_id));
   }
-  if (premiere && String(form.elements.magasin_destination_id.value) !== String(c.magasin_id)) {
-    remplirCombo("magasin_destination_id", c.magasin_id, c.magasin, form);
-    etat.reception.magasin = c.magasin_id;
+  // Là où elle est livrée ; déjà au magasin qui l'a passée : elle y est arrivée, on y reste.
+  if (premiere && ![c.livraison_id, c.magasin_id].map(String).includes(String(form.elements.magasin_destination_id.value))) {
+    remplirCombo("magasin_destination_id", c.livraison_id, c.livraison, form);
+    etat.reception.magasin = c.livraison_id;
   }
   for (const tr of $$("tbody tr", form)) if (ligneLibre(tr) || (ligneProposee(tr) && c.lignes.some((l) => l.article_id === tr._charge.id))) tr.remove();
   const deja = new Set($$("tbody tr", form).filter((tr) => tr._ligne).map((tr) => tr._ligne.id));
@@ -1058,11 +1065,11 @@ async function enregistrerReception(form) {
   zone.innerHTML = `<span class="discret">Enregistrement…</span>`;
   try {
     const faits = await api("/api/reception", { method: "POST", body: JSON.stringify(corps) });
-    const servies = [...commandesChargees(form)].map((id) => form._attendues.find((c) => c.id === id));
+    const servies = [...commandesChargees(form)].map((id) => form._attendues.find((c) => c.id === id)), recueA = Number(corps.magasin_destination_id);
     form._attendues = await lireAttendues();
     const suites = servies.map((c) => {
       const encore = form._attendues.find((x) => x.id === c.id);
-      return `<span data-suite="${c.id}"><a href="#commande/${c.id}">${codeHtml(c.code)}</a> : ${encore ? `il reste ${pluriel(resteALivrer(encore), "article")} à livrer <button type="button" class="petit">Ne plus attendre</button>` : "plus rien à livrer"}</span>`;
+      return `<span data-suite="${c.id}"><a href="#commande/${c.id}">${codeHtml(c.code)}</a> : ${encore ? `il reste ${pluriel(resteALivrer(encore), "article")} à livrer <button type="button" class="petit">Ne plus attendre</button>` : "plus rien à livrer"}</span>${pourAutreMagasin(c) && recueA !== c.magasin_id && peut("Transferer") ? lienDestination(c) : ""}`;
     }).join("");
     const total = faits.reduce((s, m) => s + Number(m.quantite) * Number(m.prix_unitaire || 0), 0);
     $("#rc-resultat").innerHTML = `<div class="prix-connus"><div class="prix-connus-tete"><strong>Réception <a href="#reception/${faits[0]._reception}">${esc(faits[0]._reception)}</a> enregistrée${corps.document ? ` : BL ${esc(corps.document)}` : ""}</strong>
@@ -1245,10 +1252,13 @@ async function scannerCommande(form, a, lu, dire) {
   return { tr };
 }
 
+/** Ce que la pharmacie a reçu pour un autre magasin (bloc) : le bon de transfert, déjà rempli. */
+const lienDestination = (c) => `<a class="bouton petit principal" href="#preparer?type=transfert&amp;commande=${esc(c.code)}&amp;magasin_destination_id=${c.magasin_id}" title="Reçu ici pour ce magasin : bon de transfert déjà rempli">Transférer à ${esc(decouper(c.magasin)[1])}</a>`;
+
 /** Après un colis : la livraison suivante du même lieu (la plus en retard d'abord) et les armoires à remplir. */
 async function dessinerSuiteReception(form, servies) {
   const lieu = lieuDuMagasin(form.elements.magasin_destination_id.value), faites = new Set(servies.map((c) => c.id));
-  const restent = form._attendues.filter((c) => !faites.has(c.id) && (!lieu || lieu.magasins.has(c.magasin_id)))
+  const restent = form._attendues.filter((c) => !faites.has(c.id) && (!lieu || lieu.magasins.has(c.livraison_id)))
     .sort((a, b) => (a.livraison_prevue || "9999").localeCompare(b.livraison_prevue || "9999"));
   const suivante = restent[0], suite = $("#rc-suite");
   suite.innerHTML = suivante

@@ -416,6 +416,14 @@
             },
             "type": "array"
           },
+          "livraison_id": {
+            "description": "Où le colis arrive : le magasin lui-même, ou la pharmacie qui remplit un magasin de service. Absent : la préférence du magasin.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "magasin_id": {
             "format": "int64",
             "type": [
@@ -756,6 +764,7 @@
           "PasserOutre",
           "PrixLire",
           "TarifsGerer",
+          "TarifsCommander",
           "FournisseursGerer",
           "CommandesLire",
           "CommandesPreparer",
@@ -2235,6 +2244,13 @@
               "null"
             ]
           },
+          "_l_livraison_id": {
+            "description": "Étiquette de la fiche liée (listes).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "_l_magasin_id": {
             "description": "Étiquette de la fiche liée (listes).",
             "type": [
@@ -2271,6 +2287,13 @@
           "id": {
             "type": "integer"
           },
+          "livraison_id": {
+            "description": "Livrée à (`magasin`)",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "livraison_prevue": {
             "description": "Livraison prévue",
             "format": "date",
@@ -2280,7 +2303,7 @@
             ]
           },
           "magasin_id": {
-            "description": "Livrée à (`magasin`)",
+            "description": "Pour le magasin (`magasin`)",
             "type": "integer"
           },
           "montant": {
@@ -2334,6 +2357,7 @@
           "statut",
           "etablissement_id",
           "magasin_id",
+          "livraison_id",
           "livraison_prevue",
           "reference_externe",
           "observations",
@@ -2392,6 +2416,13 @@
               "null"
             ]
           },
+          "_l_magasin_id": {
+            "description": "Étiquette de la fiche liée (listes).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "_l_reference_id": {
             "description": "Étiquette de la fiche liée (listes).",
             "type": [
@@ -2444,6 +2475,13 @@
             "format": "date",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "magasin_id": {
+            "description": "Destination (`magasin`)",
+            "type": [
+              "integer",
               "null"
             ]
           },
@@ -2525,6 +2563,7 @@
           "commande_id",
           "article_id",
           "reference_id",
+          "magasin_id",
           "reference_fournisseur",
           "conditionnement_id",
           "nombre",
@@ -4085,6 +4124,18 @@
             "description": "Libellé",
             "type": "string"
           },
+          "livraison_commandes": {
+            "description": "Commandes livrées",
+            "enum": [
+              "ici",
+              "pharmacie",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "magasin_source_id": {
             "description": "Magasin amont (`magasin`)",
             "type": [
@@ -4145,6 +4196,7 @@
           "uf_id",
           "approvisionnement",
           "magasin_source_id",
+          "livraison_commandes",
           "pui_id",
           "par_defaut",
           "actif"
@@ -5347,6 +5399,179 @@
           "code",
           "libelle",
           "actif"
+        ],
+        "type": "object"
+      },
+      "FichePrixModifie": {
+        "description": "Prix modifié",
+        "properties": {
+          "_adresse": {
+            "description": "Ce qui la désigne dans l'adresse de sa page (une fiche seule).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "_d_abord": {
+            "description": "Proposée en tête (listes).",
+            "type": "boolean"
+          },
+          "_etiquette": {
+            "description": "Ce qui nomme la fiche dans une liste de choix.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "_l_article_id": {
+            "description": "Étiquette de la fiche liée (listes).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "_l_commande_id": {
+            "description": "Étiquette de la fiche liée (listes).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "_l_etablissement_id": {
+            "description": "Étiquette de la fiche liée (listes).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "_l_fournisseur_id": {
+            "description": "Étiquette de la fiche liée (listes).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "_l_magasin_id": {
+            "description": "Étiquette de la fiche liée (listes).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "_l_reference_id": {
+            "description": "Étiquette de la fiche liée (listes).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ancien": {
+            "description": "Ancien prix HT",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "article_id": {
+            "description": "Article (`article`)",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "commande_id": {
+            "description": "Commande (`commande`)",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "ecart": {
+            "description": "Écart (%)",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "etablissement_id": {
+            "description": "Pour l'établissement (`etablissement`)",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "fournisseur_id": {
+            "description": "Fournisseur (`fournisseur`)",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "integer"
+          },
+          "le": {
+            "description": "Le",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "magasin_id": {
+            "description": "Commandé pour (`magasin`)",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "nouveau": {
+            "description": "Nouveau prix HT",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "origine": {
+            "description": "Changé",
+            "enum": [
+              "commande",
+              "tarif",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference_id": {
+            "description": "Produit (`reference`)",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "utilisateur": {
+            "description": "Par",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "le",
+          "utilisateur",
+          "article_id",
+          "reference_id",
+          "fournisseur_id",
+          "ancien",
+          "nouveau",
+          "ecart",
+          "origine",
+          "etablissement_id",
+          "magasin_id",
+          "commande_id"
         ],
         "type": "object"
       },
@@ -7355,6 +7580,9 @@
           "pole": {
             "$ref": "#/components/schemas/FichePole"
           },
+          "prix_modifie": {
+            "$ref": "#/components/schemas/FichePrixModifie"
+          },
           "pui": {
             "$ref": "#/components/schemas/FichePui"
           },
@@ -7441,6 +7669,7 @@
           "nature",
           "patient",
           "pole",
+          "prix_modifie",
           "pui",
           "reception",
           "reference",
@@ -7895,12 +8124,20 @@
               "null"
             ]
           },
+          "au_tarif": {
+            "description": "Reporte aussi ce prix dans le tarif de l'établissement qui commande.",
+            "type": "boolean"
+          },
           "conditionnement_id": {
             "format": "int64",
             "type": [
               "integer",
               "null"
             ]
+          },
+          "confirme": {
+            "description": "Prix très différent de l'ancien, vérifié : sans quoi le tarif est refusé.",
+            "type": "boolean"
           },
           "fournisseur_id": {
             "format": "int64",
@@ -9138,6 +9375,15 @@
         ],
         "type": "object"
       },
+      "Report": {
+        "properties": {
+          "confirme": {
+            "description": "Écart inhabituel vérifié.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "Reprise": {
         "properties": {
           "choix": {
@@ -9825,7 +10071,7 @@
         "type": "object"
       },
       "SaisieCommande": {
-        "description": "Commande, à enregistrer. À la création, il faut : Fournisseur, Pour l'établissement, Livrée à.",
+        "description": "Commande, à enregistrer. À la création, il faut : Fournisseur, Pour l'établissement, Pour le magasin.",
         "properties": {
           "_confirme": {
             "description": "Ce que la base demande de confirmer a été vérifié.",
@@ -9845,6 +10091,13 @@
               "null"
             ]
           },
+          "livraison_id": {
+            "description": "Livrée à (`magasin`)",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "livraison_prevue": {
             "description": "Livraison prévue",
             "format": "date",
@@ -9854,7 +10107,7 @@
             ]
           },
           "magasin_id": {
-            "description": "Livrée à (`magasin`)",
+            "description": "Pour le magasin (`magasin`)",
             "type": [
               "integer",
               "null"
@@ -10866,6 +11119,18 @@
           },
           "libelle": {
             "description": "Libellé",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "livraison_commandes": {
+            "description": "Commandes livrées",
+            "enum": [
+              "ici",
+              "pharmacie",
+              null
+            ],
             "type": [
               "string",
               "null"
@@ -14005,7 +14270,7 @@
     },
     "/api/commandes": {
       "post": {
-        "description": "Une commande par fournisseur (stupéfiants à part si c'est le réglage).\n`commande_id` : complète cette commande en préparation au lieu d'en créer ; un article déjà présent voit sa\nquantité augmentée. `ajouter: { \"<fournisseur_id>\": commande_id }` : les lignes de ce fournisseur complètent sa\ncommande en préparation (franco, minimum) au lieu d'en ouvrir une autre. Tout passe ou rien.",
+        "description": "Une commande par fournisseur (stupéfiants à part si c'est le réglage).\n`commande_id` : complète cette commande en préparation au lieu d'en créer ; un article déjà présent voit sa\nquantité augmentée. `ajouter: { \"<fournisseur_id>\": commande_id }` : les lignes de ce fournisseur complètent sa\ncommande en préparation (franco, minimum) au lieu d'en ouvrir une autre. Tout passe ou rien.\n`livraison_id` : où le colis arrive (magasin de service : lui-même, ou la pharmacie qui le remplit). `au_tarif` sur une ligne :\nson prix devient aussi le tarif de l'établissement ; très différent de l'ancien, il se confirme (`confirme`).",
         "operationId": "post_commandes",
         "requestBody": {
           "content": {
@@ -14074,6 +14339,58 @@
           }
         },
         "summary": "Commandes validées dont il reste à livrer, de la plus ancienne à la plus récente",
+        "tags": [
+          "Achats"
+        ]
+      }
+    },
+    "/api/commandes/ligne/{id}/tarif": {
+      "post": {
+        "description": "Reporte le prix de cette ligne dans le tarif de l'établissement qui commande\n(le prix du groupe ne change pas). Très différent de l'ancien, il est refusé sans `confirme`.",
+        "operationId": "post_commandes_ligne_id_tarif",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Report"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Fait"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refus"
+                }
+              }
+            },
+            "description": "Refus"
+          }
+        },
+        "summary": "Reporte le prix de cette ligne dans le tarif de l'établissement qui commande (le prix du groupe ne change pas)",
         "tags": [
           "Achats"
         ]

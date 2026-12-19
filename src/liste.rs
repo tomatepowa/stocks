@@ -257,7 +257,7 @@ fn dans_fiche_liee(cible: &Entite, id: &str, valeur: &str) -> String {
 fn ordre_habituel(e: &Entite) -> String {
     if e.champ("ordre").is_some() {
         format!("t.ordre, {}", e.etiquette)
-    } else if matches!(e.table, "commande" | "reception" | "bon" | "mouvement" | "sejour") {
+    } else if matches!(e.table, "commande" | "reception" | "bon" | "mouvement" | "sejour" | "prix_modifie") {
         "t.id desc".into() // les plus récentes d'abord
     } else {
         e.etiquette.to_string()
@@ -295,6 +295,8 @@ fn filtre_special(cle: &str, table: &str) -> Option<&'static str> {
         ("_reception", "magasin") => Some("magasin_peut_recevoir(t.id, $::text::bigint)"),
         // Magasins où se livre une commande.
         ("_livrable", "magasin") => Some("(t.type <> 'service' and (t.magasin_source_id is null or t.reception_directe) and $::text <> '')"),
+        // Magasins qui commandent : ceux qui reçoivent des fournisseurs, l'arsenal du bloc compris.
+        ("_commande", "magasin") => Some("((t.magasin_source_id is null or t.reception_directe) and $::text <> '')"),
         // Magasins qui reçoivent des fournisseurs, l'arsenal du bloc compris (dépôt d'un fournisseur).
         ("_recoit", "magasin") => Some("((t.magasin_source_id is null or t.reception_directe) and $::text <> '')"),
         // Établissements dont ce magasin peut garder le stock ; UF qu'il peut servir.
@@ -335,6 +337,11 @@ fn filtre_special(cle: &str, table: &str) -> Option<&'static str> {
         ("_livret_lieu", "article") => Some(
             "au_livret(t.id, (select m.etablissement_id from magasin m where m.id = $::text::bigint))",
         ),
+        // Commandes dont le colis arrive dans ce lieu, même commandées pour un autre (arsenal livré à la pharmacie).
+        ("_livree", "commande") => Some("t.livraison_id in (select magasins_commandes_ensemble($::text::bigint))"),
+        // Prix modifiés sur les commandes d'un magasin de service (bloc), ou très loin de l'ancien (réglage « ecart_prix_alerte »).
+        ("_service", "prix_modifie") => Some("($::text <> '' and exists (select 1 from magasin m where m.id = t.magasin_id and m.type = 'service'))"),
+        ("_gros", "prix_modifie") => Some("($::text <> '' and abs(t.ecart) > coalesce(parametre_texte('ecart_prix_alerte'), '20')::numeric)"),
         // Commandes à livrer (« oui ») ou dont la livraison est en retard (« retard »).
         ("_attendue", "commande") => Some(
             "(t.statut in ('validee', 'partielle') and ($::text <> 'retard' or t.livraison_prevue < current_date))",
@@ -380,7 +387,7 @@ fn filtre_special(cle: &str, table: &str) -> Option<&'static str> {
         ("_permet", "article") => Some("refus_statut(t.id, $::text) is null"),
         // Types de produits d'un métier (« dm,dmi ») : articles, et ce qui désigne un article.
         ("_natures", "article") => Some("t.nature = any(string_to_array($::text, ','))"),
-        ("_natures", "stock" | "lot" | "mouvement" | "article_magasin" | "dotation" | "reference" | "article_site" | "commande_ligne" | "suivi_depot") => Some(
+        ("_natures", "stock" | "lot" | "mouvement" | "article_magasin" | "dotation" | "reference" | "article_site" | "commande_ligne" | "suivi_depot" | "prix_modifie") => Some(
             "t.article_id in (select a.id from article a where a.nature = any(string_to_array($::text, ',')))",
         ),
         ("_pui", "mouvement") => Some(

@@ -7,7 +7,7 @@ from front import scenario
 CODE = "MET01"
 TITRE = "Métiers : menu, types de produits et lieux de travail de la pharmacie, de l'économat, du bloc, de la comptabilité"
 THEME = "Paramètres"
-A_VOIR = ["Barre du haut, liste des métiers : choisir « Bloc opératoire » ; le lieu propose les arsenaux, le menu n'a plus « Commander »",
+A_VOIR = ["Barre du haut, liste des métiers : choisir « Bloc opératoire » ; le lieu propose les arsenaux, le menu garde de quoi commander, recevoir et poser",
           "Bloc : liste des articles ouverte sur « Métier : DM, DMI » (pastille à retirer d'un clic)",
           "« Comptabilité » : accueil limité au stock (périmés à déprécier) et aux cessions ; « Tout le menu » (☰) montre tout",
           "Réglages, « Métiers » : types de produits et rôles des magasins de chaque métier"]
@@ -47,6 +47,6 @@ def verifier(S, R):
       return { complet: voir("complet"), bloc: voir("bloc"), economat: voir("economat"), compta: voir("comptabilite") };""",
                      [("etapes.js", "MENUS"), ("etapes.js", "groupesMetier")])
     assert menus["complet"]["Commander"] == ["achats", "commande"]
-    assert menus["bloc"] == {"Stocker": ["vue_stock", "inventaire"]}, menus["bloc"]
+    assert menus["bloc"] == {"Commander": ["achats", "commande"], "Stocker": ["vue_stock", "inventaire"]}, menus["bloc"]
     assert menus["economat"]["Contrôler"] == ["valorisation"]
     assert menus["compta"] == {"Commander": ["commande"], "Stocker": ["vue_stock"], "Contrôler": ["valorisation"]}

@@ -185,6 +185,8 @@ function filtresRapides(e, menu = false) {
     if (etat.lieu) r.push({ lib: "Au livret", col: "_livret_lieu", val: String(etat.lieu.id), titre: "Au livret de l'établissement du lieu de travail" });
     r.push({ lib: "Stupéfiants", col: "liste", val: "stupefiant" });
   }
+  if (e.nom === "prix_modifie") r.push({ lib: "Gros écarts", col: "_gros", val: "oui", titre: `Plus de ${seuilPrix()} % d'écart (paramètres généraux)` },
+    { lib: "Commandes du bloc et des services", col: "_service", val: "oui", titre: "Commandés par un magasin de service : arsenal, bloc" });
   // Fournisseur : choisi dans la recherche (« fou: » et ses propositions).
   const fou = [...clesRecherche(e)].find(([, d]) => d.genre === "fournisseur" || (d.genre === "ref" && d.champ.extra === "fournisseur"));
   if (fou && e.nom !== "fournisseur") r.push({ lib: "Fournisseur…", col: fou[1].param, cle: fou[0], titre: "Choisir un fournisseur" });

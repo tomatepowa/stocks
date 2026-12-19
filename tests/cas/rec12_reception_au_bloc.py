@@ -1,16 +1,16 @@
-"""Le bloc reçoit directement des fournisseurs, en achat, en dépôt ou en prêt : ce qui est reçu à l'arsenal y reste. Le profil « Bloc
-opératoire », donné sur le seul arsenal, réceptionne et rend au fournisseur sans voir ni saisir un prix ; une convention de dépôt peut
-porter sur l'arsenal, et celle de la pharmacie qui le remplit vaut toujours pour lui."""
+"""Le bloc reçoit directement des fournisseurs, en achat, en dépôt ou en prêt : ce qui est reçu à l'arsenal y reste. Un profil
+sans les prix ni les commandes, donné sur le seul arsenal, réceptionne et rend au fournisseur sans voir ni saisir un prix (le profil
+« Bloc opératoire » livré, lui, commande et voit les prix : cas CMD11) ; une convention de dépôt peut porter sur l'arsenal, et celle de la pharmacie qui le remplit vaut toujours pour lui."""
 import datetime
 
 from api import creer, lire, modifier, ok, refuse, stock, un
 from cas._aide import PEREMPTION, lien, nouvel_article, page
-from cas._comptes import Poste, compte, livre
+from cas._comptes import Poste, compte, profil
 
 CODE = "REC12"
 TITRE = "Réception directe à l'arsenal des Pins : un DM acheté, une vis sous la convention de l'arsenal, une plaque sous celle de la pharmacie, un kit prêté"
 THEME = "Réceptions"
-A_VOIR = ["Connecté par « rec12 » (profil Bloc opératoire sur l'arsenal) : « Réceptionner un colis », la ligne reste à l'arsenal, sans colonne de prix",
+A_VOIR = ["Connecté par « rec12 » (profil d'essai « bloc sans les prix » sur l'arsenal) : « Réceptionner un colis », la ligne reste à l'arsenal, sans colonne de prix",
           "Convention REC12 de l'arsenal : 3 vis convenues, 2 en dépôt (une rendue)",
           "Fiche de l'arsenal : « Un autre magasin et les fournisseurs » ; l'armoire REC12, elle, ne reçoit que de la pharmacie",
           "Rôle « Arsenal » : « Reçoit des fournisseurs » est coché"]
@@ -46,7 +46,9 @@ def construire(S):
         return c["id"]
     conv_ars, conv_res = convention(ars, vis, 3), convention(res, plaque, 2)
 
-    compte("rec12", "Bloc", "REC12", livre("Bloc opératoire", "magasin", S["mag"]["PIN:ARSENAL"]))
+    sans_prix = profil("Essai : bloc sans les prix", ["Ouvrir", "ArticlesLire", "StockLire", "Receptionner", "RetournerFournisseur", "Delivrer", "Compter",
+                                                      "PoserPret", "PatientsLire", "ReferentielsLire"])
+    compte("rec12", "Bloc", "REC12", {"profil_id": sans_prix, "perimetre": "magasin", "perimetre_id": ars})
     p = Poste().connecter("rec12")
 
     def recevoir(lignes, **plus):
@@ -105,7 +107,7 @@ def verifier(S, R):
     assert ars in {m["id"] for m in ok("/e/magasin?_recoit=oui&limit=500")} and R["armoire"] not in {m["id"] for m in ok("/e/magasin?_recoit=oui&limit=500")}
     recoivent = {m["id"] for m in ok(f"/e/magasin?_reception={R['dm']}&etablissement_id={S['etab']['PIN']['id']}&limit=100")}
     assert {res, ars} <= recoivent and not {R["armoire"], R["ferme"]} & recoivent, recoivent
-    # Une commande se livre toujours à la pharmacie.
+    # Commandes de la pharmacie : l'arsenal n'en est pas un lieu de livraison (les siennes : cas CMD11).
     assert ars not in {m["id"] for m in ok("/e/magasin?_livrable=oui&limit=500")}
 
     def colis(magasin, article, **plus):

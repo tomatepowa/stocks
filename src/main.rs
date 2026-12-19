@@ -103,6 +103,7 @@ struct Cli {
 const MIGRATIONS: &[(&str, &str)] = &[
     ("001_schema", include_str!("../migrations/001_schema.sql")),
     ("002_reception_au_bloc", include_str!("../migrations/002_reception_au_bloc.sql")),
+    ("003_commander_au_bloc", include_str!("../migrations/003_commander_au_bloc.sql")),
 ];
 
 async fn migrer(pool: &Pool) -> Result<()> {

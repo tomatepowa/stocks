@@ -244,11 +244,13 @@ function activerCombo(div, contexte = () => ({}), surChoix = null, { enTete = ""
     erreur = "";
     liste.hidden = false;
   };
+  let derniere = 0;
   const chercher = async () => {
-    const p = new URLSearchParams({ ...contexte(), limit: "30" });
+    const recherche = ++derniere, p = new URLSearchParams({ ...contexte(), limit: "30" });
     if (texte.value.trim() && texte.value !== libelle) p.set("q", texte.value.trim());
     try {
       const r = await apiListe(`/api/e/${div.dataset.cible}?${p}`);
+      if (recherche !== derniere) return;  // une recherche plus récente est partie : sa réponse seule compte
       options = r.lignes; courant = -1; dessiner(r.total);
     } catch { /* liste laissée telle quelle */ }
   };
@@ -405,6 +407,7 @@ function contexteFormulaire(form, c, source = etat.courant) {
   }
   // Un fournisseur ne laisse un dépôt que là où il livre.
   if (c.extra === "magasin" && source.nom === "convention_depot") p._recoit = "oui";
+  if (c.extra === "magasin" && source.nom === "commande") p._commande = "oui";
   if (c.extra === "article") {
     const magasin = ["magasin_id", "magasin_source_id", "magasin_destination_id"].map((k) => form.elements[k]).find((el) => el && el.value);
     if (magasin) p._utilisable_magasin = magasin.value;
@@ -508,7 +511,7 @@ const OUTILS = {
   cessions: ["Cessions entre établissements", "⇄", "Transferts à facturer, valorisés au PUMP du cédant."],
   admin_pui: ["Administration de la PUI", "℞", "Contrôle des stupéfiants, magasins sécurisés, écarts."],
   import: ["Import de catalogues", "⇪", "Fichiers des centrales, colonne par colonne."],
-  attendues: ["Commandes à recevoir", "◷", "Commandes validées qui restent à livrer.", "#commande?etape=Recevoir&_attendue=oui"],
+  attendues: ["Commandes à recevoir", "◷", "Commandes validées qui restent à livrer.", "#commande?etape=Recevoir&_lieu=&_livree=lieu&_attendue=oui"],
   retour_fournisseur: ["Retour au fournisseur", "↩", "Renvoyer un produit livré.", "#preparer?type=retour_fournisseur"],
   transfert: ["Transfert entre magasins", "⇆", "Vers un dépôt, une armoire de service, un autre site.", "#preparer?type=transfert"],
   deplacement: ["Changement d'emplacement", "↔", "Ranger ailleurs dans le même magasin : frigo, coffre, étagère.", "#preparer?type=deplacement"],
@@ -744,6 +747,7 @@ function router(demandee = lireAdresse()) {
   if (nom === "mouvement" && id) { ouvrirLigneStock(id); return; }
   // Une ligne de commande n'a pas de fiche à elle : elle se lit dans sa commande.
   if (nom === "commande_ligne" && id) { ouvrirLigneCommande(id); return; }
+  if (nom === "prix_modifie" && id) { ouvrirPrixModifie(id); return; }
   marquerCircuit(circuitDe(nom));
   if (!nom) { marquerMenu(null); pageAccueil(); return; }
   if (PAGES[nom]) {
@@ -2141,6 +2145,7 @@ const IDENTITE = {
   bon: ["#9d174d", "BON", "Sortie, transfert, retour, destruction ou inventaire : un numéro et ses lignes."],
   reception: ["#c2410c", "REC", "Colis reçu d'un fournisseur : son bon de livraison, ses lots et les commandes servies."],
   commande_ligne: ["#f57c00", "LIGN", "Article commandé : quantité, reçu et reste à livrer."],
+  prix_modifie: ["#c77800", "PRIX±", "Prix changés sur une commande ou dans un tarif : qui, quand, ancien et nouveau prix, écart. Pour information."],
   fournisseur: ["#e65100", "FOUR", "Laboratoire, grossiste, fournisseur ou centrale d'achat."],
   article_fournisseur: ["#b26a00", "PRIX", "Prix d'achat d'un produit chez un fournisseur, la boîte qu'il vend, pour le groupe ou un établissement."],
   compte_entite: ["#455a64", "CPTE", "Compte du groupe remplacé par celui d'une entité juridique au plan comptable différent."],
@@ -2784,6 +2789,7 @@ async function chargerLies(ligne) {
       if ((e.nom === "commande" && nom === "commande_ligne") || (["reception", "bon", "commande"].includes(e.nom) && nom === "mouvement")) continue;  // déjà en tête de la fiche
       // Une même opération n'apparaît qu'une fois : ligne par ligne pour un magasin, par document pour les autres.
       if ((e.nom === "magasin" ? ["reception", "bon"] : ["fournisseur", "uf", "etablissement"].includes(e.nom) ? ["mouvement"] : []).includes(nom)) continue;
+      if (nom === "prix_modifie" && !["article", "fournisseur"].includes(e.nom)) continue;
       if (c.genre === "ref" && c.extra === e.nom) liens.push({ autre: etat.entites[nom], col: c.col });
     }
   }

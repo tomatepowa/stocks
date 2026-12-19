@@ -52,10 +52,13 @@ pub async fn a_commander(ctx: &Contexte, params: &Params) -> Result<String, Erre
             cde as (select l.article_id, sum(commande_reste(l)) as q
                       from commande_ligne l join commande k on k.id = l.commande_id
                      where k.statut in ('brouillon', 'validee', 'partielle') and k.magasin_id in (select id from mag) group by 1),
+            -- Reçu à la pharmacie pour ce magasin, pas encore transféré : il arrive, on ne le recommande pas.
+            route as (select * from commandes_en_route(array(select id from mag))),
             conso as (select * from consommations(array(select id from mag), (select periode from regle))),
             base as (
                 select a.id, a.code, a.designation, a.liste, a.unite_stock as unite,
-                       coalesce(st.q, 0) as stock, coalesce(cde.q, 0) as en_commande, coalesce(conso.quantite, 0) as sorties,
+                       coalesce(st.q, 0) as stock, coalesce(cde.q, 0) + coalesce(route.quantite, 0) as en_commande, coalesce(route.quantite, 0) as en_route,
+                       coalesce(conso.quantite, 0) as sorties,
                        coalesce(conso.jours, (select periode from regle)) as jours_conso,
                        coalesce(conso.quantite / conso.jours, 0) as conso_jour,
                        seuil.mini, seuil.maxi, seuil.point, seuil.declenche as s_declenche, seuil.cible as s_cible,
@@ -66,10 +69,11 @@ pub async fn a_commander(ctx: &Contexte, params: &Params) -> Result<String, Erre
                        coalesce(p1.delai_livraison, 0) as delai
                   from article a
                   join nature n on n.code = a.nature
-                  join magasin m on m.id = $1 and m.type = case when n.circuit = 'economat' then 'economat' else 'pui' end
+                  join magasin m on m.id = $1 and type_recoit(m.type, n)
                   left join st on st.article_id = a.id
                   left join seuil on seuil.article_id = a.id
                   left join cde on cde.article_id = a.id
+                  left join route on route.article_id = a.id
                   left join conso on conso.article_id = a.id
                   left join premiere p1 on p1.article_id = a.id
                  where a.actif and refus_statut(a.id, 'commandable') is null and article_utilisable(a.id, $2)
@@ -107,9 +111,12 @@ pub async fn a_commander(ctx: &Contexte, params: &Params) -> Result<String, Erre
                 'total', (select count(*) from lignes where $5 or besoin > 0 or id = any($7)),
                 'regle', (select json_build_object('periode', periode, 'couverture', coalesce($8::int, couverture), 'securite', securite,
                                                    'couverture_generale', couverture, 'jours_imposes', $8::int is not null) from regle),
+                -- Où la commande peut être livrée : ici, ou à la pharmacie pour un magasin de service.
+                'livraisons', (select json_agg(json_build_object('magasin_id', p.magasin_id, 'magasin', m.code || ' – ' || m.libelle, 'prefere', p.prefere))
+                     from livraisons_possibles($1, $2) p join magasin m on m.id = p.magasin_id),
                 -- Commandes déjà en préparation pour ce magasin : le panier peut les compléter (franco, minimum).
                 'brouillons', (select coalesce(json_agg(json_build_object(
-                        'id', k.id, 'code', k.code, 'fournisseur_id', k.fournisseur_id,
+                        'id', k.id, 'code', k.code, 'fournisseur_id', k.fournisseur_id, 'livraison_id', k.livraison_id,
                         'lignes', (select count(*) from commande_ligne x where x.commande_id = k.id),
                         'montant', (select coalesce(round(sum(x.quantite * x.prix_unitaire), 2), 0) from commande_ligne x where x.commande_id = k.id),
                         'stupefiants', exists (select 1 from commande_ligne x join article y on y.id = x.article_id
@@ -119,7 +126,7 @@ pub async fn a_commander(ctx: &Contexte, params: &Params) -> Result<String, Erre
                 'lignes', (select coalesce(json_agg(json_build_object(
                     'id', l.id, 'code', l.code, 'designation', l.designation, 'unite', l.unite,
                     'stupefiant', l.liste in ('stupefiant', 'assimile_stupefiant'),
-                    'stock', l.stock, 'en_commande', l.en_commande, 'sorties', l.sorties, 'jours_conso', l.jours_conso,
+                    'stock', l.stock, 'en_commande', l.en_commande, 'en_route', l.en_route, 'sorties', l.sorties, 'jours_conso', l.jours_conso,
                     'conso_jour', round(l.conso_jour::numeric, 3), 'couverture', l.couverture,
                     'methode', l.methode, 'a_seuils', l.methode_reglee = 'seuils', 'securite', l.securite, 'couverture_article', l.couverture_article,
                     'delai', l.delai, 'couverture_visee', l.couverture_visee,
@@ -172,6 +179,9 @@ pub struct Commandes {
     magasin_id: Option<i64>,
     #[serde(deserialize_with = "entier")]
     etablissement_id: Option<i64>,
+    /// Où le colis arrive : le magasin lui-même, ou la pharmacie qui remplit un magasin de service. Absent : la préférence du magasin.
+    #[serde(deserialize_with = "entier")]
+    livraison_id: Option<i64>,
     /// Commande en préparation à compléter, au lieu d'en créer.
     #[serde(deserialize_with = "entier")]
     commande_id: Option<i64>,
@@ -194,12 +204,45 @@ pub struct LigneCommandee {
     nombre: Option<Nombre>,
     /// Par unité de stock ; absent : le tarif du fournisseur.
     prix_unitaire: Option<Nombre>,
+    /// Reporte aussi ce prix dans le tarif de l'établissement qui commande.
+    au_tarif: bool,
+    /// Prix très différent de l'ancien, vérifié : sans quoi le tarif est refusé.
+    confirme: bool,
+}
+
+#[derive(Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct Report {
+    /// Écart inhabituel vérifié.
+    pub confirme: bool,
+}
+
+/// Reporte le prix d'une ligne dans le tarif de l'établissement qui commande ; le prix du groupe ne change pas.
+async fn au_tarif(tx: &deadpool_postgres::Transaction<'_>, ligne: i64, confirme: bool) -> Result<(), Erreur> {
+    tx.execute("select set_config('stocks.prix_confirme', $1, true)", &[&if confirme { "oui" } else { "" }]).await?;
+    tx.execute("select reporter_tarif($1)", &[&ligne]).await?;
+    Ok(())
+}
+
+/// Le même, pour une ligne d'une commande déjà faite.
+pub async fn reporter(ctx: &Contexte, ligne: i64, confirme: bool) -> Result<(), Erreur> {
+    let mut c = ctx.base_pour(&[Droit::CommandesPreparer, Droit::TarifsCommander]).await?;
+    let tx = ctx.transaction(&mut c).await?;
+    au_tarif(&tx, ligne, confirme).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Une commande par fournisseur (stupéfiants à part si c'est le réglage).
 pub async fn creer(ctx: &Contexte, corps: Commandes) -> Result<String, Erreur> {
-    let droits: &[Droit] = if corps.valider { &[Droit::CommandesPreparer, Droit::CommandesValider] } else { &[Droit::CommandesPreparer] };
-    let mut c = ctx.base_pour(droits).await?;
+    let mut droits = vec![Droit::CommandesPreparer];
+    if corps.valider {
+        droits.push(Droit::CommandesValider);
+    }
+    if corps.lignes.iter().any(|l| l.au_tarif) {
+        droits.push(Droit::TarifsCommander);
+    }
+    let mut c = ctx.base_pour(&droits).await?;
     if corps.lignes.is_empty() {
         return Err(Erreur::invalide("Aucun article à commander"));
     }
@@ -258,8 +301,8 @@ pub async fn creer(ctx: &Contexte, corps: Commandes) -> Result<String, Erreur> {
                 let magasin = corps.magasin_id.ok_or_else(|| Erreur::invalide("Choisissez le magasin à livrer"))?;
                 let etab = corps.etablissement_id.ok_or_else(|| Erreur::invalide("Choisissez l'établissement qui commande"))?;
                 tx.query_one(
-                    "insert into commande (fournisseur_id, etablissement_id, magasin_id) values ($1, $2, $3) returning id",
-                    &[&fournisseur, &etab, &magasin],
+                    "insert into commande (fournisseur_id, etablissement_id, magasin_id, livraison_id) values ($1, $2, $3, $4) returning id",
+                    &[&fournisseur, &etab, &magasin, &corps.livraison_id],
                 )
                 .await?
                 .get(0)
@@ -268,7 +311,7 @@ pub async fn creer(ctx: &Contexte, corps: Commandes) -> Result<String, Erreur> {
         for l in lignes {
             let nombre = l.nombre.as_ref().ok_or_else(|| Erreur::invalide("Quantité manquante sur une ligne"))?.to_string();
             let prix = l.prix_unitaire.as_ref().map(Nombre::to_string);
-            tx.execute(
+            let ligne: i64 = tx.query_one(
                 "insert into commande_ligne (commande_id, article_id, conditionnement_id, nombre, prix_unitaire)
                  values ($1, $2, $3, $4::text::numeric, $5::text::numeric)
                  on conflict (commande_id, article_id) do update
@@ -277,10 +320,15 @@ pub async fn creer(ctx: &Contexte, corps: Commandes) -> Result<String, Erreur> {
                         conditionnement_id = case when excluded.contenance < commande_ligne.contenance
                                                        or excluded.reference_id is distinct from commande_ligne.reference_id  -- autre produit : refusé
                                                   then excluded.conditionnement_id else commande_ligne.conditionnement_id end,
-                        prix_unitaire = coalesce($5::text::numeric, commande_ligne.prix_unitaire)",
+                        prix_unitaire = coalesce($5::text::numeric, commande_ligne.prix_unitaire)
+                 returning id",
                 &[&commande, &l.article_id, &l.conditionnement_id, &nombre, &prix],
             )
-            .await?;
+            .await?
+            .get(0);
+            if l.au_tarif {
+                au_tarif(&tx, ligne, l.confirme).await?;
+            }
         }
         if corps.valider {
             tx.execute("update commande set statut = 'validee' where id = $1", &[&commande]).await?;
@@ -337,10 +385,15 @@ const COMMANDE_JSON: &str = "json_build_object(
     'fournisseur_id', c.fournisseur_id,
     'fournisseur', (select row_to_json(f) from fournisseur f where f.id = c.fournisseur_id),
     'magasin_id', c.magasin_id, 'magasin', (select m.code || ' – ' || m.libelle from magasin m where m.id = c.magasin_id),
+    -- Où le colis arrive ; pour un magasin de service, au choix tant que la commande se prépare.
+    'livraison_id', c.livraison_id, 'livraison', (select m.code || ' – ' || m.libelle from magasin m where m.id = c.livraison_id),
+    'livraison_etablissement', (select row_to_json(e) from magasin m join etablissement e on e.id = m.etablissement_id where m.id = c.livraison_id),
+    'livraisons', case when c.statut = 'brouillon' then (select json_agg(json_build_object('magasin_id', p.magasin_id, 'magasin', m.code || ' – ' || m.libelle, 'prefere', p.prefere))
+        from livraisons_possibles(c.magasin_id, c.etablissement_id) p join magasin m on m.id = p.magasin_id) end,
     'etablissement_id', c.etablissement_id,
     'etablissement', (select row_to_json(e) from etablissement e where e.id = c.etablissement_id),
     'lignes', (select coalesce(json_agg(json_build_object(
-            'id', l.id, 'article_id', l.article_id, 'code', a.code, 'designation', a.designation, 'unite', a.unite_stock,
+            'id', l.id, 'magasin_id', l.magasin_id, 'article_id', l.article_id, 'code', a.code, 'designation', a.designation, 'unite', a.unite_stock,
             'reference', l.reference_fournisseur, 'cip13', (select r.cip13 from reference r where r.id = l.reference_id),
             'reference_id', l.reference_id, 'produit', (select coalesce(r.designation, '') || coalesce(' · ' || r.laboratoire, '') from reference r where r.id = l.reference_id),
             'conditionnement_id', l.conditionnement_id, 'conditionnement', k.libelle, 'contenance', l.contenance,

@@ -132,6 +132,7 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ PRX03 Écart au-delà de `ecart_prix_alerte` : refusé sans confirmation, accepté une fois confirmé.
 - ✅ PRX04 Prix saisi en commande ou en réception : le tarif ne change pas, et la liste « payés à un autre prix » le montre.
 - ✅ PRX05 Tarifs d'un fournisseur appliqués en une fois, après relecture.
+- ✅ PRX06 Prix changés par le bloc sur sa commande, et au choix dans le tarif de son établissement (jamais celui du groupe) ; gros écart à confirmer ; « Prix modifiés » : qui, quand, ancien, nouveau, écart, commande ; effacé si la commande est remise en préparation ; refusé sans le droit.
 
 ## Commandes : CMD
 
@@ -145,6 +146,7 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ CMD08 Franco et minimum : place jusqu'au maxi pour anticiper, commandes en préparation listées et complétées par le panier, même passées avec un autre fournisseur.
 - ✅ CMD09 Besoin d'après la consommation : moyenne par jour (sorties moins retours de service, période ramenée à l'ancienneté de l'article), déclenché sous délai + sécurité, de quoi couvrir délai + jours à couvrir + sécurité ; jours imposés à l'écran (jusqu'à 5 ans) : tout article consommé qui ne les tient pas est proposé, même réglé aux seuils (sans jours imposés ou sans consommation, il garde ses seuils).
 - ✅ CMD10 Niveau commandé au choix : la boîte (N1), le carton (N2) ou la palette (N3) du même produit, au tarif de ce niveau s'il en a un ; changé sur une commande en préparation, cumulé dans le plus petit, reçu en cartons.
+- ✅ CMD11 L'arsenal commande seul, des dispositifs médicaux seulement : livré sur place ou à la pharmacie qui le remplit (préférence de l'arsenal, changée sur la commande, figée à la validation) ; destination sur chaque ligne, reçu à la pharmacie puis transféré, « en route » entre les deux ; chacun ne voit que ce qui le concerne.
 - ✅ RUP01 Ruptures et tensions de l'ANSM (BDPM) : vue « Articles en rupture » d'un magasin (fiche, produits touchés, jours de stock, équivalents du livret), et la même fiche sur l'article et le produit de chaque fournisseur au réapprovisionnement.
 - ⬜ RUP02 Produit en rupture chez un fournisseur, disponible chez un autre : retenu d'office (attend un produit réellement en rupture dans l'extrait des référentiels d'essai).
 
@@ -166,7 +168,7 @@ Chaque cas porte son code dans tout ce qu'il crée.
 - ✅ REC09 Lots déjà connus proposés à la réception (lot et péremption repris d'un clic) : en stock dans le magasin d'abord, puis livrés par ce fournisseur, puis les derniers reçus ; périmés écartés.
 - ✅ REC10 Article à plusieurs produits : la ligne dit lequel arrive et ne propose que ses conditionnements ; un produit que le fournisseur du colis ne vend pas est signalé, et le fournisseur ne change que sur demande.
 - ✅ REC11 Colis refusés en même temps, plus nombreux que les connexions à la base : chacun reçoit son motif, le serveur continue de répondre.
-- ✅ REC12 Réception directe à l'arsenal, par un compte du profil Bloc opératoire limité à ce lieu : DM acheté (au tarif, sans voir les prix), dépôt sous la convention de l'arsenal
+- ✅ REC12 Réception directe à l'arsenal, par un compte sans les prix ni les commandes, limité à ce lieu : DM acheté (au tarif, sans voir les prix), dépôt sous la convention de l'arsenal
   ou de la pharmacie qui le remplit, prêt ; tout y reste ; retours au fournisseur ; refusés : un médicament, une armoire, un article sans tarif, la pharmacie hors périmètre.
 
 ## Bons : BON

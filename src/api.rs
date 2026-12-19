@@ -89,6 +89,7 @@ fn declarer() -> OpenApiRouter<Arc<Etat>> {
         .routes(routes!(commandes::attendues))
         .routes(routes!(commandes::detail))
         .routes(routes!(commandes::agir))
+        .routes(routes!(commandes::reporter))
         .routes(routes!(commandes::ruptures))
         .routes(routes!(commandes::chaine))
         .routes(routes!(registre::registre))

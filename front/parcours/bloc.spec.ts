@@ -1,4 +1,4 @@
-// Le bloc reçoit un colis à l'arsenal : compte « rec12 » de la base d'essai (cas REC12), profil « Bloc opératoire » sur ce seul lieu.
+// Le bloc reçoit un colis à l'arsenal : compte « rec12 » de la base d'essai (cas REC12), profil sans les prix ni les commandes, sur ce seul lieu.
 import type { Page } from "@playwright/test";
 import { expect, test } from "./base";
 

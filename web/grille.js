@@ -22,7 +22,8 @@ const COLONNES = {
   fournisseur: ["code", "raison_sociale", "type", "commune", "telephone", "email?1", "delai_livraison", "minimum_commande", "franco_port", "couverture_jours?2", "siret?3"],
   etablissement: ["code", "raison_sociale", "nom_usuel?1", "entite_juridique_id", "pui_id", "finess_geographique", "finess_pmsi?3", "secteur_financement?2", "commune"],
   uf: ["code", "libelle", "activite", "service_id", "pole_id?1", "etablissement_id", "centre_cout", "code_um?2", "date_debut?3", "date_fin?4"],
-  commande: ["code", "fournisseur_id", "statut", "etablissement_id", "magasin_id", "reference_externe?1", "cree_le?2", "validee_le", "envoyee_le", "livraison_prevue", "montant", "observations?3"],
+  prix_modifie: ["le", "utilisateur", "article_id", "article_id.designation", "fournisseur_id", "ancien", "nouveau", "article_id.unite_stock?3", "ecart", "origine", "etablissement_id?1", "magasin_id?2", "commande_id"],
+  commande: ["code", "fournisseur_id", "statut", "etablissement_id", "magasin_id", "livraison_id?4", "reference_externe?1", "cree_le?2", "validee_le", "envoyee_le", "livraison_prevue", "montant", "observations?3"],
   commande_ligne: ["commande_id", "article_id", "article_id.designation", "reference_id", "reference_fournisseur?2", "conditionnement_id", "nombre", "quantite", "recu", "reste", "unite_stock",
     "prix_unitaire?1", "suivi", "livraison_prevue", "commande_statut?3"],
   reception: ["code", "le", "fournisseur_id", "document", "commandes", "magasin_id", "etablissement_id", "utilisateur?1", "montant"],
@@ -125,6 +126,8 @@ function celluleHtml(e, c, l, cols) {
   if (e.nom === "article" && nom === "statut") return statutHtml(l).trim() || esc(afficher(c, v));
   if (nom === "suivi") return `<span class="${SUIVI_LIGNE[v] || "discret"}">${v === "attendue" && Number(l.recu) > 0 ? "Reste à livrer" : esc(afficher(c, v))}</span>`;
   if (nom === "regime") return regimeHtml(v);
+  if (e.nom === "prix_modifie" && nom === "ecart") return `<span class="badge petit ${seuilPrix() > 0 && Math.abs(Number(v)) > seuilPrix() ? "alerte" : "gris"}" title="Écart inhabituel au-delà de ${seuilPrix()} %">${Number(v) > 0 ? "+" : "−"}${nf.format(Math.abs(Number(v)))} %</span>`;
+  if (e.nom === "prix_modifie" && ["ancien", "nouveau"].includes(nom)) return prixFin(v);
   if (nom === "ecart") return ecartDepotHtml(v);
   if (nom === "etat" && e.nom === "suivi_depot") return `<span class="badge petit ${{ a_completer: "alerte", en_exces: "attention", conforme: "ok", hors_convention: "attention" }[v] || "gris"}">${esc(afficher(c, v))}</span>`;
   if (nom === "intervention_le" && l.regime === "pret" && e.nom === "stock" && v < aujourdhuiIso()) return `<span class="badge petit alerte" title="L'intervention est passée : posé, ou à rendre au fournisseur ?">${esc(afficher(c, v))}</span>`;
